@@ -48,7 +48,16 @@ int dataset_open_save(dataset *d, const schema *s, const char *path, char *err, 
             const char *part = t->table->parts[k];
             int p = save_find(&d->save, part);
             if (p < 0) {
-                /* A part that a later game release added: this save holds the rows of the parts before it. */
+                /* A part that a later game release added at the end of the list: this save holds the rows of the
+                 * parts before it. A part after it in the save means the save does not fit the schema. */
+                for (int m = k + 1; m < t->table->part_count; m++)
+                    if (save_find(&d->save, t->table->parts[m]) >= 0) {
+                        snprintf(err, err_size,
+                                 "This save has the part %s but not %s, which comes before it in the table %s of "
+                                 "schema version %d. Open the save with the schema.json of the game release that "
+                                 "wrote it.", t->table->parts[m], part, t->table->name, s->version);
+                        goto fail;
+                    }
                 t->missing_part = part;
                 break;
             }

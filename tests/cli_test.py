@@ -117,7 +117,9 @@ def save_parts(schema):
     if "finance.dat" in by:
         fin = schema["records"]["finance"]
         by["finance.dat"] += bytearray(fin["size"] * ROWS)     # one row for each club row: club.dat, nat_club.dat
-        for r, club_row in ((1, 1), (4, 4)):
+        # Row 1 links to a national team (club 4) and row 4 to a club (club 1), so the rule must read the link, not the
+        # row. Row 2 links to the last row of club.dat, the edge of the part.
+        for r, club_row in ((1, 4), (4, 1), (2, 2)):
             put(fin, by["finance.dat"], r * fin["size"], "club", club_row)
             put(fin, by["finance.dat"], r * fin["size"], "balance", -5000000000)
             put(fin, by["finance.dat"], r * fin["size"], "season_ticket_ratio", 0.5)
@@ -213,7 +215,7 @@ def tests(app, schema_path, schema, work):
     stored = write(os.path.join(work, "stored.sav"), container(parts + [("fixtures.parts", merged(tmp))], 3))
     packed = write(os.path.join(work, "packed.sav"), container(parts + [("fixtures.parts", merged(tmp))], 4))
     dumps = ["--dump", "club", "1", "--dump", "club", "2", "--dump", "club", "3", "--dump", "staff", "1",
-             "--dump", "club_comp", "3", "--dump", "finance", "1", "--dump", "finance", "4"]
+             "--dump", "club_comp", "3", "--dump", "finance", "1", "--dump", "finance", "2", "--dump", "finance", "4"]
 
     # Stored and compressed saves give the same dump, with the values put in the save.
     c1, o1, e1 = run(app, "--schema", schema_path, "--save", stored, "--format", "tsv", *dumps)
@@ -306,6 +308,12 @@ def tests(app, schema_path, schema, work):
           "no nat_club.dat)\n" in o, o[:400] + e)
     c, o, e = run(app, "--schema", schema_path, "--save", p, "--dump", "club", str(ROWS))
     check("a row of the missing part names the part", c == 1 and "has no part nat_club.dat" in e, e)
+    ghost = json.loads(json.dumps(schema))
+    ghost["tables"]["club"]["save"]["parts"] = ["club.dat", "ghost.dat", "nat_club.dat"]
+    g = write(os.path.join(work, "ghost.json"), json.dumps(ghost).encode())
+    c, o, e = run(app, "--schema", g, "--save", packed, "--tables")
+    check("a part missing before a part the save holds is refused", c == 1 and "has the part nat_club.dat but not "
+          "ghost.dat" in e, e)
     p = write(os.path.join(work, "noprefs.sav"), container([m for m in parts if m[0] != "Preferences.dat"]))
     c, o, e = run(app, "--schema", schema_path, "--save", p, "--tables", "--format", "tsv",
                   "--dump", "staff", "1")
@@ -345,12 +353,13 @@ def tests(app, schema_path, schema, work):
     check("link to a table with no records prints as it is", c == 0 and "prefs\t7\n" in o, o[-300:] + e)
 
     # s64, f32 and old bytes (finance: a national team's row holds values only in fields_set).
-    fin1, fin4 = got.get(("finance", 1), {}), got.get(("finance", 4), {})
-    check("s64", fin1.get("balance") == "-5000000000", fin1.get("balance"))
-    check("f32", fin1.get("season_ticket_ratio") == "0.5", fin1.get("season_ticket_ratio"))
-    check("old bytes: fields_set hold values", fin4.get("balance") == "-5000000000"
-          and fin4.get("weekly_wage_bill") == "1234" and fin4.get("club") == "4", fin4)
-    check("old bytes: other fields print old", fin4.get("season_ticket_ratio") == "old", fin4)
+    fin1, fin2, fin4 = (got.get(("finance", r), {}) for r in (1, 2, 4))
+    check("s64", fin4.get("balance") == "-5000000000", fin4.get("balance"))
+    check("f32", fin4.get("season_ticket_ratio") == "0.5", fin4.get("season_ticket_ratio"))
+    check("old bytes: fields_set hold values", fin1.get("balance") == "-5000000000"
+          and fin1.get("weekly_wage_bill") == "1234" and fin1.get("club") == "4", fin1)
+    check("old bytes: other fields print old", fin1.get("season_ticket_ratio") == "old", fin1)
+    check("old bytes: the last club of club.dat is not old", fin2.get("season_ticket_ratio") == "0.5", fin2)
 
     # A schema of version 1 from a later game release: keys this app does not know, at every level the growth rule
     # lets grow, are ignored, and the dumps stay the same.
@@ -374,9 +383,10 @@ def tests(app, schema_path, schema, work):
     check("schema with later keys: the later parts are missing from the save", c == 0
           and "\nfuture\t0\tfuture\tfuture.dat (this save has no future.dat)\n" in o
           and "(this save has no later_club.dat)" in o, o[-500:] + e)
-    c, o, e = run(app, "--schema", p, "--save", packed, "--search", "player", "--columns", "row,prefs",
-                  "--format", "tsv")
-    check("schema with later keys: search", c == 0, e)
+    args = ["--search", "team", "--columns", "row,name,nation,reputation,stadium", "--format", "tsv"]
+    c, o, e = run(app, "--schema", p, "--save", packed, *args)
+    c0, o0, e0 = run(app, "--schema", schema_path, "--save", packed, *args)
+    check("schema with later keys: the same search", c == 0 and c0 == 0 and o == o0 and o.count("\n") > 1, o + e)
 
     # A field type that a later schema adds within version 1 prints as bytes.
     v1b = json.loads(json.dumps(schema))
@@ -450,6 +460,19 @@ def tests(app, schema_path, schema, work):
     c, o, e = run(app, "--schema", schema_path, "--database", db3, "--tables")
     check("database file missing", c == 1 and "t2.dat" in e, e)
 
+    # A table id that a later release adds to a table (growth): this Data folder does not hold it.
+    grown_db = json.loads(json.dumps(grown))
+    grown_db["tables"]["club"]["database"]["table_ids"].append(40)
+    grown_db["database"]["table_ids"].append({"table_id": 40, "table": "club", "record": "club", "formats": [1]})
+    p = write(os.path.join(work, "grown-db.json"), json.dumps(grown_db).encode())
+    db_args = ["--format", "tsv", "--dump", "club", "2", "--dump", "nation", "1", "--search", "team",
+               "--columns", "row,name"]
+    c, o, e = run(app, "--schema", p, "--database", data, *db_args)
+    c0, o0, e0 = run(app, "--schema", schema_path, "--database", data, *db_args)
+    check("schema with later keys: the same database dumps and search", c == 0 and c0 == 0 and o == o0, o[-400:] + e)
+    c, o, e = run(app, "--schema", p, "--database", data, "--tables", "--format", "tsv")
+    check("schema with later keys: a later table id the folder lacks", c == 0
+          and "club\t4\tclub\ttable id 0, table id 1, table id 40\n" in o, o[:300] + e)
     search_tests(app, schema_path, schema, work, parts, data)
 
     # Usage.

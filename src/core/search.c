@@ -356,6 +356,8 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
         const unsigned char *rec = dataset_row(s->d, c->tables[k], cur, err, sizeof err);
         if (!rec)
             return;
+        if (dataset_field_is_old(s->d, c->tables[k], rec, c->links[k]))
+            return;
         int32_t v = s32_at(rec + c->links[k]->offset);
         if (v < 0 || v >= s->d->tables[c->tables[k + 1]].rows)
             return;
@@ -380,11 +382,14 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
         int target = dataset_find_table(s->d, f->target);
         if (v < 0 || target < 0 || v >= s->d->tables[target].rows)
             return;
-        /* The name of the target, "" for an empty name; the row for a record that has no name at all. */
-        if (dataset_has_names(s->d, target))
-            dataset_label(s->d, target, v, text, sizeof text);
-        else
-            snprintf(text, sizeof text, "%ld", (long)v);
+        /* The name of the target, "" for an empty name; the row, a number, for a record that has no name at all. */
+        if (!dataset_has_names(s->d, target)) {
+            out->kind = VALUE_NUMBER;
+            out->number = (double)v;
+            out->whole = 1;
+            return;
+        }
+        dataset_label(s->d, target, v, text, sizeof text);
         set_text(out, text);
         return;
     }
@@ -422,11 +427,15 @@ void search_value_text(const search_value *v, char *out, size_t out_size) {
         out[0] = 0;
 }
 
-static int column_is_number(const search_column *c) {
+static int column_is_number(search *s, const search_column *c) {
     if (c->special == COLUMN_ROW)
         return 1;
     if (c->special == COLUMN_NAME)
         return 0;
+    if (c->field->count == 1 && c->field->type == FIELD_LINK) {
+        int target = dataset_find_table(s->d, c->field->target);
+        return target >= 0 && !dataset_has_names(s->d, target); /* a row number */
+    }
     return c->rating || (c->field->count == 1 && c->field->type >= FIELD_S8 && c->field->type <= FIELD_F64);
 }
 
@@ -530,7 +539,7 @@ int search_filter_parse(search *s, const char *text, search_column **cols, int *
             out->column = i;
     const char *value = text + len + op_len;
     const search_column *c = &(*cols)[out->column];
-    if (column_is_number(c)) {
+    if (column_is_number(s, c)) {
         char *end;
         (void)strtod(value, &end);
         if (op == OP_HAS || !*value || *end) {
@@ -847,7 +856,7 @@ void search_print(FILE *out, search *s, search_column *cols, int shown, const se
     }
     for (int c = 0; c < shown; c++) {
         cells[c] = copy_text(cols[c].name);
-        right[c] = column_is_number(&cols[c]);
+        right[c] = column_is_number(s, &cols[c]);
     }
     for (long i = 0; i < r->row_count; i++)
         for (int c = 0; c < shown; c++) {

@@ -8,8 +8,9 @@ Usage:
 The game dump folder is the one that the game's tests/schema/save_check.py keeps with --keep <folder>: the game loads
 the save, and when its load ends it writes each table as it holds it in memory (tables.tsv and one .bin file a
 table). This script reads those bytes with the record layouts of the schema file and writes, for each sampled row,
-one line a field: table, row, field, value. Links in the game's memory are pointers. The script turns a pointer into
-the row of its target table, so the value is the same as the app prints for the save.
+one line a field: table, row, field, value. Most links in the game's memory are pointers; the script turns a pointer
+into the row of its target table, so the value is the same as the app prints for the save. A table whose line in
+tables.tsv says "rows" in its links column (finance) holds rows in its links, as the save part does.
 
 Values (the same form as "bosman-editor --format tsv"):
     integers    decimal; a field of count n gives n values, each after one space
@@ -17,7 +18,9 @@ Values (the same form as "bosman-editor --format tsv"):
     text        the bytes up to the first 0 byte, windows-1252 to UTF-8, with \\ \\t \\n \\r and other control bytes
                 as \\xHH
     date        YYYY-MM-DD, "none" for all 0, "day=D year=Y" for a day the year does not have
-    link        the row, or "none" for no record. In a save sample, a pointer outside the target table stops the
+    s64         decimal; f32 printf "%.9g"
+    old         a field that the schema's old_bytes rule marks as old bytes in that row (finance of a national team)
+    link        the row, or "none" for no record. In a save sample, a link outside the target table stops the
                 script: an expected value "out" would also pass a wrong target table. In a database sample, "out:N"
                 is a value N of the file outside the target's rows
     other       the bytes in hex
@@ -257,6 +260,8 @@ def main(argv):
                     value = plain(kind, n, raw)
                 if is_old and f["name"] not in old["fields_set"]:
                     value = "old"
+                elif kind == "link" and "out" in value.split(" "):
+                    raise SystemExit(f"{name} row {r} {f['name']}: a link outside table {f['target']}")
                 lines.append(f"{name}\t{r}\t{f['name']}\t{value}")
     write(out_path, lines, "game values after its load of the save; tools/make_game_sample.py")
     return 0

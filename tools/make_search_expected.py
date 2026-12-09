@@ -57,6 +57,7 @@ CASES = [
     case("national team", "player", ["national_club=Brazil"]),
     case("club nation path", "player", ["club.nation=Scotland", "age>=36"]),
     case("division path", "player", ["club.division=Premier League", "current_ability>=170"]),
+    case("link to a record with no name is a number", "player", ["prefs>=9995", "prefs<10005"], "-prefs", 20),
     case("joined", "player", ["date_joined>=2008-01-01", "club.reputation>=8000"]),
     # Positions
     case("goalkeepers", "player", ["goalkeeper>=20", "nation=England"]),
@@ -170,6 +171,9 @@ class Game:
         return self.pointer_row(f["target"], struct.unpack_from("<I", rec, f["offset"])[0])
 
     def has_names(self, table):
+        """Whether a table's records have a name. This is the app's display rule (README "Search": a link to a
+        record with no name prints its row), not a fact of the game, so it is written here again from README. In
+        schema version 1 the only link target without a name is preferences."""
         name = self.field(table, "name")
         if name and name["type"] == "text":
             return True
@@ -285,8 +289,8 @@ class Search:
             target = self.g.link(table, rec, f)
             if target is None:
                 return None
-            # The name of the target ("" for an empty name), or the row of a record that has no name at all.
-            return self.g.label(f["target"], target) if self.g.has_names(f["target"]) else str(target)
+            # The name of the target ("" for an empty name), or the row (a number) of a record with no name.
+            return self.g.label(f["target"], target) if self.g.has_names(f["target"]) else float(target)
         if f["type"] == "text":
             return sample.text(raw)
         if f["type"] == "date":
