@@ -1,0 +1,491 @@
+/* Reads the schema file. Every check here protects the readers from a layout that points outside a record.
+ * Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE). */
+#include "schema.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "files.h"
+#include "json.h"
+#include "version.h"
+
+#define MAX_FILE (64u << 20) /* a schema file is about 30 KB */
+
+typedef struct {
+    char *err;
+    size_t err_size;
+    const char *path;
+    int failed;
+} ctx;
+
+static void bad(ctx *c, const char *fmt, ...) {
+    if (c->failed)
+        return;
+    c->failed = 1;
+    char what[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(what, sizeof what, fmt, ap);
+    va_end(ap);
+    snprintf(c->err, c->err_size, "The schema file %s cannot be read: %s.", c->path, what);
+}
+
+static char *str_copy(const char *s) {
+    if (!s)
+        return NULL;
+    size_t n = strlen(s) + 1;
+    char *d = malloc(n);
+    if (d)
+        memcpy(d, s, n);
+    return d;
+}
+
+static const struct {
+    const char *name;
+    field_type type;
+    int size;
+} TYPES[] = {
+    {"s8", FIELD_S8, 1},     {"u8", FIELD_U8, 1},     {"s16", FIELD_S16, 2},   {"u16", FIELD_U16, 2},
+    {"s32", FIELD_S32, 4},   {"u32", FIELD_U32, 4},   {"f64", FIELD_F64, 8},   {"text", FIELD_TEXT, 1},
+    {"date", FIELD_DATE, 8}, {"link", FIELD_LINK, 4},
+};
+
+static int get_int(ctx *c, const json_value *obj, const char *key, const char *where, int *out) {
+    if (!json_int(json_get(obj, key), out)) {
+        bad(c, "%s has no whole number \"%s\"", where, key);
+        return 0;
+    }
+    return 1;
+}
+
+static void free_record(schema_record *r) {
+    for (int i = 0; i < r->field_count; i++) {
+        free(r->fields[i].name);
+        free(r->fields[i].type_name);
+        free(r->fields[i].target);
+    }
+    free(r->fields);
+    free(r->name);
+    memset(r, 0, sizeof *r);
+}
+
+/* A layout: {"size": n, "fields": [...]}. Each field must lie inside the record. */
+static int parse_record(ctx *c, const char *name, const json_value *j, schema_record *r) {
+    r->name = str_copy(name);
+    if (!j || j->kind != JSON_OBJECT) {
+        bad(c, "record %s is not an object", name);
+        return 0;
+    }
+    if (!get_int(c, j, "size", name, &r->size))
+        return 0;
+    if (r->size <= 0 || r->size > 1 << 20) {
+        bad(c, "record %s has size %d", name, r->size);
+        return 0;
+    }
+    const json_value *fields = json_get(j, "fields");
+    if (!fields || fields->kind != JSON_ARRAY) {
+        bad(c, "record %s has no field list", name);
+        return 0;
+    }
+    r->fields = calloc(fields->count ? fields->count : 1, sizeof *r->fields);
+    if (!r->fields) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    for (size_t i = 0; i < fields->count; i++) {
+        const json_value *f = &fields->items[i];
+        schema_field *out = &r->fields[r->field_count++];
+        const char *fname = json_string(json_get(f, "name"));
+        const char *tname = json_string(json_get(f, "type"));
+        if (!fname || !*fname || !tname) {
+            bad(c, "field %zu of record %s has no name or type", i, name);
+            return 0;
+        }
+        out->name = str_copy(fname);
+        out->type_name = str_copy(tname);
+        if (!get_int(c, f, "offset", fname, &out->offset) || !get_int(c, f, "size", fname, &out->size))
+            return 0;
+        out->count = 1;
+        if (json_get(f, "count") && !get_int(c, f, "count", fname, &out->count))
+            return 0;
+        if (out->offset < 0 || out->size <= 0 || out->offset > r->size - out->size || out->count <= 0 ||
+            out->count > out->size) {
+            bad(c, "field %s of record %s lies outside the record", fname, name);
+            return 0;
+        }
+        out->type = FIELD_OTHER;
+        for (size_t t = 0; t < sizeof TYPES / sizeof TYPES[0]; t++) {
+            if (strcmp(tname, TYPES[t].name) == 0) {
+                out->type = TYPES[t].type;
+                long long need = out->type == FIELD_TEXT ? out->size : (long long)TYPES[t].size * out->count;
+                if (out->size != need || (out->type == FIELD_TEXT && out->count != 1)) {
+                    bad(c, "field %s of record %s: size %d does not fit %d of type %s", fname, name, out->size,
+                        out->count, tname);
+                    return 0;
+                }
+            }
+        }
+        if (out->type == FIELD_LINK) {
+            const char *target = json_string(json_get(f, "target"));
+            if (!target) {
+                bad(c, "link field %s of record %s has no target", fname, name);
+                return 0;
+            }
+            out->target = str_copy(target);
+        }
+    }
+    return 1;
+}
+
+static int parse_int_list(ctx *c, const json_value *j, const char *where, int **out, int *count) {
+    if (!j || j->kind != JSON_ARRAY) {
+        bad(c, "%s is not a list", where);
+        return 0;
+    }
+    *out = calloc(j->count ? j->count : 1, sizeof **out);
+    if (!*out) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    for (size_t i = 0; i < j->count; i++) {
+        if (!json_int(&j->items[i], &(*out)[i])) {
+            bad(c, "%s holds a value that is not a whole number", where);
+            return 0;
+        }
+    }
+    *count = (int)j->count;
+    return 1;
+}
+
+static int parse_tables(ctx *c, schema *s, const json_value *tables) {
+    if (!tables || tables->kind != JSON_OBJECT) {
+        bad(c, "it has no tables");
+        return 0;
+    }
+    s->tables = calloc(tables->count ? tables->count : 1, sizeof *s->tables);
+    if (!s->tables) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    for (size_t i = 0; i < tables->count; i++) {
+        schema_table *t = &s->tables[s->table_count++];
+        const json_value *j = &tables->items[i];
+        t->name = str_copy(tables->keys[i]);
+        const json_value *db = json_get(j, "database"), *sv = json_get(j, "save");
+        if (db && db->kind == JSON_OBJECT) {
+            const char *rec = json_string(json_get(db, "record"));
+            t->database_record = rec ? schema_find_record(s, rec) : NULL;
+            if (!t->database_record) {
+                bad(c, "table %s names no known database record", t->name);
+                return 0;
+            }
+            if (!parse_int_list(c, json_get(db, "table_ids"), t->name, &t->database_ids, &t->database_id_count))
+                return 0;
+        }
+        if (sv && sv->kind == JSON_OBJECT) {
+            const char *rec = json_string(json_get(sv, "record"));
+            t->save_record = rec ? schema_find_record(s, rec) : NULL;
+            if (!t->save_record) {
+                bad(c, "table %s names no known save record", t->name);
+                return 0;
+            }
+            const json_value *parts = json_get(sv, "parts");
+            if (!parts || parts->kind != JSON_ARRAY || parts->count == 0) {
+                bad(c, "table %s has no save parts", t->name);
+                return 0;
+            }
+            t->parts = calloc(parts->count, sizeof *t->parts);
+            if (!t->parts) {
+                bad(c, "out of memory");
+                return 0;
+            }
+            for (size_t k = 0; k < parts->count; k++) {
+                const char *p = json_string(&parts->items[k]);
+                if (!p || !*p) {
+                    bad(c, "table %s has a part with no name", t->name);
+                    return 0;
+                }
+                t->parts[t->part_count++] = str_copy(p);
+            }
+        }
+    }
+    /* Each link must point to a table. */
+    for (int r = 0; r < s->record_count; r++)
+        for (int f = 0; f < s->records[r].field_count; f++) {
+            const schema_field *fd = &s->records[r].fields[f];
+            if (fd->type == FIELD_LINK && !schema_find_table(s, fd->target)) {
+                bad(c, "link field %s of record %s points to %s, which is not a table", fd->name, s->records[r].name,
+                    fd->target);
+                return 0;
+            }
+        }
+    return 1;
+}
+
+static int parse_database(ctx *c, schema *s, const json_value *db) {
+    if (!db || db->kind != JSON_OBJECT) {
+        bad(c, "it has no database part");
+        return 0;
+    }
+    s->index_file = str_copy(json_string(json_get(db, "index_file")));
+    if (!s->index_file) {
+        bad(c, "the database part names no index file");
+        return 0;
+    }
+    if (!parse_record(c, "index_header", json_get(db, "index_header"), &s->index_header) ||
+        !parse_record(c, "index_entry", json_get(db, "index_entry"), &s->index_entry) ||
+        !get_int(c, db, "index_entries", "the database part", &s->index_entries))
+        return 0;
+    if (s->index_entries < 0 || s->index_entries > 100000) {
+        bad(c, "the database part has %d index entries", s->index_entries);
+        return 0;
+    }
+    static const char *needed[] = {"file", "table_id", "count", "offset", "format"};
+    for (size_t k = 0; k < sizeof needed / sizeof needed[0]; k++) {
+        const schema_field *f = schema_find_field(&s->index_entry, needed[k]);
+        if (!f || (k > 0 && f->type != FIELD_S32) || (k == 0 && f->type != FIELD_TEXT)) {
+            bad(c, "the index entry has no field %s of the right type", needed[k]);
+            return 0;
+        }
+    }
+    const json_value *ids = json_get(db, "table_ids");
+    if (!ids || ids->kind != JSON_ARRAY) {
+        bad(c, "the database part has no table ids");
+        return 0;
+    }
+    s->table_ids = calloc(ids->count ? ids->count : 1, sizeof *s->table_ids);
+    if (!s->table_ids) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    for (size_t i = 0; i < ids->count; i++) {
+        schema_table_id *t = &s->table_ids[s->table_id_count++];
+        const json_value *j = &ids->items[i];
+        const char *table = json_string(json_get(j, "table")), *record = json_string(json_get(j, "record"));
+        if (!get_int(c, j, "table_id", "a table id", &t->table_id))
+            return 0;
+        t->table = table ? schema_find_table(s, table) : NULL;
+        t->record = record ? schema_find_record(s, record) : NULL;
+        if (!t->table || !t->record) {
+            bad(c, "table id %d names no known table or record", t->table_id);
+            return 0;
+        }
+        if (!parse_int_list(c, json_get(j, "formats"), "the formats of a table id", &t->formats, &t->format_count))
+            return 0;
+    }
+    return 1;
+}
+
+static int parse_save(ctx *c, schema *s, const json_value *sv) {
+    if (!sv || sv->kind != JSON_OBJECT) {
+        bad(c, "it has no save part");
+        return 0;
+    }
+    if (!get_int(c, sv, "header_size", "the save part", &s->save_header_size) ||
+        !get_int(c, sv, "entries_offset", "the save part", &s->entries_offset) ||
+        !get_int(c, sv, "max_entries", "the save part", &s->max_entries))
+        return 0;
+    /* The header is a field list with no size of its own: its size is header_size. */
+    json_value header = {0};
+    const json_value *hfields = json_get(sv, "header");
+    json_value size_value = {.kind = JSON_NUMBER, .number = s->save_header_size};
+    char *keys[2] = {"size", "fields"};
+    json_value items[2];
+    items[0] = size_value;
+    if (hfields)
+        items[1] = *hfields;
+    else
+        items[1].kind = JSON_NULL;
+    header.kind = JSON_OBJECT;
+    header.count = 2;
+    header.items = items;
+    header.keys = keys;
+    if (!parse_record(c, "save_header", &header, &s->save_header) ||
+        !parse_record(c, "save_entry", json_get(sv, "entry"), &s->save_entry))
+        return 0;
+    const schema_field *v = schema_find_field(&s->save_header, "version");
+    const schema_field *n = schema_find_field(&s->save_header, "part_count");
+    const schema_field *eo = schema_find_field(&s->save_entry, "offset");
+    const schema_field *es = schema_find_field(&s->save_entry, "size");
+    const schema_field *en = schema_find_field(&s->save_entry, "name");
+    if (!v || v->size != 4 || !n || n->size != 4 || !eo || eo->size != 4 || !es || es->size != 4 || !en ||
+        en->type != FIELD_TEXT) {
+        bad(c, "the save part lacks the version, part count, offset, size or name field");
+        return 0;
+    }
+    if (s->max_entries <= 0 || s->max_entries > 1 << 20 || s->entries_offset < 0 ||
+        (long long)s->entries_offset + (long long)s->max_entries * s->save_entry.size > s->save_header_size) {
+        bad(c, "the save entries do not fit in the save header");
+        return 0;
+    }
+    int *list = NULL, count = 0;
+    if (!parse_int_list(c, json_get(sv, "stored_versions"), "stored_versions", &list, &count)) {
+        free(list);
+        return 0;
+    }
+    for (int i = 0; i < count && s->stored_count < 8; i++)
+        s->stored_versions[s->stored_count++] = list[i];
+    free(list);
+    list = NULL;
+    if (!parse_int_list(c, json_get(sv, "compressed_versions"), "compressed_versions", &list, &count)) {
+        free(list);
+        return 0;
+    }
+    if (s->stored_count + s->compressed_count == 0) {
+        bad(c, "the save part lists no container versions");
+        return 0;
+    }
+    for (int i = 0; i < count && s->compressed_count < 8; i++)
+        s->compressed_versions[s->compressed_count++] = list[i];
+    free(list);
+    return 1;
+}
+
+int schema_load(const char *path, schema *out, char *err, size_t err_size) {
+    memset(out, 0, sizeof *out);
+    char file[4096];
+    int kind = path_kind(path);
+    if (kind == PATH_FOLDER) {
+        char *found = find_in_folder(path, "schema.json");
+        if (!found) {
+            snprintf(err, err_size,
+                     "The game folder %s has no schema.json. Bosman Editor reads games from release %s onward. "
+                     "Update the game to %s or later.",
+                     path, BOSMAN_FIRST_GAME_RELEASE, BOSMAN_FIRST_GAME_RELEASE);
+            return SCHEMA_MISSING;
+        }
+        snprintf(file, sizeof file, "%s", found);
+        free(found);
+    } else if (kind == PATH_NONE) {
+        snprintf(err, err_size,
+                 "There is no schema file at %s. Each game release from %s puts schema.json in its game folder. "
+                 "Update the game to %s or later.",
+                 path, BOSMAN_FIRST_GAME_RELEASE, BOSMAN_FIRST_GAME_RELEASE);
+        return SCHEMA_MISSING;
+    } else {
+        snprintf(file, sizeof file, "%s", path);
+    }
+    size_t size = 0;
+    char why[256];
+    unsigned char *text = read_file(file, &size, why, sizeof why);
+    if (!text) {
+        snprintf(err, err_size, "The schema file %s cannot be read: %s.", file, why);
+        return SCHEMA_BAD;
+    }
+    if (size > MAX_FILE) {
+        free(text);
+        snprintf(err, err_size, "The schema file %s is too big to be a schema file.", file);
+        return SCHEMA_BAD;
+    }
+    char jerr[256] = "";
+    json_value *root = json_parse((const char *)text, size, jerr, sizeof jerr);
+    free(text);
+    if (!root) {
+        snprintf(err, err_size, "The schema file %s is not valid JSON (%s).", file, jerr);
+        return SCHEMA_BAD;
+    }
+    ctx c = {err, err_size, file, 0};
+    int version = 0;
+    if (root->kind != JSON_OBJECT || !json_int(json_get(root, "schema_version"), &version) || version < 1) {
+        snprintf(err, err_size, "%s is not a Bosman Edition schema file: it has no schema version of 1 or more.",
+                 file);
+        json_free(root);
+        return SCHEMA_BAD;
+    }
+    out->version = version;
+    out->editor_version = str_copy(json_string(json_get(root, "editor_version")));
+    if (version > SCHEMA_VERSION_KNOWN) {
+        if (out->editor_version)
+            snprintf(err, err_size,
+                     "This schema file is schema version %d. Bosman Editor %s reads schema version %d. Get Bosman "
+                     "Editor %s or later from %s",
+                     version, BOSMAN_VERSION, SCHEMA_VERSION_KNOWN, out->editor_version, BOSMAN_RELEASES_URL);
+        else
+            snprintf(err, err_size,
+                     "This schema file is schema version %d. Bosman Editor %s reads schema version %d. Get a later "
+                     "Bosman Editor that reads schema version %d from %s",
+                     version, BOSMAN_VERSION, SCHEMA_VERSION_KNOWN, version, BOSMAN_RELEASES_URL);
+        json_free(root);
+        schema_free(out);
+        return SCHEMA_NEWER;
+    }
+    const json_value *records = json_get(root, "records");
+    if (!records || records->kind != JSON_OBJECT) {
+        bad(&c, "it has no records");
+    } else {
+        out->records = calloc(records->count ? records->count : 1, sizeof *out->records);
+        if (!out->records)
+            bad(&c, "out of memory");
+        for (size_t i = 0; !c.failed && i < records->count; i++)
+            if (parse_record(&c, records->keys[i], &records->items[i], &out->records[out->record_count++]) == 0)
+                break;
+    }
+    if (!c.failed)
+        parse_tables(&c, out, json_get(root, "tables"));
+    if (!c.failed)
+        parse_database(&c, out, json_get(root, "database"));
+    if (!c.failed)
+        parse_save(&c, out, json_get(root, "save"));
+    json_free(root);
+    if (c.failed) {
+        schema_free(out);
+        return SCHEMA_BAD;
+    }
+    return SCHEMA_OK;
+}
+
+void schema_free(schema *s) {
+    for (int i = 0; i < s->record_count; i++)
+        free_record(&s->records[i]);
+    free(s->records);
+    for (int i = 0; i < s->table_count; i++) {
+        schema_table *t = &s->tables[i];
+        free(t->name);
+        free(t->database_ids);
+        for (int k = 0; k < t->part_count; k++)
+            free(t->parts[k]);
+        free(t->parts);
+    }
+    free(s->tables);
+    for (int i = 0; i < s->table_id_count; i++)
+        free(s->table_ids[i].formats);
+    free(s->table_ids);
+    free_record(&s->index_header);
+    free_record(&s->index_entry);
+    free_record(&s->save_header);
+    free_record(&s->save_entry);
+    free(s->index_file);
+    free(s->editor_version);
+    memset(s, 0, sizeof *s);
+}
+
+const schema_table *schema_find_table(const schema *s, const char *name) {
+    for (int i = 0; i < s->table_count; i++)
+        if (strcmp(s->tables[i].name, name) == 0)
+            return &s->tables[i];
+    return NULL;
+}
+
+const schema_record *schema_find_record(const schema *s, const char *name) {
+    for (int i = 0; i < s->record_count; i++)
+        if (strcmp(s->records[i].name, name) == 0)
+            return &s->records[i];
+    return NULL;
+}
+
+const schema_field *schema_find_field(const schema_record *r, const char *name) {
+    for (int i = 0; i < r->field_count; i++)
+        if (strcmp(r->fields[i].name, name) == 0)
+            return &r->fields[i];
+    return NULL;
+}
+
+const schema_table_id *schema_find_table_id(const schema *s, int table_id) {
+    for (int i = 0; i < s->table_id_count; i++)
+        if (s->table_ids[i].table_id == table_id)
+            return &s->table_ids[i];
+    return NULL;
+}

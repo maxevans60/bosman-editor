@@ -1,0 +1,2113 @@
+# table	row	field	value (game values after its load of the save; tools/make_game_sample.py)
+club	0	id	0
+club	0	name	Heartland
+club	0	unknown_037	255
+club	0	short_name	Heartland
+club	0	unknown_052	255
+club	0	nation	137
+club	0	division	314
+club	0	last_division	314
+club	0	unknown_05f	0
+club	0	comp_060	none
+club	0	unknown_064	1 0 0 0 0
+club	0	stadium	7123
+club	0	unknown_06d	1
+club	0	stadium_06e	none
+club	0	unknown_072	255
+club	0	unknown_073	6125
+club	0	unknown_077	1225
+club	0	unknown_07b	17410
+club	0	unknown_07f	7
+club	0	reputation	3500
+club	0	unknown_082	0
+club	0	colours	16 1 1 16 none none
+club	0	staff_09b	none none none none none none
+club	0	clubs_0b3	none none none
+club	0	chairman	none
+club	0	directors	none none none
+club	0	manager	none
+club	0	assistant	none
+club	0	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	0	coaches	none none none none none
+club	0	scouts	none none none none none none none
+club	0	physios	none none none
+club	0	unknown_1db	-1
+club	0	unknown_1df	0
+club	0	team	none none none none none none none none none none none none none none none none none none none none
+club	0	unknown_230	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+club	0	in_league	0
+club	1	id	1
+club	1	name	Villarreal C.F. B
+club	1	unknown_037	255
+club	1	short_name	Villarreal B
+club	1	unknown_052	255
+club	1	nation	172
+club	1	division	56
+club	1	last_division	98
+club	1	unknown_05f	1
+club	1	comp_060	none
+club	1	unknown_064	3 0 0 0 0
+club	1	stadium	464
+club	1	unknown_06d	1
+club	1	stadium_06e	none
+club	1	unknown_072	0
+club	1	unknown_073	500
+club	1	unknown_077	100
+club	1	unknown_07b	19122
+club	1	unknown_07f	2
+club	1	reputation	1000
+club	1	unknown_082	0
+club	1	colours	16 9 9 16 none none
+club	1	staff_09b	none none none none none none
+club	1	clubs_0b3	none none none
+club	1	chairman	none
+club	1	directors	none none none
+club	1	manager	70623
+club	1	assistant	none
+club	1	squad	11763 848 997 29004 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	1	coaches	94983 none none none none
+club	1	scouts	89095 none none none none none none
+club	1	physios	80518 none none
+club	1	unknown_1db	-1
+club	1	unknown_1df	0
+club	1	team	none none none none none none none none none none none none none none none none none none none none
+club	1	unknown_230	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+club	1	in_league	0
+club	789	id	789
+club	789	name	Astor
+club	789	unknown_037	255
+club	789	short_name	Astor
+club	789	unknown_052	255
+club	789	nation	139
+club	789	division	none
+club	789	last_division	none
+club	789	unknown_05f	0
+club	789	comp_060	none
+club	789	unknown_064	3 0 0 0 0
+club	789	stadium	none
+club	789	unknown_06d	1
+club	789	stadium_06e	none
+club	789	unknown_072	255
+club	789	unknown_073	250
+club	789	unknown_077	75
+club	789	unknown_07b	15871
+club	789	unknown_07f	1
+club	789	reputation	1
+club	789	unknown_082	0
+club	789	colours	0 none 0 3 none none
+club	789	staff_09b	none none none none none none
+club	789	clubs_0b3	none none none
+club	789	chairman	none
+club	789	directors	none none none
+club	789	manager	none
+club	789	assistant	none
+club	789	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	789	coaches	94629 none none none none
+club	789	scouts	88558 none none none none none none
+club	789	physios	80170 none none
+club	789	unknown_1db	-1
+club	789	unknown_1df	255
+club	789	team	none none none none none none none none none none none none none none none none none none none none
+club	789	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	789	in_league	0
+club	1579	id	1579
+club	1579	name	NK Buje
+club	1579	unknown_037	255
+club	1579	short_name	Buje
+club	1579	unknown_052	255
+club	1579	nation	48
+club	1579	division	140
+club	1579	last_division	149
+club	1579	unknown_05f	16
+club	1579	comp_060	149
+club	1579	unknown_064	3 0 0 0 0
+club	1579	stadium	1964
+club	1579	unknown_06d	1
+club	1579	stadium_06e	none
+club	1579	unknown_072	255
+club	1579	unknown_073	500
+club	1579	unknown_077	100
+club	1579	unknown_07b	13699
+club	1579	unknown_07f	2
+club	1579	reputation	1000
+club	1579	unknown_082	0
+club	1579	colours	0 none 0 3 none none
+club	1579	staff_09b	none none none none none none
+club	1579	clubs_0b3	none none none
+club	1579	chairman	none
+club	1579	directors	none none none
+club	1579	manager	none
+club	1579	assistant	none
+club	1579	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	1579	coaches	94154 none none none none
+club	1579	scouts	87831 none none none none none none
+club	1579	physios	79689 none none
+club	1579	unknown_1db	-1
+club	1579	unknown_1df	255
+club	1579	team	none none none none none none none none none none none none none none none none none none none none
+club	1579	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	1579	in_league	0
+club	2369	id	2369
+club	2369	name	Dinamo Perm
+club	2369	unknown_037	255
+club	2369	short_name	Dinamo Perm
+club	2369	unknown_052	255
+club	2369	nation	155
+club	2369	division	183
+club	2369	last_division	183
+club	2369	unknown_05f	12
+club	2369	comp_060	none
+club	2369	unknown_064	2 0 0 0 0
+club	2369	stadium	2136
+club	2369	unknown_06d	1
+club	2369	stadium_06e	none
+club	2369	unknown_072	255
+club	2369	unknown_073	960
+club	2369	unknown_077	300
+club	2369	unknown_07b	1500
+club	2369	unknown_07f	2
+club	2369	reputation	1002
+club	2369	unknown_082	0
+club	2369	colours	1 16 14 1 none none
+club	2369	staff_09b	none none none none none none
+club	2369	clubs_0b3	none none none
+club	2369	chairman	12871
+club	2369	directors	36780 49231 none
+club	2369	manager	72884
+club	2369	assistant	none
+club	2369	squad	72988 44942 10713 14061 12800 none 68898 45452 9743 27650 2991 61456 27776 none 40252 64218 70303 39130 37477 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	2369	coaches	none 22979 none none none
+club	2369	scouts	87112 none none none none none none
+club	2369	physios	35716 none none
+club	2369	unknown_1db	-1
+club	2369	unknown_1df	255
+club	2369	team	none none none none none none none none none none none none none none none none none none none none
+club	2369	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	2369	in_league	0
+club	3158	id	3158
+club	3158	name	GASKIspor
+club	3158	unknown_037	255
+club	3158	short_name	GASKIspor
+club	3158	unknown_052	255
+club	3158	nation	192
+club	3158	division	286
+club	3158	last_division	167
+club	3158	unknown_05f	8
+club	3158	comp_060	293
+club	3158	unknown_064	1 0 0 0 0
+club	3158	stadium	none
+club	3158	unknown_06d	1
+club	3158	stadium_06e	none
+club	3158	unknown_072	255
+club	3158	unknown_073	1125
+club	3158	unknown_077	225
+club	3158	unknown_07b	19607
+club	3158	unknown_07f	2
+club	3158	reputation	1500
+club	3158	unknown_082	0
+club	3158	colours	0 none 0 3 none none
+club	3158	staff_09b	none none none none none none
+club	3158	clubs_0b3	none none none
+club	3158	chairman	none
+club	3158	directors	none none none
+club	3158	manager	none
+club	3158	assistant	none
+club	3158	squad	24383 6369 3558 none 72497 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	3158	coaches	93178 none none none none
+club	3158	scouts	86362 none none none none none none
+club	3158	physios	78702 none none
+club	3158	unknown_1db	-1
+club	3158	unknown_1df	255
+club	3158	team	none none none none none none none none none none none none none none none none none none none none
+club	3158	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	3158	in_league	0
+club	3948	id	3948
+club	3948	name	Vardeneset
+club	3948	unknown_037	255
+club	3948	short_name	Vardeneset
+club	3948	unknown_052	255
+club	3948	nation	139
+club	3948	division	346
+club	3948	last_division	none
+club	3948	unknown_05f	0
+club	3948	comp_060	none
+club	3948	unknown_064	3 0 0 0 0
+club	3948	stadium	9167
+club	3948	unknown_06d	1
+club	3948	stadium_06e	none
+club	3948	unknown_072	0
+club	3948	unknown_073	500
+club	3948	unknown_077	100
+club	3948	unknown_07b	18747
+club	3948	unknown_07f	2
+club	3948	reputation	1004
+club	3948	unknown_082	0
+club	3948	colours	4 1 1 4 none none
+club	3948	staff_09b	none none none none none none
+club	3948	clubs_0b3	none none none
+club	3948	chairman	none
+club	3948	directors	none none none
+club	3948	manager	none
+club	3948	assistant	none
+club	3948	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	3948	coaches	92613 none none none none
+club	3948	scouts	85583 none none none none none none
+club	3948	physios	78126 none none
+club	3948	unknown_1db	-1
+club	3948	unknown_1df	0
+club	3948	team	none none none none none none none none none none none none none none none none none none none none
+club	3948	unknown_230	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+club	3948	in_league	0
+club	4738	id	4738
+club	4738	name	Libermorro Futebol Clube
+club	4738	unknown_037	255
+club	4738	short_name	Libermorro
+club	4738	unknown_052	255
+club	4738	nation	27
+club	4738	division	none
+club	4738	last_division	none
+club	4738	unknown_05f	0
+club	4738	comp_060	75
+club	4738	unknown_064	1 160 134 1 0
+club	4738	stadium	2513
+club	4738	unknown_06d	1
+club	4738	stadium_06e	none
+club	4738	unknown_072	255
+club	4738	unknown_073	250
+club	4738	unknown_077	75
+club	4738	unknown_07b	16321
+club	4738	unknown_07f	1
+club	4738	reputation	546
+club	4738	unknown_082	0
+club	4738	colours	1 12 12 1 none none
+club	4738	staff_09b	none none none none none none
+club	4738	clubs_0b3	549 7660 2006
+club	4738	chairman	none
+club	4738	directors	none none none
+club	4738	manager	none
+club	4738	assistant	none
+club	4738	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	4738	coaches	92056 none none none none
+club	4738	scouts	84791 none none none none none none
+club	4738	physios	77559 none none
+club	4738	unknown_1db	-1
+club	4738	unknown_1df	255
+club	4738	team	none none none none none none none none none none none none none none none none none none none none
+club	4738	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	4738	in_league	0
+club	5527	id	5527
+club	5527	name	Näsets SK
+club	5527	unknown_037	255
+club	5527	short_name	Näset
+club	5527	unknown_052	255
+club	5527	nation	180
+club	5527	division	97
+club	5527	last_division	none
+club	5527	unknown_05f	0
+club	5527	comp_060	none
+club	5527	unknown_064	3 48 117 0 0
+club	5527	stadium	5501
+club	5527	unknown_06d	1
+club	5527	stadium_06e	none
+club	5527	unknown_072	255
+club	5527	unknown_073	250
+club	5527	unknown_077	75
+club	5527	unknown_07b	16411
+club	5527	unknown_07f	5
+club	5527	reputation	500
+club	5527	unknown_082	0
+club	5527	colours	1 18 18 1 none none
+club	5527	staff_09b	none none none none none none
+club	5527	clubs_0b3	none none none
+club	5527	chairman	none
+club	5527	directors	none none none
+club	5527	manager	none
+club	5527	assistant	none
+club	5527	squad	32045 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	5527	coaches	91526 none none none none
+club	5527	scouts	84022 none none none none none none
+club	5527	physios	77016 none none
+club	5527	unknown_1db	-1
+club	5527	unknown_1df	255
+club	5527	team	none none none none none none none none none none none none none none none none none none none none
+club	5527	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	5527	in_league	0
+club	6317	id	6317
+club	6317	name	Portstewart
+club	6317	unknown_037	255
+club	6317	short_name	Portstewart
+club	6317	unknown_052	255
+club	6317	nation	129
+club	6317	division	156
+club	6317	last_division	none
+club	6317	unknown_05f	0
+club	6317	comp_060	none
+club	6317	unknown_064	3 16 182 253 255
+club	6317	stadium	3035
+club	6317	unknown_06d	1
+club	6317	stadium_06e	none
+club	6317	unknown_072	255
+club	6317	unknown_073	250
+club	6317	unknown_077	75
+club	6317	unknown_07b	18274
+club	6317	unknown_07f	1
+club	6317	reputation	500
+club	6317	unknown_082	0
+club	6317	colours	1 17 15 1 none none
+club	6317	staff_09b	none none none none none none
+club	6317	clubs_0b3	4759 2030 none
+club	6317	chairman	66599
+club	6317	directors	none none none
+club	6317	manager	66849
+club	6317	assistant	5477
+club	6317	squad	19138 66332 14300 19607 none 66477 105 19991 37403 66605 37622 66743 66767 37983 66794 39695 18033 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	6317	coaches	66807 66993 none none none
+club	6317	scouts	83222 none none none none none none
+club	6317	physios	76484 none none
+club	6317	unknown_1db	-1
+club	6317	unknown_1df	255
+club	6317	team	none none none none none none none none none none none none none none none none none none none none
+club	6317	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	6317	in_league	0
+club	7107	id	7107
+club	7107	name	FC Linde Schwandorf
+club	7107	unknown_037	255
+club	7107	short_name	Schwandorf
+club	7107	unknown_052	255
+club	7107	nation	74
+club	7107	division	357
+club	7107	last_division	none
+club	7107	unknown_05f	0
+club	7107	comp_060	none
+club	7107	unknown_064	3 0 0 0 0
+club	7107	stadium	5226
+club	7107	unknown_06d	1
+club	7107	stadium_06e	none
+club	7107	unknown_072	255
+club	7107	unknown_073	250
+club	7107	unknown_077	75
+club	7107	unknown_07b	14280
+club	7107	unknown_07f	1
+club	7107	reputation	500
+club	7107	unknown_082	0
+club	7107	colours	0 none 0 3 none none
+club	7107	staff_09b	none none none none none none
+club	7107	clubs_0b3	none none none
+club	7107	chairman	none
+club	7107	directors	none none none
+club	7107	manager	none
+club	7107	assistant	none
+club	7107	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	7107	coaches	90431 none none none none
+club	7107	scouts	82426 none none none none none none
+club	7107	physios	75897 none none
+club	7107	unknown_1db	-1
+club	7107	unknown_1df	255
+club	7107	team	none none none none none none none none none none none none none none none none none none none none
+club	7107	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	7107	in_league	0
+club	7896	id	7896
+club	7896	name	Real Titánico
+club	7896	unknown_037	255
+club	7896	short_name	Titánico
+club	7896	unknown_052	255
+club	7896	nation	172
+club	7896	division	357
+club	7896	last_division	98
+club	7896	unknown_05f	20
+club	7896	comp_060	none
+club	7896	unknown_064	3 232 253 0 0
+club	7896	stadium	6443
+club	7896	unknown_06d	1
+club	7896	stadium_06e	none
+club	7896	unknown_072	255
+club	7896	unknown_073	1125
+club	7896	unknown_077	225
+club	7896	unknown_07b	17964
+club	7896	unknown_07f	3
+club	7896	reputation	1500
+club	7896	unknown_082	0
+club	7896	colours	1 4 0 none none none
+club	7896	staff_09b	none none none none none none
+club	7896	clubs_0b3	none none none
+club	7896	chairman	none
+club	7896	directors	none none none
+club	7896	manager	15724
+club	7896	assistant	none
+club	7896	squad	30636 8406 47760 16860 48773 16696 50077 33776 7395 72139 50475 72461 21765 15836 47253 47718 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	7896	coaches	89889 none none none none
+club	7896	scouts	81652 none none none none none none
+club	7896	physios	75348 none none
+club	7896	unknown_1db	-1
+club	7896	unknown_1df	255
+club	7896	team	none none none none none none none none none none none none none none none none none none none none
+club	7896	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	7896	in_league	0
+club	8686	id	8686
+club	8686	name	Whitburn
+club	8686	unknown_037	255
+club	8686	short_name	Whitburn
+club	8686	unknown_052	255
+club	8686	nation	161
+club	8686	division	none
+club	8686	last_division	none
+club	8686	unknown_05f	0
+club	8686	comp_060	none
+club	8686	unknown_064	2 184 136 0 0
+club	8686	stadium	6829
+club	8686	unknown_06d	1
+club	8686	stadium_06e	none
+club	8686	unknown_072	255
+club	8686	unknown_073	1125
+club	8686	unknown_077	225
+club	8686	unknown_07b	13696
+club	8686	unknown_07f	1
+club	8686	reputation	1498
+club	8686	unknown_082	0
+club	8686	colours	6 7 6 1 none none
+club	8686	staff_09b	none none none none none none
+club	8686	clubs_0b3	none none none
+club	8686	chairman	none
+club	8686	directors	none none none
+club	8686	manager	none
+club	8686	assistant	none
+club	8686	squad	none 62263 none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	8686	coaches	89334 none none none none
+club	8686	scouts	80831 none none none none none none
+club	8686	physios	74780 none none
+club	8686	unknown_1db	-1
+club	8686	unknown_1df	255
+club	8686	team	none none none none none none none none none none none none none none none none none none none none
+club	8686	unknown_230	255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+club	8686	in_league	0
+club	9475	id	9475
+club	9475	name	Zimbabwe
+club	9475	unknown_037	255
+club	9475	short_name	Zimbabwe
+club	9475	unknown_052	255
+club	9475	nation	212
+club	9475	division	none
+club	9475	last_division	none
+club	9475	unknown_05f	0
+club	9475	comp_060	none
+club	9475	unknown_064	0 0 0 0 0
+club	9475	stadium	none
+club	9475	unknown_06d	1
+club	9475	stadium_06e	none
+club	9475	unknown_072	0
+club	9475	unknown_073	4000
+club	9475	unknown_077	1194
+club	9475	unknown_07b	14933
+club	9475	unknown_07f	4
+club	9475	reputation	2000
+club	9475	unknown_082	0
+club	9475	colours	11 9 11 1 none none
+club	9475	staff_09b	none none none none none none
+club	9475	clubs_0b3	none none none
+club	9475	chairman	none
+club	9475	directors	none none none
+club	9475	manager	none
+club	9475	assistant	none
+club	9475	squad	none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+club	9475	coaches	none none none none none
+club	9475	scouts	none none none none none none none
+club	9475	physios	none none none
+club	9475	unknown_1db	-1
+club	9475	unknown_1df	255
+club	9475	team	none none none none none none none none none none none none none none none none none none none none
+club	9475	unknown_230	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+club	9475	in_league	0
+colour	0	id	0
+colour	0	name	Black
+colour	0	unknown_37	0 0 0
+colour	1	id	1
+colour	1	name	White
+colour	1	unknown_37	255 255 255
+colour	2	id	2
+colour	2	name	Grey 1
+colour	2	unknown_37	128 128 128
+colour	5	id	5
+colour	5	name	Red 2
+colour	5	unknown_37	176 0 0
+colour	8	id	8
+colour	8	name	Orange 2
+colour	8	unknown_37	224 128 0
+colour	11	id	11
+colour	11	name	Green 1
+colour	11	unknown_37	0 128 48
+colour	14	id	14
+colour	14	name	Blue 2
+colour	14	unknown_37	0 27 106
+colour	17	id	17
+colour	17	name	Blue 5
+colour	17	unknown_37	106 196 255
+colour	19	id	19
+colour	19	name	Purple 2
+colour	19	unknown_37	83 0 83
+colour	22	id	22
+colour	22	name	Brown 2
+colour	22	unknown_37	160 80 0
+colour	25	id	25
+colour	25	name	Grey 3
+colour	25	unknown_37	198 198 198
+colour	28	id	28
+colour	28	name	Green 4
+colour	28	unknown_37	224 254 52
+colour	31	id	31
+colour	31	name	Cyan 2
+colour	31	unknown_37	5 97 97
+colour	33	id	33
+colour	33	name	Green 5
+colour	33	unknown_37	0 62 48
+continent	0	id	0
+continent	0	name	Africa
+continent	0	unknown_1e	255
+continent	0	code	AFR
+continent	0	adjective	African
+continent	0	long_name	Confederation of African Football
+continent	0	unknown_a2	255
+continent	0	short_code	CAF
+continent	0	unknown_bd	255
+continent	0	unknown_be	0.94999999999999996
+continent	1	id	1
+continent	1	name	Asia
+continent	1	unknown_1e	255
+continent	1	code	ASI
+continent	1	adjective	Asian
+continent	1	long_name	Asian Football Confederation
+continent	1	unknown_a2	255
+continent	1	short_code	AFC
+continent	1	unknown_bd	255
+continent	1	unknown_be	0.90000000000000002
+continent	2	id	2
+continent	2	name	Europe
+continent	2	unknown_1e	255
+continent	2	code	EUR
+continent	2	adjective	European
+continent	2	long_name	Union of European Football Associations
+continent	2	unknown_a2	255
+continent	2	short_code	UEFA
+continent	2	unknown_bd	255
+continent	2	unknown_be	1
+continent	3	id	3
+continent	3	name	North America
+continent	3	unknown_1e	255
+continent	3	code	NAM
+continent	3	adjective	North American
+continent	3	long_name	Confederation of North and Central American and Caribbean Football
+continent	3	unknown_a2	255
+continent	3	short_code	CONCACAF
+continent	3	unknown_bd	255
+continent	3	unknown_be	0.90000000000000002
+continent	4	id	4
+continent	4	name	Oceania
+continent	4	unknown_1e	255
+continent	4	code	OCE
+continent	4	adjective	Oceanic
+continent	4	long_name	Oceania Football Confederation
+continent	4	unknown_a2	255
+continent	4	short_code	OFC
+continent	4	unknown_bd	255
+continent	4	unknown_be	0.84999999999999998
+continent	5	id	5
+continent	5	name	South America
+continent	5	unknown_1e	255
+continent	5	code	SAM
+continent	5	adjective	South American
+continent	5	long_name	Confederation of South American Football
+continent	5	unknown_a2	255
+continent	5	short_code	CONMEBOL
+continent	5	unknown_bd	255
+continent	5	unknown_be	1
+nation	0	id	0
+nation	0	name	Afghanistan
+nation	0	unknown_037	255
+nation	0	second_name	Afghanistan
+nation	0	unknown_052	255
+nation	0	code	AFG
+nation	0	nationality	Afghan
+nation	0	continent	1
+nation	0	unknown_075	2 2 2 59 0
+nation	0	city	6828
+nation	0	unknown_07e	3 1
+nation	0	stadium	1312
+nation	0	unknown_084	4 1 14 0 1 0 0 0 0 0
+nation	0	unknown_08e	1500
+nation	0	colours	1 4 1 11 none none
+nation	0	unknown_0a8	48 48 48 48 48 48 0 0 0 0 0 0 0
+nation	0	rivals	196 155 23
+nation	0	league_flags	0
+nation	0	unknown_11d	255 255 255 255 0
+nation	1	id	1
+nation	1	name	Albania
+nation	1	unknown_037	255
+nation	1	second_name	Albania
+nation	1	unknown_052	255
+nation	1	code	ALB
+nation	1	nationality	Albanian
+nation	1	continent	2
+nation	1	unknown_075	8 6 1 0 0
+nation	1	city	4310
+nation	1	unknown_07e	2 1
+nation	1	stadium	9099
+nation	1	unknown_084	3 6 43 0 61 0 0 0 0 0
+nation	1	unknown_08e	4500
+nation	1	colours	0 5 0 1 none none
+nation	1	unknown_0a8	478 478 478 478 478 478 0 0.66600000000000004 0.33300000000000002 1 1 0.83299999999999996 0.5
+nation	1	rivals	76 209 155
+nation	1	league_flags	0
+nation	1	unknown_11d	255 255 255 255 0
+nation	17	id	17
+nation	17	name	Barbados
+nation	17	unknown_037	255
+nation	17	second_name	Barbados
+nation	17	unknown_052	255
+nation	17	code	BRB
+nation	17	nationality	Barbadian
+nation	17	continent	3
+nation	17	unknown_075	6 3 8 0 0
+nation	17	city	1226
+nation	17	unknown_07e	2 1
+nation	17	stadium	1305
+nation	17	unknown_084	4 2 0 0 10 0 0 0 0 0
+nation	17	unknown_08e	2000
+nation	17	colours	16 9 9 16 none none
+nation	17	unknown_0a8	245 245 245 245 245 245 0 0 0 0 0 0 0
+nation	17	rivals	none none none
+nation	17	league_flags	0
+nation	17	unknown_11d	255 255 255 255 0
+nation	35	id	35
+nation	35	name	Cameroon
+nation	35	unknown_037	255
+nation	35	second_name	Cameroon
+nation	35	unknown_052	255
+nation	35	code	CMR
+nation	35	nationality	Cameroonian
+nation	35	continent	0
+nation	35	unknown_075	1 1 10 8 0
+nation	35	city	1161
+nation	35	unknown_07e	3 1
+nation	35	stadium	1236
+nation	35	unknown_084	2 7 19 0 160 0 0 0 0 0
+nation	35	unknown_08e	6500
+nation	35	colours	9 12 11 9 4 1
+nation	35	unknown_0a8	979 979 979 979 979 979 0 0 0 0 0 0 0
+nation	35	rivals	none none none
+nation	35	league_flags	0
+nation	35	unknown_11d	255 255 255 255 0
+nation	53	id	53
+nation	53	name	Denmark
+nation	53	unknown_037	255
+nation	53	second_name	Denmark
+nation	53	unknown_052	255
+nation	53	code	DEN
+nation	53	nationality	Danish
+nation	53	continent	2
+nation	53	unknown_075	20 11 32 8 11
+nation	53	city	64
+nation	53	unknown_07e	1 2
+nation	53	stadium	224
+nation	53	unknown_084	2 10 140 0 152 3 0 0 0 0
+nation	53	unknown_08e	7000
+nation	53	colours	1 4 4 1 none none
+nation	53	unknown_0a8	856 856 856 856 856 856 0 3.25 4.2000000000000002 1.5 3.5 6.125 5.125
+nation	53	rivals	74 180 139
+nation	53	league_flags	2
+nation	53	unknown_11d	255 255 255 255 0
+nation	71	id	71
+nation	71	name	Gabon
+nation	71	unknown_037	255
+nation	71	second_name	Gabon
+nation	71	unknown_052	255
+nation	71	code	GAB
+nation	71	nationality	Gabonese
+nation	71	continent	0
+nation	71	unknown_075	1 1 10 0 0
+nation	71	city	1171
+nation	71	unknown_07e	3 1
+nation	71	stadium	1246
+nation	71	unknown_084	4 2 15 0 13 0 0 0 0 0
+nation	71	unknown_08e	2000
+nation	71	colours	15 1 15 11 none none
+nation	71	unknown_0a8	292 292 292 292 292 292 0 0 0 0 0 0 0
+nation	71	rivals	none none none
+nation	71	league_flags	0
+nation	71	unknown_11d	255 255 255 255 0
+nation	88	id	88
+nation	88	name	Iceland
+nation	88	unknown_037	255
+nation	88	second_name	Iceland
+nation	88	unknown_052	255
+nation	88	code	ISL
+nation	88	nationality	Icelandic
+nation	88	continent	2
+nation	88	unknown_075	20 11 31 8 32
+nation	88	city	4513
+nation	88	unknown_07e	1 2
+nation	88	stadium	5751
+nation	88	unknown_084	3 5 35 0 55 0 0 0 0 0
+nation	88	unknown_08e	4500
+nation	88	colours	1 15 15 1 none none
+nation	88	unknown_0a8	277 277 277 277 277 277 0 0.16600000000000001 0.5 2.5 0.83299999999999996 1 1.1659999999999999
+nation	88	rivals	53 180 139
+nation	88	league_flags	0
+nation	88	unknown_11d	255 255 255 255 0
+nation	106	id	106
+nation	106	name	Lebanon
+nation	106	unknown_037	255
+nation	106	second_name	Lebanon
+nation	106	unknown_052	255
+nation	106	code	LIB
+nation	106	nationality	Lebanese
+nation	106	continent	1
+nation	106	unknown_075	14 7 2 8 10
+nation	106	city	1275
+nation	106	unknown_07e	2 1
+nation	106	stadium	1790
+nation	106	unknown_084	4 4 29 0 4 0 0 0 0 0
+nation	106	unknown_08e	2500
+nation	106	colours	1 6 6 1 none none
+nation	106	unknown_0a8	173 173 173 173 173 173 0 0 0 0 0 0 0
+nation	106	rivals	none none none
+nation	106	league_flags	0
+nation	106	unknown_11d	255 255 255 255 0
+nation	124	id	124
+nation	124	name	Mongolia
+nation	124	unknown_037	255
+nation	124	second_name	Mongolia
+nation	124	unknown_052	255
+nation	124	code	MGL
+nation	124	nationality	Mongolian
+nation	124	continent	1
+nation	124	unknown_075	2 2 4 0 0
+nation	124	city	1747
+nation	124	unknown_07e	3 1
+nation	124	stadium	1869
+nation	124	unknown_084	4 1 4 0 0 0 0 0 0 0
+nation	124	unknown_08e	500
+nation	124	colours	1 4 4 1 none none
+nation	124	unknown_0a8	44 44 44 44 44 44 0 0 0 0 0 0 0
+nation	124	rivals	42 78 none
+nation	124	league_flags	0
+nation	124	unknown_11d	255 255 255 255 0
+nation	142	id	142
+nation	142	name	Palestine
+nation	142	unknown_037	255
+nation	142	second_name	Palestine
+nation	142	unknown_052	255
+nation	142	code	PAL
+nation	142	nationality	Palestinian
+nation	142	continent	1
+nation	142	unknown_075	14 7 2 8 0
+nation	142	city	5677
+nation	142	unknown_07e	3 1
+nation	142	stadium	7349
+nation	142	unknown_084	4 1 18 0 0 0 0 0 0 0
+nation	142	unknown_08e	1000
+nation	142	colours	0 1 1 11 none none
+nation	142	unknown_0a8	148 148 148 148 148 148 0 0 0 0 0 0 0
+nation	142	rivals	94 99 59
+nation	142	league_flags	0
+nation	142	unknown_11d	255 255 255 255 0
+nation	159	id	159
+nation	159	name	São Tomé & Principe
+nation	159	unknown_037	255
+nation	159	second_name	São Tomé & Principe
+nation	159	unknown_052	255
+nation	159	code	STP
+nation	159	nationality	São Toméan
+nation	159	continent	0
+nation	159	unknown_075	1 1 19 0 0
+nation	159	city	1191
+nation	159	unknown_07e	3 1
+nation	159	stadium	1266
+nation	159	unknown_084	4 1 4 0 2 0 0 0 0 0
+nation	159	unknown_08e	500
+nation	159	colours	0 11 4 10 none none
+nation	159	unknown_0a8	0 0 0 0 0 0 0 0 0 0 0 0 0
+nation	159	rivals	none none none
+nation	159	league_flags	0
+nation	159	unknown_11d	255 255 255 255 0
+nation	177	id	177
+nation	177	name	Sudan
+nation	177	unknown_037	255
+nation	177	second_name	Sudan
+nation	177	unknown_052	255
+nation	177	code	SUD
+nation	177	nationality	Sudanese
+nation	177	continent	0
+nation	177	unknown_075	1 1 2 0 8
+nation	177	city	1198
+nation	177	unknown_07e	3 1
+nation	177	stadium	1467
+nation	177	unknown_084	4 1 11 0 0 0 0 0 0 0
+nation	177	unknown_08e	2000
+nation	177	colours	1 4 4 1 none none
+nation	177	unknown_0a8	261 261 261 261 261 261 0 0 0 0 0 0 0
+nation	177	rivals	none none none
+nation	177	league_flags	0
+nation	177	unknown_11d	255 255 255 255 0
+nation	195	id	195
+nation	195	name	United Arab Emirates
+nation	195	unknown_037	255
+nation	195	second_name	U.A.E.
+nation	195	unknown_052	255
+nation	195	code	UAE
+nation	195	nationality	Emirati
+nation	195	continent	1
+nation	195	unknown_075	14 7 2 8 28
+nation	195	city	1293
+nation	195	unknown_07e	1 1
+nation	195	stadium	1346
+nation	195	unknown_084	4 7 29 0 1 0 0 0 0 0
+nation	195	unknown_08e	4000
+nation	195	colours	5 1 1 4 1 12
+nation	195	unknown_0a8	311 311 311 311 311 311 0 0 0 0 0 0 0
+nation	195	rivals	152 160 140
+nation	195	league_flags	0
+nation	195	unknown_11d	255 255 255 255 0
+nation	212	id	212
+nation	212	name	Zimbabwe
+nation	212	unknown_037	255
+nation	212	second_name	Zimbabwe
+nation	212	unknown_052	255
+nation	212	code	ZIM
+nation	212	nationality	Zimbabwean
+nation	212	continent	0
+nation	212	unknown_075	21 1 8 0 0
+nation	212	city	1206
+nation	212	unknown_07e	3 1
+nation	212	stadium	1278
+nation	212	unknown_084	4 5 19 0 14 0 0 0 0 0
+nation	212	unknown_08e	4000
+nation	212	colours	11 9 11 1 none none
+nation	212	unknown_0a8	336 336 336 336 336 336 0 0 0 0 0 0 0
+nation	212	rivals	none none none
+nation	212	league_flags	0
+nation	212	unknown_11d	255 255 255 255 0
+stadium	0	id	0
+stadium	0	name	The Fitness First Stadium
+stadium	0	unknown_37	255
+stadium	0	city	1007
+stadium	0	unknown_3c	204 41 0 0 204 41 0 0 32 78 0 0
+stadium	0	stadium_48	none
+stadium	0	unknown_4c	0 0
+stadium	1	id	1
+stadium	1	name	Moss Lane
+stadium	1	unknown_37	255
+stadium	1	city	1415
+stadium	1	unknown_3c	197 23 0 0 109 4 0 0 88 27 0 0
+stadium	1	stadium_48	none
+stadium	1	unknown_4c	0 0
+stadium	808	id	808
+stadium	808	name	Sportpark Schoonenberg
+stadium	808	unknown_37	255
+stadium	808	city	745
+stadium	808	unknown_3c	202 8 0 0 0 0 0 0 0 0 0 0
+stadium	808	stadium_48	none
+stadium	808	unknown_4c	0 0
+stadium	1616	id	1616
+stadium	1616	name	Roswell Stadium
+stadium	1616	unknown_37	255
+stadium	1616	city	1522
+stadium	1616	unknown_3c	180 20 0 0 0 0 0 0 0 0 0 0
+stadium	1616	stadium_48	none
+stadium	1616	unknown_4c	0 0
+stadium	2425	id	2425
+stadium	2425	name	Miodrag Misa Niksic - "Bulbulder"
+stadium	2425	unknown_37	255
+stadium	2425	city	4782
+stadium	2425	unknown_3c	160 15 0 0 196 9 0 0 0 0 0 0
+stadium	2425	stadium_48	none
+stadium	2425	unknown_4c	0 0
+stadium	3233	id	3233
+stadium	3233	name	Hammondville Oval
+stadium	3233	unknown_37	255
+stadium	3233	city	1299
+stadium	3233	unknown_3c	0 0 0 0 0 0 0 0 0 0 0 0
+stadium	3233	stadium_48	none
+stadium	3233	unknown_4c	0 0
+stadium	4041	id	4041
+stadium	4041	name	Raclawicka
+stadium	4041	unknown_37	255
+stadium	4041	city	4592
+stadium	4041	unknown_3c	40 35 0 0 100 0 0 0 0 0 0 0
+stadium	4041	stadium_48	none
+stadium	4041	unknown_4c	0 0
+stadium	4850	id	4850
+stadium	4850	name	Cranz-Estebogen
+stadium	4850	unknown_37	255
+stadium	4850	city	574
+stadium	4850	unknown_3c	232 3 0 0 0 0 0 0 0 0 0 0
+stadium	4850	stadium_48	none
+stadium	4850	unknown_4c	0 0
+stadium	5658	id	5658
+stadium	5658	name	Briskeby Gressbane
+stadium	5658	unknown_37	255
+stadium	5658	city	4460
+stadium	5658	unknown_3c	132 31 0 0 208 10 0 0 0 0 0 0
+stadium	5658	stadium_48	none
+stadium	5658	unknown_4c	0 0
+stadium	6466	id	6466
+stadium	6466	name	Ågläntan
+stadium	6466	unknown_37	255
+stadium	6466	city	5070
+stadium	6466	unknown_3c	64 6 0 0 200 0 0 0 232 3 0 0
+stadium	6466	stadium_48	none
+stadium	6466	unknown_4c	0 0
+stadium	7275	id	7275
+stadium	7275	name	Parque Capurro
+stadium	7275	unknown_37	255
+stadium	7275	city	1153
+stadium	7275	unknown_3c	16 39 0 0 16 39 0 0 0 0 0 0
+stadium	7275	stadium_48	none
+stadium	7275	unknown_4c	0 0
+stadium	8083	id	8083
+stadium	8083	name	Meesche-Stadion
+stadium	8083	unknown_37	255
+stadium	8083	city	6002
+stadium	8083	unknown_3c	184 11 0 0 244 1 0 0 0 0 0 0
+stadium	8083	stadium_48	none
+stadium	8083	unknown_4c	0 0
+stadium	8891	id	8891
+stadium	8891	name	Eldersbroek
+stadium	8891	unknown_37	255
+stadium	8891	city	50
+stadium	8891	unknown_3c	208 7 0 0 50 0 0 0 0 0 0 0
+stadium	8891	stadium_48	193
+stadium	8891	unknown_4c	0 0
+stadium	9699	id	9699
+stadium	9699	name	Mount Smart Stadium
+stadium	9699	unknown_37	255
+stadium	9699	city	7155
+stadium	9699	unknown_3c	168 97 0 0 168 97 0 0 168 97 0 0
+stadium	9699	stadium_48	none
+stadium	9699	unknown_4c	0 0
+staff	0	id	0
+staff	0	first_name	40188
+staff	0	second_name	126249
+staff	0	common_name	0
+staff	0	born	1989-05-10
+staff	0	age	19
+staff	0	nation	161
+staff	0	nation2	none
+staff	0	b22	0
+staff	0	b23	0
+staff	0	national_club	none
+staff	0	national_job	0
+staff	0	d29	none
+staff	0	d31	1900-02-01
+staff	0	club	7526
+staff	0	club_job	11
+staff	0	date_joined	2007-01-02
+staff	0	contract_end	2014-06-08
+staff	0	i4e	0
+staff	0	i52	33161
+staff	0	unknown_56	2 15 16 15 14 15 16 5
+staff	0	b5e	2
+staff	0	b5f	2
+staff	0	b60	0
+staff	0	player	0
+staff	0	prefs	0
+staff	0	non_player	none
+staff	0	b6d	0
+staff	1	id	1
+staff	1	first_name	59854
+staff	1	second_name	142686
+staff	1	common_name	0
+staff	1	born	1984-02-01
+staff	1	age	24
+staff	1	nation	180
+staff	1	nation2	none
+staff	1	b22	0
+staff	1	b23	0
+staff	1	national_club	none
+staff	1	national_job	0
+staff	1	d29	none
+staff	1	d31	1900-02-01
+staff	1	club	7393
+staff	1	club_job	11
+staff	1	date_joined	2007-07-19
+staff	1	contract_end	2013-11-16
+staff	1	i4e	0
+staff	1	i52	526
+staff	1	unknown_56	5 10 10 9 8 5 4 11
+staff	1	b5e	1
+staff	1	b5f	2
+staff	1	b60	0
+staff	1	player	1
+staff	1	prefs	1
+staff	1	non_player	none
+staff	1	b6d	0
+staff	8075	id	8075
+staff	8075	first_name	51166
+staff	8075	second_name	120186
+staff	8075	common_name	15103
+staff	8075	born	1979-02-15
+staff	8075	age	29
+staff	8075	nation	204
+staff	8075	nation2	172
+staff	8075	b22	25
+staff	8075	b23	0
+staff	8075	national_club	9254
+staff	8075	national_job	11
+staff	8075	d29	none
+staff	8075	d31	2011-06-10
+staff	8075	club	6280
+staff	8075	club_job	11
+staff	8075	date_joined	2007-07-20
+staff	8075	contract_end	2014-06-06
+staff	8075	i4e	0
+staff	8075	i52	37428
+staff	8075	unknown_56	10 18 18 15 13 15 8 12
+staff	8075	b5e	5
+staff	8075	b5f	2
+staff	8075	b60	0
+staff	8075	player	6313
+staff	8075	prefs	8075
+staff	8075	non_player	none
+staff	8075	b6d	0
+staff	16150	id	16150
+staff	16150	first_name	41726
+staff	16150	second_name	52810
+staff	16150	common_name	0
+staff	16150	born	1970-06-12
+staff	16150	age	38
+staff	16150	nation	61
+staff	16150	nation2	none
+staff	16150	b22	0
+staff	16150	b23	0
+staff	16150	national_club	none
+staff	16150	d29	none
+staff	16150	d31	1900-02-01
+staff	16150	club	7965
+staff	16150	club_job	9
+staff	16150	date_joined	2007-07-20
+staff	16150	contract_end	2009-06-14
+staff	16150	i4e	200
+staff	16150	i52	12035
+staff	16150	unknown_56	9 3 13 17 15 11 10 10
+staff	16150	b5e	1
+staff	16150	b5f	1
+staff	16150	b60	0
+staff	16150	player	none
+staff	16150	prefs	16150
+staff	16150	non_player	3476
+staff	16150	b6d	0
+staff	24225	id	24225
+staff	24225	first_name	4132
+staff	24225	second_name	14653
+staff	24225	common_name	0
+staff	24225	born	1985-08-30
+staff	24225	age	22
+staff	24225	nation	19
+staff	24225	nation2	153
+staff	24225	b22	0
+staff	24225	b23	0
+staff	24225	national_club	none
+staff	24225	national_job	0
+staff	24225	d29	none
+staff	24225	d31	1900-02-01
+staff	24225	club	4969
+staff	24225	club_job	11
+staff	24225	date_joined	2007-01-02
+staff	24225	contract_end	2011-06-19
+staff	24225	i4e	0
+staff	24225	i52	33442
+staff	24225	unknown_56	2 7 12 6 7 3 10 11
+staff	24225	b5e	1
+staff	24225	b5f	2
+staff	24225	b60	0
+staff	24225	player	19043
+staff	24225	prefs	24225
+staff	24225	non_player	none
+staff	24225	b6d	0
+staff	32300	id	32300
+staff	32300	first_name	41677
+staff	32300	second_name	9280
+staff	32300	common_name	0
+staff	32300	born	1966-08-08
+staff	32300	age	41
+staff	32300	nation	11
+staff	32300	nation2	95
+staff	32300	b22	0
+staff	32300	b23	0
+staff	32300	national_club	none
+staff	32300	d29	none
+staff	32300	d31	1900-02-01
+staff	32300	club	2160
+staff	32300	club_job	5
+staff	32300	date_joined	2007-07-20
+staff	32300	contract_end	2011-06-09
+staff	32300	i4e	0
+staff	32300	i52	0
+staff	32300	unknown_56	5 16 6 4 7 13 19 10
+staff	32300	b5e	1
+staff	32300	b5f	1
+staff	32300	b60	0
+staff	32300	player	none
+staff	32300	prefs	32300
+staff	32300	non_player	7219
+staff	32300	b6d	0
+staff	40375	id	40375
+staff	40375	first_name	53075
+staff	40375	second_name	101924
+staff	40375	common_name	0
+staff	40375	born	1975-03-03
+staff	40375	age	33
+staff	40375	nation	155
+staff	40375	nation2	none
+staff	40375	b22	0
+staff	40375	b23	0
+staff	40375	national_club	none
+staff	40375	national_job	0
+staff	40375	d29	none
+staff	40375	d31	1900-02-01
+staff	40375	club	5236
+staff	40375	club_job	11
+staff	40375	date_joined	2000-07-20
+staff	40375	contract_end	2010-11-26
+staff	40375	i4e	0
+staff	40375	i52	1851
+staff	40375	unknown_56	9 6 5 13 11 7 1 11
+staff	40375	b5e	1
+staff	40375	b5f	2
+staff	40375	b60	0
+staff	40375	player	31202
+staff	40375	prefs	40375
+staff	40375	non_player	none
+staff	40375	b6d	0
+staff	48450	id	48450
+staff	48450	first_name	59264
+staff	48450	second_name	49654
+staff	48450	common_name	0
+staff	48450	born	1984-12-20
+staff	48450	age	23
+staff	48450	nation	74
+staff	48450	nation2	none
+staff	48450	b22	0
+staff	48450	b23	0
+staff	48450	national_club	none
+staff	48450	national_job	0
+staff	48450	d29	none
+staff	48450	d31	1900-02-01
+staff	48450	club	7534
+staff	48450	club_job	11
+staff	48450	date_joined	2007-01-02
+staff	48450	contract_end	2009-06-29
+staff	48450	i4e	520
+staff	48450	i52	61959
+staff	48450	unknown_56	14 4 10 12 8 13 9 13
+staff	48450	b5e	1
+staff	48450	b5f	2
+staff	48450	b60	0
+staff	48450	player	37408
+staff	48450	prefs	48450
+staff	48450	non_player	none
+staff	48450	b6d	0
+staff	56525	id	56525
+staff	56525	first_name	1485
+staff	56525	second_name	66076
+staff	56525	common_name	0
+staff	56525	born	1984-10-31
+staff	56525	age	23
+staff	56525	nation	95
+staff	56525	nation2	none
+staff	56525	b22	0
+staff	56525	b23	0
+staff	56525	national_club	none
+staff	56525	national_job	0
+staff	56525	d29	none
+staff	56525	d31	1900-02-01
+staff	56525	club	6103
+staff	56525	club_job	11
+staff	56525	date_joined	2007-07-20
+staff	56525	contract_end	2011-06-06
+staff	56525	i4e	0
+staff	56525	i52	8000
+staff	56525	unknown_56	3 12 15 7 10 15 5 8
+staff	56525	b5e	2
+staff	56525	b5f	2
+staff	56525	b60	0
+staff	56525	player	43667
+staff	56525	prefs	56525
+staff	56525	non_player	none
+staff	56525	b6d	0
+staff	64600	id	64600
+staff	64600	first_name	49020
+staff	64600	second_name	116100
+staff	64600	common_name	0
+staff	64600	born	1987-07-07
+staff	64600	age	21
+staff	64600	nation	192
+staff	64600	nation2	none
+staff	64600	b22	0
+staff	64600	b23	0
+staff	64600	national_club	none
+staff	64600	national_job	0
+staff	64600	d29	none
+staff	64600	d31	1900-02-01
+staff	64600	club	1258
+staff	64600	club_job	11
+staff	64600	date_joined	2007-07-01
+staff	64600	contract_end	2010-06-08
+staff	64600	i4e	0
+staff	64600	i52	551501
+staff	64600	unknown_56	1 12 11 1 10 7 1 4
+staff	64600	b5e	2
+staff	64600	b5f	2
+staff	64600	b60	0
+staff	64600	player	49890
+staff	64600	prefs	64600
+staff	64600	non_player	none
+staff	64600	b6d	0
+staff	72675	id	72675
+staff	72675	first_name	1480
+staff	72675	second_name	135246
+staff	72675	common_name	0
+staff	72675	born	1955-05-12
+staff	72675	age	53
+staff	72675	nation	150
+staff	72675	nation2	none
+staff	72675	b22	0
+staff	72675	b23	0
+staff	72675	national_club	none
+staff	72675	d29	none
+staff	72675	d31	1900-02-01
+staff	72675	club	5114
+staff	72675	club_job	6
+staff	72675	date_joined	2008-05-01
+staff	72675	contract_end	2012-06-30
+staff	72675	i4e	0
+staff	72675	i52	51714
+staff	72675	unknown_56	3 6 6 9 11 9 7 7
+staff	72675	b5e	1
+staff	72675	b5f	1
+staff	72675	b60	0
+staff	72675	player	none
+staff	72675	prefs	72675
+staff	72675	non_player	17006
+staff	72675	b6d	0
+staff	80750	id	80750
+staff	80750	first_name	59632
+staff	80750	second_name	51014
+staff	80750	common_name	0
+staff	80750	born	1946-08-08
+staff	80750	age	61
+staff	80750	nation	74
+staff	80750	nation2	none
+staff	80750	b22	0
+staff	80750	b23	0
+staff	80750	national_club	none
+staff	80750	d29	1972-02-10
+staff	80750	d31	1900-02-01
+staff	80750	club	8775
+staff	80750	club_job	9
+staff	80750	date_joined	2003-01-01
+staff	80750	contract_end	2013-06-18
+staff	80750	i4e	0
+staff	80750	i52	48139
+staff	80750	unknown_56	2 10 15 1 3 16 2 6
+staff	80750	b5e	0
+staff	80750	b5f	1
+staff	80750	b60	0
+staff	80750	player	none
+staff	80750	prefs	none
+staff	80750	non_player	23617
+staff	80750	b6d	0
+staff	88825	id	88825
+staff	88825	first_name	37755
+staff	88825	second_name	136973
+staff	88825	common_name	0
+staff	88825	born	1941-07-25
+staff	88825	age	66
+staff	88825	nation	149
+staff	88825	nation2	none
+staff	88825	b22	0
+staff	88825	b23	0
+staff	88825	national_club	none
+staff	88825	d29	1972-02-10
+staff	88825	d31	1900-02-01
+staff	88825	club	491
+staff	88825	club_job	9
+staff	88825	date_joined	2003-01-01
+staff	88825	contract_end	2014-06-19
+staff	88825	i4e	0
+staff	88825	i52	38714
+staff	88825	unknown_56	1 16 7 4 9 5 7 10
+staff	88825	b5e	0
+staff	88825	b5f	1
+staff	88825	b60	0
+staff	88825	player	none
+staff	88825	prefs	none
+staff	88825	non_player	31692
+staff	88825	b6d	0
+staff	96899	id	96899
+staff	96899	first_name	60225
+staff	96899	second_name	143324
+staff	96899	common_name	18129
+staff	96899	born	1966-01-01
+staff	96899	age	42
+staff	96899	nation	61
+staff	96899	nation2	none
+staff	96899	b22	0
+staff	96899	b23	0
+staff	96899	national_club	none
+staff	96899	d29	1972-02-10
+staff	96899	d31	1900-02-01
+staff	96899	club	215
+staff	96899	club_job	5
+staff	96899	date_joined	2008-07-12
+staff	96899	contract_end	1900-02-01
+staff	96899	i4e	0
+staff	96899	i52	0
+staff	96899	unknown_56	2 11 8 20 13 7 15 10
+staff	96899	b5e	0
+staff	96899	b5f	1
+staff	96899	b60	0
+staff	96899	player	none
+staff	96899	prefs	74564
+staff	96899	non_player	37866
+staff	96899	b6d	0
+official	0	id	0
+official	0	first_name	13
+official	0	second_name	1
+official	0	unknown_0c	149 0 176 7 1 0 0 0 0 0
+official	0	nation	0
+official	0	city	none
+official	0	unknown_1e	69 0 76 0 38 0 10 7 6 14 8 7 12
+official	1	id	1
+official	1	first_name	14
+official	1	second_name	15
+official	1	unknown_0c	108 0 171 7 0 0 0 0 0 0
+official	1	nation	0
+official	1	city	none
+official	1	unknown_1e	67 0 99 0 78 0 8 9 12 10 10 11 7
+official	224	id	224
+official	224	first_name	3828
+official	224	second_name	15393
+official	224	unknown_0c	42 0 170 7 0 0 0 0 0 0
+official	224	nation	19
+official	224	city	none
+official	224	unknown_1e	103 0 89 0 4 0 10 8 13 14 15 13 7
+official	449	id	449
+official	449	first_name	9852
+official	449	second_name	25755
+official	449	unknown_0c	98 0 168 7 1 0 0 0 0 0
+official	449	nation	27
+official	449	city	none
+official	449	unknown_1e	103 0 73 0 80 0 12 7 9 8 12 16 14
+official	674	id	674
+official	674	first_name	15235
+official	674	second_name	28550
+official	674	unknown_0c	235 0 172 7 1 0 0 0 0 0
+official	674	nation	48
+official	674	city	none
+official	674	unknown_1e	53 0 83 0 50 0 12 6 12 15 8 12 9
+official	898	id	898
+official	898	first_name	58900
+official	898	second_name	33588
+official	898	unknown_0c	72 0 176 7 1 0 0 0 0 0
+official	898	nation	61
+official	898	city	1046
+official	898	unknown_1e	157 0 181 0 164 0 9 7 18 19 14 11 16
+official	1123	id	1123
+official	1123	first_name	58951
+official	1123	second_name	47497
+official	1123	unknown_0c	105 0 170 7 0 0 0 0 173 186
+official	1123	nation	74
+official	1123	city	6015
+official	1123	unknown_1e	110 0 110 0 110 0 7 14 14 6 15 20 17
+official	1348	id	1348
+official	1348	first_name	54483
+official	1348	second_name	59543
+official	1348	unknown_0c	233 0 173 7 0 0 0 0 240 173
+official	1348	nation	91
+official	1348	city	none
+official	1348	unknown_1e	74 0 112 0 166 255 11 6 8 5 14 20 12
+official	1572	id	1572
+official	1572	first_name	52959
+official	1572	second_name	74685
+official	1572	unknown_0c	20 1 170 7 0 0 0 0 186 13
+official	1572	nation	103
+official	1572	city	none
+official	1572	unknown_1e	211 255 211 255 24 0 14 7 10 3 8 13 11
+official	1797	id	1797
+official	1797	first_name	34565
+official	1797	second_name	80597
+official	1797	unknown_0c	161 0 176 7 1 0 0 0 0 0
+official	1797	nation	137
+official	1797	city	none
+official	1797	unknown_1e	97 0 49 0 6 0 5 8 9 11 13 7 8
+official	2022	id	2022
+official	2022	first_name	38223
+official	2022	second_name	55895
+official	2022	unknown_0c	142 0 173 7 1 0 0 0 13 240
+official	2022	nation	150
+official	2022	city	770
+official	2022	unknown_1e	23 0 23 0 83 0 10 9 9 15 17 11 14
+official	2246	id	2246
+official	2246	first_name	58870
+official	2246	second_name	131474
+official	2246	unknown_0c	145 0 173 7 1 0 0 0 186 13
+official	2246	nation	170
+official	2246	city	none
+official	2246	unknown_1e	90 0 110 0 50 0 15 11 9 16 15 11 13
+official	2471	id	2471
+official	2471	first_name	46940
+official	2471	second_name	123699
+official	2471	unknown_0c	148 0 176 7 1 0 0 0 0 0
+official	2471	nation	189
+official	2471	city	none
+official	2471	unknown_1e	95 0 119 0 8 0 5 8 10 10 14 16 11
+official	2695	id	2695
+official	2695	first_name	52742
+official	2695	second_name	123595
+official	2695	unknown_0c	115 0 177 7 0 0 0 0 0 0
+official	2695	nation	212
+official	2695	city	none
+official	2695	unknown_1e	101 0 95 0 13 0 5 7 11 15 16 16 11
+non_player	0	id	0
+non_player	0	unknown_04	0 31 1 1 1
+non_player	0	unknown_0e	8 7 255 9 10 4 8 1 7 23 255 250 8 230 4 4 75 9 7 225 8
+non_player	0	staff	none none none none none none none none
+non_player	0	unknown_43	3
+non_player	1	id	1
+non_player	1	unknown_04	125 145 5500 5500 5000
+non_player	1	unknown_0e	12 16 254 235 11 11 13 16 15 13 23 245 12 3 12 20 230 12 11 230 19
+non_player	1	staff	none none none none none none none none
+non_player	1	unknown_43	0
+non_player	3156	id	3156
+non_player	3156	unknown_04	76 88 3395 3395 197
+non_player	3156	unknown_0e	5 5 224 13 3 10 6 12 8 229 249 23 8 23 9 8 214 12 3 8 17
+non_player	3156	staff	none none none none none none none none
+non_player	3156	unknown_43	3
+non_player	6312	id	6312
+non_player	6312	unknown_04	20 180 1 1 1
+non_player	6312	unknown_0e	12 9 252 242 1 8 13 5 6 11 12 1 7 7 9 9 232 11 1 227 2
+non_player	6312	staff	none none none none none none none none
+non_player	6312	unknown_43	3
+non_player	9469	id	9469
+non_player	9469	unknown_04	87 100 1 1 1
+non_player	9469	unknown_0e	9 10 245 230 10 7 7 16 2 3 13 245 8 254 1 11 240 12 1 3 10
+non_player	9469	staff	none none none none none none none none
+non_player	9469	unknown_43	3
+non_player	12625	id	12625
+non_player	12625	unknown_04	48 51 1 1 1
+non_player	12625	unknown_0e	1 18 237 16 13 5 7 7 2 252 23 242 12 6 7 4 242 2 2 217 15
+non_player	12625	staff	none none none none none none none none
+non_player	12625	unknown_43	3
+non_player	15782	id	15782
+non_player	15782	unknown_04	30 101 1 1195 75
+non_player	15782	unknown_0e	8 3 13 244 13 3 10 1 4 3 23 249 9 244 11 5 239 1 4 219 13
+non_player	15782	staff	none none none none none none none none
+non_player	15782	unknown_43	3
+non_player	18938	id	18938
+non_player	18938	unknown_04	0 53 1 0 1
+non_player	18938	unknown_0e	12 1 176 176 1 4 12 4 14 176 176 176 4 176 10 17 103 11 8 176 11
+non_player	18938	staff	none none none none none none none none
+non_player	18938	unknown_43	0
+non_player	22094	id	22094
+non_player	22094	unknown_04	30 142 1 75 1
+non_player	22094	unknown_0e	5 1 176 176 5 5 7 3 8 176 176 176 4 176 9 5 65 8 8 176 3
+non_player	22094	staff	none none none none none none none none
+non_player	22094	unknown_43	0
+non_player	25251	id	25251
+non_player	25251	unknown_04	0 171 1 0 1
+non_player	25251	unknown_0e	3 1 242 11 2 4 5 8 6 1 11 247 5 232 6 2 232 3 1 6 5
+non_player	25251	staff	none none none none none none none none
+non_player	25251	unknown_43	2
+non_player	28407	id	28407
+non_player	28407	unknown_04	10 67 1 25 1
+non_player	28407	unknown_0e	1 1 244 3 1 5 6 2 3 8 254 239 3 8 6 3 239 10 8 244 3
+non_player	28407	staff	none none none none none none none none
+non_player	28407	unknown_43	5
+non_player	31564	id	31564
+non_player	31564	unknown_04	20 185 1 50 1
+non_player	31564	unknown_0e	11 1 246 0 5 1 5 2 6 10 251 251 4 246 8 3 241 9 3 251 4
+non_player	31564	staff	none none none none none none none none
+non_player	31564	unknown_43	7
+non_player	34720	id	34720
+non_player	34720	unknown_04	120 120 2100 2295 2100
+non_player	34720	unknown_0e	10 1 211 233 3 7 8 9 3 228 253 238 3 17 6 12 201 6 13 22 7
+non_player	34720	staff	none none none none none none none none
+non_player	34720	unknown_43	8
+non_player	37876	id	13809
+non_player	37876	unknown_04	0 0 3712 3712 1837
+non_player	37876	unknown_0e	0 0 251 251 0 0 0 0 0 251 251 251 0 251 0 0 251 0 0 251 0
+non_player	37876	staff	none none none none none none none none
+non_player	37876	unknown_43	3
+player	0	id	0
+player	0	unknown_04	0
+player	0	unknown_05	60 85 2500 2500 50
+player	0	unknown_0f	20 0 0 0 0 0 0 0 1 1 1 0 1 8 14 235 16 12 12 9 236 230 4 222 246 5 7 5 231 10 6 13 13 2 241 231 222 15 248 1 217 226 235 251 20 8 15 217 1 6 243 6 212 2 10
+player	1	id	1
+player	1	unknown_04	0
+player	1	unknown_05	40 60 700 700 100
+player	1	unknown_0f	0 0 0 0 10 20 20 0 0 0 20 0 10 16 15 237 16 9 10 12 205 222 11 232 200 13 11 136 200 14 7 9 14 1 222 232 222 16 15 14 222 247 237 227 20 13 15 242 10 12 5 5 227 11 10
+player	4948	id	4948
+player	4948	unknown_04	0
+player	4948	unknown_05	123 136 5611 5611 1497
+player	4948	unknown_0f	0 0 20 0 0 0 0 0 0 0 20 0 14 17 11 231 15 12 10 5 219 231 8 216 221 8 5 136 255 9 17 11 12 20 221 236 245 14 210 10 231 219 240 221 2 16 13 245 16 13 251 4 219 10 16
+player	9896	id	9896
+player	9896	unknown_04	1
+player	9896	unknown_05	58 80 1093 1093 45
+player	9896	unknown_0f	20 0 0 0 0 0 0 0 1 1 1 0 7 12 13 236 10 13 7 7 221 236 7 217 224 1 7 26 217 8 14 16 14 7 221 217 217 14 239 12 238 238 251 230 20 15 13 238 7 3 224 6 217 7 10
+player	14844	id	14844
+player	14844	unknown_04	0
+player	14844	unknown_05	60 75 1100 1100 100
+player	14844	unknown_0f	1 1 20 1 1 1 1 10 20 20 1 1 14 14 11 229 9 8 15 17 214 229 11 201 189 3 3 136 234 15 8 10 19 5 201 214 234 14 18 9 234 35 219 224 20 14 14 234 13 7 52 1 201 16 10
+player	19792	id	19792
+player	19792	unknown_04	29
+player	19792	unknown_05	133 136 6900 6900 3250
+player	19792	unknown_0f	1 1 20 1 1 1 1 1 1 10 20 1 5 13 10 10 15 14 14 8 232 222 10 217 215 8 3 136 0 11 15 12 16 17 215 0 217 7 210 7 222 247 217 210 20 15 16 0 13 6 235 10 222 14 10
+player	24740	id	24740
+player	24740	unknown_04	0
+player	24740	unknown_05	40 60 650 650 50
+player	24740	unknown_0f	1 0 0 0 20 0 0 0 0 0 20 0 7 8 10 222 10 14 12 7 237 216 4 222 216 10 4 136 237 6 8 10 9 6 216 237 216 14 16 11 222 222 237 222 20 10 5 232 10 9 16 3 222 12 10
+player	29689	id	29689
+player	29689	unknown_04	0
+player	29689	unknown_05	40 65 250 250 50
+player	29689	unknown_0f	20 1 1 1 1 1 1 1 1 1 1 1 4 13 7 225 10 10 4 6 227 234 14 232 242 5 6 0 222 5 9 9 11 2 219 222 219 7 14 8 222 219 3 0 20 8 10 219 8 8 235 5 232 4 10
+player	34637	id	34637
+player	34637	unknown_04	0
+player	34637	unknown_05	75 115 1850 1850 600
+player	34637	unknown_0f	1 1 1 1 1 1 20 1 1 1 20 1 13 8 11 237 9 7 13 10 211 223 7 228 6 3 7 136 223 11 8 7 5 6 223 223 6 11 231 13 233 247 211 223 20 7 11 209 11 10 251 3 211 10 10
+player	39585	id	39585
+player	39585	unknown_04	26
+player	39585	unknown_05	124 125 6250 6250 3750
+player	39585	unknown_0f	0 0 0 0 20 20 0 0 0 0 20 0 16 10 16 242 12 16 8 1 237 247 4 237 227 12 4 136 214 9 6 3 3 6 227 237 227 18 230 14 247 209 221 199 20 18 6 247 13 10 225 15 227 16 10
+player	44533	id	44533
+player	44533	unknown_04	0
+player	44533	unknown_05	23 49 1650 1650 150
+player	44533	unknown_0f	0 0 20 0 0 0 0 0 0 0 20 0 4 6 8 229 12 4 14 10 214 215 6 48 214 5 1 136 11 14 9 6 9 1 215 229 11 10 10 10 215 224 210 219 20 5 8 16 14 2 10 6 224 13 10
+player	49481	id	49481
+player	49481	unknown_04	1
+player	49481	unknown_05	126 139 6100 6100 5500
+player	49481	unknown_0f	20 1 1 1 1 1 1 1 1 1 1 1 9 7 14 238 10 12 16 1 228 211 4 208 208 9 4 253 223 13 10 13 11 1 223 233 223 15 235 5 203 233 12 2 20 15 14 221 10 3 245 1 198 7 10
+player	54429	id	54429
+player	54429	unknown_04	0
+player	54429	unknown_05	84 98 2500 2500 100
+player	54429	unknown_0f	0 0 20 0 0 0 0 0 20 0 0 0 8 13 10 240 13 9 10 10 225 219 9 225 224 5 6 136 235 11 6 3 13 12 224 250 4 12 225 11 220 240 245 245 20 8 5 235 14 3 230 5 235 12 10
+player	59377	id	59377
+player	59377	unknown_04	0
+player	59377	unknown_05	4 48 500 500 50
+player	59377	unknown_0f	0 0 20 0 16 0 0 16 20 0 0 0 11 10 7 216 7 9 5 7 226 221 14 224 224 5 5 136 29 9 8 7 11 8 192 216 229 11 27 7 216 216 29 192 20 12 7 229 13 4 48 7 221 14 10
+staff_comp	0	id	0
+staff_comp	0	name	FIFA World Player of the Year
+staff_comp	0	unknown_37	255 87 111 114 108 100 32 80 108 97 121 101 114 32 111 102 32 116 104 101 32 89 101 97 114 0 0 255
+staff_comp	0	continent	none
+staff_comp	0	nation	none
+staff_comp	0	colours	1 24
+staff_comp	0	unknown_63	20 0
+staff_comp	1	id	1
+staff_comp	1	name	World Footballer of the Year
+staff_comp	1	unknown_37	255 70 111 111 116 98 97 108 108 101 114 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 255
+staff_comp	1	continent	none
+staff_comp	1	nation	none
+staff_comp	1	colours	1 24
+staff_comp	1	unknown_63	20 0
+staff_comp	45	id	45
+staff_comp	45	name	French Player of the Year
+staff_comp	45	unknown_37	255 80 108 97 121 101 114 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 0 0 0 0 255
+staff_comp	45	continent	2
+staff_comp	45	nation	70
+staff_comp	45	colours	none none
+staff_comp	45	unknown_63	15 0
+staff_comp	90	id	90
+staff_comp	90	name	MLS Rookie of the Year
+staff_comp	90	unknown_37	255 82 111 111 107 105 101 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 0 0 0 0 255
+staff_comp	90	continent	3
+staff_comp	90	nation	196
+staff_comp	90	colours	none none
+staff_comp	90	unknown_63	10 0
+staff_comp	135	id	135
+staff_comp	135	name	Brazilian 1st Division Team of the Year
+staff_comp	135	unknown_37	255 84 101 97 109 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	135	continent	5
+staff_comp	135	nation	27
+staff_comp	135	colours	none none
+staff_comp	135	unknown_63	15 0
+staff_comp	181	id	181
+staff_comp	181	name	Brazilian 2nd Division Team of the Week
+staff_comp	181	unknown_37	255 84 101 97 109 32 111 102 32 116 104 101 32 87 101 101 107 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	181	continent	5
+staff_comp	181	nation	27
+staff_comp	181	colours	none none
+staff_comp	181	unknown_63	1 0
+staff_comp	226	id	226
+staff_comp	226	name	European Defender of the Year
+staff_comp	226	unknown_37	255 68 101 102 101 110 100 101 114 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 0 0 255
+staff_comp	226	continent	2
+staff_comp	226	nation	none
+staff_comp	226	colours	none none
+staff_comp	226	unknown_63	7 0
+staff_comp	271	id	271
+staff_comp	271	name	Irish Premier Division Team of the Year
+staff_comp	271	unknown_37	255 84 101 97 109 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	271	continent	2
+staff_comp	271	nation	93
+staff_comp	271	colours	8 15
+staff_comp	271	unknown_63	3 0
+staff_comp	316	id	316
+staff_comp	316	name	Greek Second Division Top Goalscorer
+staff_comp	316	unknown_37	255 84 111 112 32 71 111 97 108 115 99 111 114 101 114 0 0 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	316	continent	2
+staff_comp	316	nation	76
+staff_comp	316	colours	none none
+staff_comp	316	unknown_63	9 0
+staff_comp	362	id	362
+staff_comp	362	name	Czech First Division Team of the Week
+staff_comp	362	unknown_37	255 84 101 97 109 32 111 102 32 116 104 101 32 87 101 101 107 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	362	continent	2
+staff_comp	362	nation	51
+staff_comp	362	colours	none none
+staff_comp	362	unknown_63	4 0
+staff_comp	407	id	407
+staff_comp	407	name	Chinese First Division A Fair Play
+staff_comp	407	unknown_37	255 70 97 105 114 32 80 108 97 121 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	407	continent	1
+staff_comp	407	nation	42
+staff_comp	407	colours	1 5
+staff_comp	407	unknown_63	5 0
+staff_comp	452	id	452
+staff_comp	452	name	Brazilian Northeast Best Goalkeeper
+staff_comp	452	unknown_37	255 66 101 115 116 32 71 111 97 108 107 101 101 112 101 114 0 0 0 0 0 0 0 0 0 0 0 255
+staff_comp	452	continent	5
+staff_comp	452	nation	27
+staff_comp	452	colours	none none
+staff_comp	452	unknown_63	0 0
+staff_comp	497	id	497
+staff_comp	497	name	Danish Goalkeeper of the Year
+staff_comp	497	unknown_37	255 71 111 97 108 107 101 101 112 101 114 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 255
+staff_comp	497	continent	2
+staff_comp	497	nation	53
+staff_comp	497	colours	none none
+staff_comp	497	unknown_63	10 0
+staff_comp	542	id	542
+staff_comp	542	name	Portuguese Second League Manager of the Year
+staff_comp	542	unknown_37	255 77 97 110 97 103 101 114 32 111 102 32 116 104 101 32 89 101 97 114 0 0 0 0 0 0 0 255
+staff_comp	542	continent	2
+staff_comp	542	nation	150
+staff_comp	542	colours	none none
+staff_comp	542	unknown_63	2 0
+club_comp	0	id	0
+club_comp	0	name	Belgian First Division
+club_comp	0	unknown_37	255
+club_comp	0	short_name	Belgian First Division
+club_comp	0	unknown_52	0
+club_comp	0	b53	68
+club_comp	0	unknown_54	49 0 0
+club_comp	0	b57	186
+club_comp	0	b58	13
+club_comp	0	continent	2
+club_comp	0	nation	19
+club_comp	0	colours	none none
+club_comp	0	level	11
+club_comp	1	id	1
+club_comp	1	name	Belgian Second Division
+club_comp	1	unknown_37	255
+club_comp	1	short_name	Belgian Second Division
+club_comp	1	unknown_52	0
+club_comp	1	b53	68
+club_comp	1	unknown_54	50 0 0
+club_comp	1	b57	173
+club_comp	1	b58	186
+club_comp	1	continent	2
+club_comp	1	nation	19
+club_comp	1	colours	none none
+club_comp	1	level	6
+club_comp	51	id	51
+club_comp	51	name	Portuguese Third Division
+club_comp	51	unknown_37	255
+club_comp	51	short_name	Third Division
+club_comp	51	unknown_52	255
+club_comp	51	b53	68
+club_comp	51	unknown_54	51 0 0
+club_comp	51	b57	13
+club_comp	51	b58	240
+club_comp	51	continent	2
+club_comp	51	nation	150
+club_comp	51	colours	none none
+club_comp	51	level	3
+club_comp	103	id	103
+club_comp	103	name	Spanish Second Division B
+club_comp	103	unknown_37	255
+club_comp	103	short_name	Second Division B
+club_comp	103	unknown_52	255
+club_comp	103	b53	68
+club_comp	103	unknown_54	50 66 0
+club_comp	103	b57	13
+club_comp	103	b58	240
+club_comp	103	continent	2
+club_comp	103	nation	172
+club_comp	103	colours	none none
+club_comp	103	level	7
+club_comp	155	id	155
+club_comp	155	name	IFA Championship
+club_comp	155	unknown_37	255
+club_comp	155	short_name	IFA Championship
+club_comp	155	unknown_52	0
+club_comp	155	b53	73
+club_comp	155	unknown_54	70 67 0
+club_comp	155	b57	13
+club_comp	155	b58	240
+club_comp	155	continent	2
+club_comp	155	nation	129
+club_comp	155	colours	none none
+club_comp	155	level	2
+club_comp	207	id	207
+club_comp	207	name	Czech Second Division
+club_comp	207	unknown_37	255
+club_comp	207	short_name	Second Division
+club_comp	207	unknown_52	255
+club_comp	207	b53	67
+club_comp	207	unknown_54	68 50 0
+club_comp	207	b57	13
+club_comp	207	b58	240
+club_comp	207	continent	2
+club_comp	207	nation	51
+club_comp	207	colours	1 4
+club_comp	207	level	7
+club_comp	259	id	259
+club_comp	259	name	Brazilian Bahia Lower Division
+club_comp	259	unknown_37	255
+club_comp	259	short_name	Bahia Lower
+club_comp	259	unknown_52	255
+club_comp	259	b53	0
+club_comp	259	unknown_54	0 0 0
+club_comp	259	b57	13
+club_comp	259	b58	240
+club_comp	259	continent	5
+club_comp	259	nation	27
+club_comp	259	colours	none none
+club_comp	259	level	4
+club_comp	311	id	311
+club_comp	311	name	Swedish Fourth Division
+club_comp	311	unknown_37	255
+club_comp	311	short_name	Division 4
+club_comp	311	unknown_52	255
+club_comp	311	b53	68
+club_comp	311	unknown_54	52 0 0
+club_comp	311	b57	13
+club_comp	311	b58	240
+club_comp	311	continent	2
+club_comp	311	nation	180
+club_comp	311	colours	15 9
+club_comp	311	level	2
+club_comp	363	id	363
+club_comp	363	name	Luxembourg Second Dvision
+club_comp	363	unknown_37	255
+club_comp	363	short_name	Second Division
+club_comp	363	unknown_52	255
+club_comp	363	b53	76
+club_comp	363	unknown_54	68 50 0
+club_comp	363	b57	13
+club_comp	363	b58	240
+club_comp	363	continent	2
+club_comp	363	nation	112
+club_comp	363	colours	none none
+club_comp	363	level	1
+club_comp	415	id	415
+club_comp	415	name	Yugoslav Second Division West
+club_comp	415	unknown_37	255
+club_comp	415	short_name	Second Division West
+club_comp	415	unknown_52	255
+club_comp	415	b53	89
+club_comp	415	unknown_54	50 87 0
+club_comp	415	b57	13
+club_comp	415	b58	240
+club_comp	415	continent	2
+club_comp	415	nation	209
+club_comp	415	colours	1 15
+club_comp	415	level	6
+club_comp	467	id	467
+club_comp	467	name	Campeonato Piauiense
+club_comp	467	unknown_37	0
+club_comp	467	short_name	Piauiense
+club_comp	467	unknown_52	0
+club_comp	467	b53	0
+club_comp	467	unknown_54	0 0 0
+club_comp	467	b57	0
+club_comp	467	b58	0
+club_comp	467	continent	5
+club_comp	467	nation	27
+club_comp	467	colours	none none
+club_comp	467	level	7
+club_comp	519	id	519
+club_comp	519	name	
+club_comp	519	unknown_37	0
+club_comp	519	short_name	
+club_comp	519	unknown_52	0
+club_comp	519	b53	0
+club_comp	519	unknown_54	0 0 0
+club_comp	519	b57	0
+club_comp	519	b58	0
+club_comp	519	continent	none
+club_comp	519	nation	none
+club_comp	519	colours	none none
+club_comp	519	level	0
+club_comp	571	id	571
+club_comp	571	name	
+club_comp	571	unknown_37	0
+club_comp	571	short_name	
+club_comp	571	unknown_52	0
+club_comp	571	b53	0
+club_comp	571	unknown_54	0 0 0
+club_comp	571	b57	0
+club_comp	571	b58	0
+club_comp	571	continent	none
+club_comp	571	nation	none
+club_comp	571	colours	none none
+club_comp	571	level	0
+club_comp	622	id	622
+club_comp	622	name	
+club_comp	622	unknown_37	0
+club_comp	622	short_name	
+club_comp	622	unknown_52	0
+club_comp	622	b53	0
+club_comp	622	unknown_54	0 0 0
+club_comp	622	b57	0
+club_comp	622	b58	0
+club_comp	622	continent	none
+club_comp	622	nation	none
+club_comp	622	colours	none none
+club_comp	622	level	0
+first_name	0	name	Badawassi
+first_name	0	id	0
+first_name	0	nation_id	0
+first_name	0	count	1
+first_name	1	name	Abdullh
+first_name	1	id	1
+first_name	1	nation_id	0
+first_name	1	count	1
+first_name	5018	name	Abdul
+first_name	5018	id	5018
+first_name	5018	nation_id	24
+first_name	5018	count	1
+first_name	10037	name	Olavo
+first_name	10037	id	10037
+first_name	10037	nation_id	27
+first_name	10037	count	1
+first_name	15056	name	Leonel
+first_name	15056	id	15056
+first_name	15056	nation_id	47
+first_name	15056	count	1
+first_name	20075	name	Muslim
+first_name	20075	id	20075
+first_name	20075	nation_id	155
+first_name	20075	count	2
+first_name	25094	name	Edwin Armando
+first_name	25094	id	25094
+first_name	25094	nation_id	-1
+first_name	25094	count	1
+first_name	30113	name	Viorel Vasile
+first_name	30113	id	30113
+first_name	30113	nation_id	154
+first_name	30113	count	1
+first_name	35131	name	Frederic
+first_name	35131	id	35131
+first_name	35131	nation_id	139
+first_name	35131	count	1
+first_name	40150	name	Spencer
+first_name	40150	id	40150
+first_name	40150	nation_id	161
+first_name	40150	count	1
+first_name	45169	name	Anders
+first_name	45169	id	45169
+first_name	45169	nation_id	180
+first_name	45169	count	100
+first_name	50188	name	Cendrino
+first_name	50188	id	50188
+first_name	50188	nation_id	84
+first_name	50188	count	1
+first_name	55207	name	Narender
+first_name	55207	id	55207
+first_name	55207	nation_id	89
+first_name	55207	count	1
+first_name	60225	name	Test
+first_name	60225	id	60225
+first_name	60225	nation_id	-1
+first_name	60225	count	1
+second_name	0	name	Ricca
+second_name	0	id	0
+second_name	0	nation_id	0
+second_name	0	count	2
+second_name	1	name	Boldo
+second_name	1	id	1
+second_name	1	nation_id	0
+second_name	1	count	1
+second_name	11943	name	Bowen
+second_name	11943	id	11943
+second_name	11943	nation_id	11
+second_name	11943	count	1
+second_name	23887	name	Posso Moreno
+second_name	23887	id	23887
+second_name	23887	nation_id	27
+second_name	23887	count	1
+second_name	35831	name	Stepney
+second_name	35831	id	35831
+second_name	35831	nation_id	61
+second_name	35831	count	1
+second_name	47775	name	Dipner
+second_name	47775	id	47775
+second_name	47775	nation_id	74
+second_name	47775	count	1
+second_name	59718	name	Cole
+second_name	59718	id	59718
+second_name	59718	nation_id	164
+second_name	59718	count	1
+second_name	71662	name	Salafrica
+second_name	71662	id	71662
+second_name	71662	nation_id	95
+second_name	71662	count	1
+second_name	83606	name	Salvatori
+second_name	83606	id	83606
+second_name	83606	nation_id	-1
+second_name	83606	count	1
+second_name	95550	name	Ouardi
+second_name	95550	id	95550
+second_name	95550	nation_id	-1
+second_name	95550	count	1
+second_name	107493	name	Frías-Sánchez
+second_name	107493	id	107493
+second_name	107493	nation_id	172
+second_name	107493	count	1
+second_name	119437	name	la Cruz
+second_name	119437	id	119437
+second_name	119437	nation_id	201
+second_name	119437	count	1
+second_name	131381	name	Mithi
+second_name	131381	id	131381
+second_name	131381	nation_id	170
+second_name	131381	count	1
+second_name	143324	name	Smoke
+second_name	143324	id	143324
+second_name	143324	nation_id	-1
+second_name	143324	count	1
+common_name	0	name	
+common_name	0	id	0
+common_name	0	nation_id	0
+common_name	0	count	100
+common_name	1	name	Edel
+common_name	1	id	1
+common_name	1	nation_id	1
+common_name	1	count	1
+common_name	1510	name	Evando
+common_name	1510	id	1510
+common_name	1510	nation_id	27
+common_name	1510	count	1
+common_name	3021	name	Thiago
+common_name	3021	id	3021
+common_name	3021	nation_id	27
+common_name	3021	count	17
+common_name	4532	name	Rodrigo Crasso
+common_name	4532	id	4532
+common_name	4532	nation_id	27
+common_name	4532	count	1
+common_name	6043	name	Li Kejia
+common_name	6043	id	6043
+common_name	6043	nation_id	42
+common_name	6043	count	1
+common_name	7554	name	
+common_name	7554	id	7554
+common_name	7554	nation_id	70
+common_name	7554	count	116
+common_name	9065	name	Luis Montes
+common_name	9065	id	9065
+common_name	9065	nation_id	172
+common_name	9065	count	1
+common_name	10575	name	Vallina
+common_name	10575	id	10575
+common_name	10575	nation_id	172
+common_name	10575	count	1
+common_name	12086	name	Jang Chul-Min
+common_name	12086	id	12086
+common_name	12086	nation_id	171
+common_name	12086	count	1
+common_name	13597	name	João Paiva
+common_name	13597	id	13597
+common_name	13597	nation_id	150
+common_name	13597	count	1
+common_name	15108	name	Hoang Trong Thanh
+common_name	15108	id	15108
+common_name	15108	nation_id	205
+common_name	15108	count	1
+common_name	16619	name	Tartá
+common_name	16619	id	16619
+common_name	16619	nation_id	-1
+common_name	16619	count	1
+common_name	18129	name	
+common_name	18129	id	18129
+common_name	18129	nation_id	-1
+common_name	18129	count	1
+city	0	id	0
+city	0	name	Ghent
+city	0	unknown_1e	0
+city	0	nation	19
+city	0	unknown_23	102 102 102 102 102 134 73 64 35 219 249 126 106 188 13 64 17 1 0 0 0
+city	1	id	1
+city	1	name	Brugge
+city	1	unknown_1e	255
+city	1	nation	19
+city	1	unknown_23	8 172 28 90 100 155 73 64 250 126 106 188 116 147 9 64 18 254 255 255 255
+city	596	id	596
+city	596	name	Bremen
+city	596	unknown_1e	255
+city	596	nation	74
+city	596	unknown_23	66 96 229 208 34 139 74 64 57 180 200 118 190 159 33 64 14 0 0 0 0
+city	1192	id	1192
+city	1192	name	Dakar
+city	1192	unknown_1e	255
+city	1192	nation	162
+city	1192	unknown_23	57 180 200 118 190 95 45 64 20 174 71 225 122 116 49 192 0 25 0 0 0
+city	1789	id	1789
+city	1789	name	Solin
+city	1789	unknown_1e	255
+city	1789	nation	48
+city	1789	unknown_23	102 102 102 102 102 198 69 64 0 0 0 0 0 128 48 64 12 254 255 255 255
+city	2385	id	2385
+city	2385	name	Arequipa
+city	2385	unknown_1e	255
+city	2385	nation	147
+city	2385	unknown_23	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 21 0 0 0
+city	2981	id	2981
+city	2981	name	Perstorp
+city	2981	unknown_1e	255
+city	2981	nation	180
+city	2981	unknown_23	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4 254 255 255 255
+city	3578	id	3578
+city	3578	name	Gravellona Toce
+city	3578	unknown_1e	255
+city	3578	nation	95
+city	3578	unknown_23	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 6 9 0 0 0
+city	4174	id	4174
+city	4174	name	Amnéville
+city	4174	unknown_1e	255
+city	4174	nation	70
+city	4174	unknown_23	197 32 176 114 104 161 72 64 127 106 188 116 147 152 24 64 6 1 0 0 0
+city	4770	id	4770
+city	4770	name	Holywell
+city	4770	unknown_1e	255
+city	4770	nation	207
+city	4770	unknown_23	133 235 81 184 30 165 74 64 0 0 0 0 0 0 10 192 0 254 255 255 255
+city	5367	id	5367
+city	5367	name	Valencia
+city	5367	unknown_1e	255
+city	5367	nation	204
+city	5367	unknown_23	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 25 0 0 0
+city	5963	id	5963
+city	5963	name	Piperi
+city	5963	unknown_1e	255
+city	5963	nation	209
+city	5963	unknown_23	55 137 65 96 229 192 69 64 94 186 73 12 2 43 51 64 2 9 0 0 0
+city	6559	id	6559
+city	6559	name	Hucknall
+city	6559	unknown_1e	255
+city	6559	nation	61
+city	6559	unknown_23	0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 254 255 255 255
+city	7155	id	7155
+city	7155	name	Auckland
+city	7155	unknown_1e	255
+city	7155	nation	11
+city	7155	unknown_23	250 126 106 188 116 115 59 192 84 227 165 155 196 32 99 64 10 32 0 0 0
