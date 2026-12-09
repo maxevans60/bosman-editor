@@ -43,7 +43,7 @@ static const char *const DEFAULT_STAFF[] = {"row", "name", "age", "nation", "clu
 static const char *const DEFAULT_TEAM[] = {"row", "name", "nation", "division", "reputation", NULL};
 static const char *const HIDDEN_PLAYER[] = {"row", "name", "current_ability", "potential_ability", "consistency",
                                             "dirtiness", "important_matches", "injury_proneness", "natural_fitness",
-                                            "versatility", "adaptability", "ambition", "determination", "loyalty",
+                                            "one_on_ones", "versatility", "adaptability", "ambition", "determination", "loyalty",
                                             "pressure", "professionalism", "sportsmanship", "temperament", NULL};
 static const char *const HIDDEN_STAFF[] = {"row", "name", "current_ability", "potential_ability", "adaptability",
                                            "ambition", "determination", "loyalty", "pressure", "professionalism",
@@ -209,9 +209,12 @@ static int add_column(search *s, const char *name, search_column **cols, int *co
 
 static int add_preset(search *s, const char *const *names, search_column **cols, int *count, char *err,
                       size_t err_size) {
-    for (int i = 0; names[i]; i++)
-        if (add_column(s, names[i], cols, count, 1, err, err_size))
+    for (int i = 0; names[i]; i++) {
+        /* A database holds no age (the game works it out when it starts), so its presets show the birth date. */
+        const char *name = !s->d->is_save && strcmp(names[i], "age") == 0 ? "born" : names[i];
+        if (add_column(s, name, cols, count, 1, err, err_size))
             return 1;
+    }
     return 0;
 }
 
@@ -326,7 +329,7 @@ static double rating_value(const schema_ratings *q, const schema_rating_field *r
         a *= q->scaled_ability;
     double x = q->base + q->scale * (q->raw_factor * raw + a);
     double y = (x + q->square * x * x) * q->times + q->add;
-    if (y <= q->min)
+    if (!(y > q->min)) /* also NaN, from a schema with odd constants */
         y = q->min;
     else if (y >= q->max)
         y = q->max;
@@ -391,8 +394,11 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
         return;
     }
     if (f->count == 1 && f->type >= FIELD_S8 && f->type <= FIELD_F64) {
+        double x = strtod(text, NULL);
+        if (x != x || isinf(x)) /* NaN or infinity in an f64: no value, so that the sort stays an order */
+            return;
         out->kind = VALUE_NUMBER;
-        out->number = strtod(text, NULL);
+        out->number = x;
         out->whole = f->type != FIELD_F64;
         return;
     }
@@ -453,6 +459,9 @@ void search_fold(const char *in, char *out, size_t out_size) {
         } else if (cp >= 0xe0 && cp < 0xf0 && (p[1] & 0xc0) == 0x80 && (p[2] & 0xc0) == 0x80) {
             cp = (cp & 0x0f) << 12 | (p[1] & 0x3fu) << 6 | (p[2] & 0x3fu);
             len = 3;
+        } else if (cp >= 0xf0 && (p[1] & 0xc0) == 0x80 && (p[2] & 0xc0) == 0x80 && (p[3] & 0xc0) == 0x80) {
+            cp = 0x10000; /* outside the code page: copied as it is */
+            len = 4;
         }
         const char *rep = NULL;
         char one[2] = {0, 0};
@@ -671,10 +680,10 @@ int search_run(search *s, search_column *cols, int col_count, const search_filte
             }
             desc = nd;
             int before = key_count;
-            failed = add_column(s, name + d + (name[0] == '+'), &keys, &key_count, 0, err, err_size);
+            failed = add_column(s, name + d + (name[0] == '+'), &keys, &key_count, 0, err, err_size) ? 2 : 0;
             if (!failed && key_count == before) {
                 snprintf(err, err_size, "--sort names the column %s twice.", name + d);
-                failed = 1;
+                failed = 2;
             }
             if (!failed)
                 desc[key_count - 1] = d;
@@ -722,7 +731,7 @@ int search_run(search *s, search_column *cols, int col_count, const search_filte
         search_columns_free(keys, key_count);
         if (failed) {
             search_result_free(out);
-            return 1;
+            return failed;
         }
     }
     out->found = out->row_count;
@@ -745,6 +754,11 @@ static void put_cell(FILE *out, const char *t, table_format format, int first, s
     if (format == TABLE_CSV) {
         if (!first)
             fputc(',', out);
+        /* A text that a spreadsheet would run as a formula gets a ' in front. Numbers such as -9 stay. */
+        char *end;
+        if (strchr("=+-@\t\r", t[0]) && t[0] && (strtod(t, &end), *end != 0)) {
+            fputc('\'', out);
+        }
         if (strpbrk(t, ",\"\r\n") || (t[0] == ' ') || (t[0] && t[strlen(t) - 1] == ' ')) {
             fputc('"', out);
             for (; *t; t++) {
@@ -850,8 +864,7 @@ void search_print(FILE *out, search *s, search_column *cols, int shown, const se
     free(right);
 }
 
-int search_compare(FILE *out, search *s, search_column *cols, int col_count, long a, long b, table_format format,
-                   char *err, size_t err_size) {
+int search_compare_check(search *s, long a, long b, char *err, size_t err_size) {
     long rows = s->d->tables[s->table].rows;
     long pair[2] = {a, b};
     for (int k = 0; k < 2; k++)
@@ -860,6 +873,14 @@ int search_compare(FILE *out, search *s, search_column *cols, int col_count, lon
                      s->d->tables[s->table].table->name, KIND_NAMES[s->kind]);
             return 1;
         }
+    return 0;
+}
+
+int search_compare(FILE *out, search *s, search_column *cols, int col_count, long a, long b, table_format format,
+                   char *err, size_t err_size) {
+    long pair[2] = {a, b};
+    if (search_compare_check(s, a, b, err, err_size))
+        return 2;
     char **cells = calloc((size_t)(col_count + 1) * 4, sizeof *cells);
     int right[4] = {0, 0, 0, 1};
     if (!cells) {

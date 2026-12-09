@@ -416,7 +416,7 @@
     "player": {
       "database": {"record": "player", "table_ids": [10]},
       "save": {"record": "player", "parts": ["player.dat"], "ratings": {
-        "note": "In a save, these attribute bytes are s8 and relative to the current ability (0x538bc0, 0x543540). The game shows each as a rating: x = base + scale (raw_factor raw + a), rating = trunc(clamp((x + square x x) times + add, min, max)). a is the field ability, or ability times scaled_ability when the field's scaled_when holds for the field named in when_field. A database holds the ratings 0 to 20 themselves, 0 for random.",
+        "note": "In a save, these attribute bytes are s8 and relative to the current ability (0x538bc0, 0x543540). The game shows each as a rating: x = base + scale (raw_factor raw + a), rating = trunc(clamp((x + square x x) times + add, min, max)). a is the field ability, or ability times scaled_ability when the field's scaled_when holds for the field named in when_field. The game's profile shows 15 of these fields this way (0x543540). One on ones, penalties and throw ins are relative bytes of the same kind that the original never shows: the rule for them is an inference. A database holds the ratings 0 to 20 themselves, 0 for random.",
         "type": "s8", "ability": "current_ability", "when_field": "goalkeeper",
         "base": 10, "scale": 0.05, "raw_factor": 2, "square": 0.1, "times": 0.3333333333333333, "add": 0.5, "min": 1, "max": 20, "scaled_ability": 0.1,
         "fields": [

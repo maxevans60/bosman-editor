@@ -20,6 +20,8 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#else
+#include <sys/stat.h>
 #endif
 
 static const char USAGE[] =
@@ -84,6 +86,18 @@ static int ends_with(const char *s, const char *end) {
     return 1;
 }
 
+/* Whether two paths name one file (the same device and file number). On Windows the names are compared. */
+static int same_file(const char *a, const char *b) {
+    if (!b)
+        return 0;
+#ifdef _WIN32
+    return _stricmp(a, b) == 0;
+#else
+    struct stat x, y;
+    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+#endif
+}
+
 static int run_search(dataset *d, const search_request *q, int format, const char *save_path) {
     char err[1024];
     search s;
@@ -117,26 +131,30 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
     }
     int shown = count;
     FILE *out = stdout;
+    char written[1200] = "";
     if (q->csv) {
-        if (ends_with(q->csv, ".sav") || ends_with(q->csv, ".dat") || ends_with(q->csv, ".json") ||
-            (save_path && strcmp(q->csv, save_path) == 0)) {
-            fprintf(stderr, "--csv %s: the app does not write over a save, a game file or a schema file. Give a "
-                            "name that ends in .csv.\n", q->csv);
+        if (!ends_with(q->csv, ".csv") || same_file(q->csv, save_path)) {
+            fprintf(stderr, "--csv %s: give a file name that ends in .csv. The app does not write over a save, a "
+                            "game file or a schema file.\n", q->csv);
             search_columns_free(cols, count);
             return 2;
         }
         tf = TABLE_CSV;
     }
     if (q->compare) {
+        if (search_compare_check(&s, q->compare_rows[0], q->compare_rows[1], err, sizeof err)) {
+            fprintf(stderr, "%s\n", err);
+            search_columns_free(cols, count);
+            return 2;
+        }
         if (q->csv && !(out = open_write(q->csv))) {
             fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
             search_columns_free(cols, count);
             return 1;
         }
-        if (search_compare(out, &s, cols, count, q->compare_rows[0], q->compare_rows[1], tf, err, sizeof err)) {
+        code = search_compare(out, &s, cols, count, q->compare_rows[0], q->compare_rows[1], tf, err, sizeof err);
+        if (code)
             fprintf(stderr, "%s\n", err);
-            code = 1;
-        }
     } else {
         search_filter *filters = calloc((size_t)q->where_count + 1, sizeof *filters);
         int filter_count = 0;
@@ -152,10 +170,9 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
                 filter_count++;
             }
         }
-        if (!code && search_run(&s, cols, count, filters, filter_count, q->sort, q->limit, &r, err, sizeof err)) {
+        if (!code && (code = search_run(&s, cols, count, filters, filter_count, q->sort, q->limit, &r, err,
+                                        sizeof err)) != 0)
             fprintf(stderr, "%s\n", err);
-            code = 2;
-        }
         if (!code) {
             if (q->csv && !(out = open_write(q->csv))) {
                 fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
@@ -163,8 +180,8 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
             } else {
                 search_print(out, &s, cols, shown, &r, tf);
                 if (q->csv)
-                    printf("%ld rows written to %s (%ld found of %ld %s rows)\n", r.row_count, q->csv, r.found,
-                           r.total, search_kind_name(s.kind));
+                    snprintf(written, sizeof written, "%ld rows written to %s (%ld found of %ld %s rows)\n",
+                             r.row_count, q->csv, r.found, r.total, search_kind_name(s.kind));
                 else if (tf == TABLE_TEXT)
                     printf("%ld found of %ld %s rows", r.found, r.total, search_kind_name(s.kind)),
                         printf(r.row_count < r.found ? ", %ld shown\n" : "\n", r.row_count);
@@ -182,6 +199,8 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
         }
         if (!code && q->compare)
             printf("Comparison written to %s\n", q->csv);
+        else if (!code)
+            fputs(written, stdout);
     }
     search_columns_free(cols, count);
     return code;

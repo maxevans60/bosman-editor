@@ -10,6 +10,7 @@ with another MD5 fails.
 Checks:
 - each search case: the rows found, their count and order (the app prints the row column as tsv);
 - each CSV case: the app writes a CSV file, and its header and cells equal the expected ones;
+- the shown attributes: attributes 1 to 31 of every player, as the game's own getter 0x543540 gives them;
 - each compare case: the app's comparison, as CSV, holds the expected column and the two values on each line, and the
   difference of two numbers.
 """
@@ -129,6 +130,18 @@ def main(argv):
                     check(name + " difference", False, f"{row}: expected {expect!r}")
                     break
 
+        # Every player's 31 shown attributes against the game's getter 0x543540.
+        sh = expected["shown"]
+        code, out, err = run(base, ["--search", "player", "--columns", "row," + ",".join(sh["columns"]),
+                                    "--format", "tsv"])
+        lines = out.splitlines()
+        ok = code == 0 and hashlib.md5(out.encode()).hexdigest() == sh["md5"] and len(lines) - 1 == sh["count"]
+        if not ok:
+            got = {l.split("\t")[0]: l.split("\t")[1:] for l in lines[1:]}
+            diff = [(r, got.get(r), v) for r, v in sh["sample"].items() if got.get(r) != [str(x) for x in v]]
+            check("shown attributes", False, f"{len(lines) - 1} rows against {sh['count']}; sample differences "
+                  f"{diff[:2]}")
+
         # A text table of the same case prints the same rows as the tsv form.
         c = expected["cases"][0]
         code, out, err = run(base, search_args(c))
@@ -140,8 +153,9 @@ def main(argv):
     if failures:
         print(f"FAIL  {len(failures)} checks failed ({total} cases)")
         return 1
-    print(f"PASS  {len(expected['cases'])} searches, {len(expected['csv'])} CSV files and "
-          f"{len(expected['compare'])} comparisons equal the game's values")
+    print(f"PASS  {len(expected['cases'])} searches, {len(expected['csv'])} CSV files, "
+          f"{len(expected['compare'])} comparisons and the 31 shown attributes of {expected['shown']['count']} "
+          "players equal the game's values")
     return 0
 
 

@@ -95,7 +95,7 @@ int search_filter_parse(search *s, const char *text, search_column **cols, int *
                         char *err, size_t err_size);
 void search_filter_free(search_filter *f);
 
-/* Runs a search. sort: column names with commas between them, each with - in front for highest first, or NULL.
+/* Runs a search. Returns 0, 1 out of memory, or 2 for a wrong sort column, with a message in err. sort: column names with commas between them, each with - in front for highest first, or NULL.
  * limit: the most rows to keep, or a negative number for all. */
 int search_run(search *s, search_column *cols, int col_count, const search_filter *filters, int filter_count,
                const char *sort, long limit, search_result *out, char *err, size_t err_size);
@@ -104,6 +104,8 @@ void search_result_free(search_result *r);
 /* Prints a result with the first shown_count columns. */
 void search_print(FILE *out, search *s, search_column *cols, int shown_count, const search_result *r,
                   table_format format);
+/* 0 when a and b are both rows of the search's kind, else 1 with a message in err. */
+int search_compare_check(search *s, long a, long b, char *err, size_t err_size);
 /* Prints two rows side by side: column, the two values and the difference of numbers (second less first). */
 int search_compare(FILE *out, search *s, search_column *cols, int col_count, long a, long b, table_format format,
                    char *err, size_t err_size);

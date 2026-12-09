@@ -86,8 +86,9 @@ Columns:
 - `name` is the person's name: the common name when there is one, else the first and second names.
 - Every field of the record has a column of its name. For a player, that includes the fields of the player data: current and potential ability, the three reputations, the position and side ratings and each attribute. For a staff member, it includes the fields of the non-player data.
 - A link prints the name of the record it points to, so `club` and `nation` print names. A path follows links: `club.reputation`, `club.division`, `club.nation`, `manager.nation` for a team.
-- In a save, the game keeps some attributes relative to the current ability. The schema file says which and how the game turns them into the rating of 1 to 20 that it shows, and the search shows and filters that rating. In a database, the attribute bytes are the ratings themselves, 0 to 20, where 0 means random.
-- `default` for players: row, name, age, nation, club, current and potential ability, current reputation, value and wage. `hidden` for players and staff: current and potential ability, the hidden attributes and the eight personality values.
+- In a save, the game keeps some attributes relative to the current ability. The schema file says which and how the game turns them into the rating of 1 to 20 that it shows, and the search shows and filters that rating. In a database, the attribute bytes are the ratings themselves, 0 to 20, where 0 means random. The game never shows penalties and throw ins, so for those two the rating is the same rule applied by the app.
+- `all` leaves out unknown fields, fields that hold several values (such as a squad), the id, and the link a person follows to the player or non-player data.
+- `default` for players: row, name, age, nation, club, current and potential ability, current reputation, value and wage. A database holds no age, so there the default columns show `born`. `hidden` for players and staff: current and potential ability, the hidden attributes (consistency, dirtiness, important matches, injury proneness, natural fitness, one on ones and versatility) and the eight personality values.
 
 Filters:
 
@@ -96,9 +97,11 @@ Filters:
 - A date is `YYYY-MM-DD` and compares as text: `born>=1990-01-01`.
 - A row with no value for a column (a player with no club, for example) matches only `!=`.
 
-Contract and release clause filters come in a later build, when the schema file describes `contract.dat`. A wage is the one the staff record holds, and many players there hold 0.
+Sorting: numbers sort by value and texts by their letters with case and accents ignored. A row with no value comes last, whichever way the column sorts. Rows that are equal in every sort column keep the order of their rows.
 
-The search only reads. `--csv` refuses a file name that ends in `.sav`, `.dat` or `.json`.
+Contract and release clause filters, and the scout rating, come in a later build, when the schema file describes the parts that hold them. A wage is the one the staff record holds, and many players there hold 0.
+
+The search only reads. `--csv` takes only a file name that ends in `.csv`, and never the save itself. In a CSV file, a text that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that a spreadsheet does not run it as a formula.
 
 ## Building
 

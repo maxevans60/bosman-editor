@@ -439,6 +439,7 @@ def search_save(schema, parts):
     put(club, by["club.dat"], 0, "name", 'Ünited, "A"')
     put(club, by["club.dat"], 0, "reputation", 9000)
     put(club, by["club.dat"], club["size"], "reputation", 500)
+    put(club, by["club.dat"], club["size"], "name", "=SUM(A1)")
     return [(n, bytes(by[n])) for n, _ in parts]
 
 
@@ -497,7 +498,10 @@ def search_tests(app, schema_path, schema, work, parts, data):
     check("search: compare", c == 0 and o.splitlines()[1:] == ["age\t25\t31\t+6", "finishing\t15\t6\t-9",
                                                                "nation\tnation 1\tnation 2\t"], o + e)
     c, o, e = run(app, *base, "--search", "player", "--compare", "0", "5")
-    check("search: compare a row that is not a player", c == 1 and "not a player" in e, e)
+    check("search: compare a row that is not a player", c == 2 and "not a player" in e, e)
+    cmp_csv = os.path.join(work, "compare.csv")
+    c, o, e = run(app, *base, "--search", "player", "--compare", "0", "5", "--csv", cmp_csv)
+    check("search: a wrong compare row writes no CSV", c == 2 and not os.path.exists(cmp_csv), e)
 
     # CSV file.
     out = os.path.join(work, "Résultat.csv")
@@ -507,8 +511,22 @@ def search_tests(app, schema_path, schema, work, parts, data):
           and "3 rows written to" in o, repr(raw[:80]) + o + e)
     before = open(sv, "rb").read()
     c, o, e = run(app, *base, "--search", "player", "--csv", sv)
-    check("search: CSV over the save is refused", c == 2 and "does not write over a save" in e
+    check("search: CSV over the save is refused", c == 2 and "ends in .csv" in e
           and open(sv, "rb").read() == before, e)
+    plain = write(os.path.join(work, "game"), open(sv, "rb").read())   # a save with no extension (review)
+    c, o, e = run(app, "--schema", schema_path, "--save", plain, "--search", "team", "--csv",
+                  os.path.join(work, ".", "game"))
+    check("search: CSV name with no .csv is refused", c == 2 and open(plain, "rb").read() == before, e)
+    link = os.path.join(work, "link.csv")
+    if hasattr(os, "symlink") and os.name != "nt":
+        os.symlink(sv, link)
+        c, o, e = run(app, *base, "--search", "team", "--csv", link)
+        check("search: CSV through a link to the save is refused", c == 2 and open(sv, "rb").read() == before, e)
+    c, o, e = run(app, *base, "--search", "team", "--where", "reputation=500", "--columns", "name,reputation",
+                  "--format", "csv")
+    check("search: a formula text gets a quote mark", c == 0 and "\r\n'=SUM(A1),500\r\n" in o, repr(o) + e)
+    c, o, e = run(app, *base, "--search", "player", "--compare", "0", "1", "--columns", "age", "--format", "csv")
+    check("search: a negative number in a CSV stays a number", c == 0 and o.endswith("age,25,31,+6\r\n"), repr(o))
     c, o, e = run(app, *base, "--search", "player", "--csv", os.path.join(work, "no folder", "x.csv"))
     check("search: CSV in a missing folder", c == 1 and "cannot be written" in e, e)
 
@@ -540,6 +558,10 @@ def search_tests(app, schema_path, schema, work, parts, data):
     c, o, e = run(app, "--schema", schema_path, "--database", data, "--search", "player", "--list-columns",
                   "--format", "tsv")
     check("search: database columns have no ratings", c == 0 and "finishing\tu8\n" in o, o[:300] + e)
+    c, o, e = run(app, "--schema", schema_path, "--database", data, "--search", "player", "--format", "tsv",
+                  "--limit", "0")
+    check("search: a database shows born in place of age", c == 0 and o.startswith("row\tname\tborn\tnation\t"),
+          o + e)
     c, o, e = run(app, "--schema", schema_path, "--database", data, "--search", "team", "--columns", "row,name",
                   "--format", "tsv")
     check("search: teams of a database", c == 0 and o == "row\tname\n0\tclub 0\n1\tclub 1\n2\tclub 2\n3\tclub 3\n",

@@ -10,6 +10,9 @@ runs each search case of CASES on those bytes with its own code: it reads the re
 file, follows the game's pointers, makes the names, ratings, dates and texts, and applies the filters, the sort and
 the limit as README.md ("Search") describes them. It does not use the app's code. The app must give the same rows.
 
+The dump's shown.bin holds attributes 1 to 31 of each player as the game's getter 0x543540 gives them, the values
+its profile shows. The output keeps their MD5 in the app's tsv form, so the test checks every rating of the app.
+
 Each case of the output holds the rows found (all of them when there are 300 or fewer, else the first 300), their
 count and the MD5 of all of them, one decimal row a line.
 """
@@ -84,6 +87,7 @@ CASES = [
     case("teams of a nation", "team", ["nation=England", "reputation>=7000"]),
     case("teams of a division", "team", ["division=Serie A"]),
     case("team name", "team", ["name~united"]),
+    case("team text order", "team", ["nation=England", "name<c", "name>=b", "reputation>=2000"]),
     case("teams sorted", "team", ["nation=Germany|France"], "-reputation,name", 15),
     case("team manager path", "team", ["manager.nation=Italy", "reputation>=6000"]),
 ]
@@ -340,6 +344,36 @@ def run(game, c):
     return found
 
 
+# Attributes 1 to 31 of the getter 0x543540 (jump table 0x543a94, index = attribute - 1), by the field each case
+# reads: 10 is the staff record's determination (+0x58), the others are player data bytes.
+SHOWN = ["acceleration", "aggression", "agility", "anticipation", "balance", "bravery", "vision", "crossing",
+         "decisions", "determination", "dribbling", "finishing", "flair", "handling", "heading", "leadership",
+         "jumping", "long_shots", "marking", "movement", "pace", "passing", "positioning", "reflexes", "free_kicks",
+         "stamina", "strength", "tackling", "teamwork", "technique", "work_rate"]
+
+
+def shown_table(dump, game):
+    """The 31 shown attributes of every player as the game's getter gave them (shown.bin of the dump), in the tsv
+    form of "--search player --columns row,<SHOWN> --format tsv"."""
+    path = os.path.join(dump, "shown.bin")
+    if not os.path.exists(path):
+        raise SystemExit("the game dump has no shown.bin: make it with the game's save_check.py --keep")
+    shown = open(path, "rb").read()
+    s = Search(game, "player")
+    lines = ["\t".join(["row"] + SHOWN)]
+    sample = {}
+    for row in range(game.rows("staff")):
+        if not s.is_kind(row):
+            continue
+        vals = list(shown[row * 31:row * 31 + 31])
+        lines.append("\t".join([str(row)] + [str(v) for v in vals]))
+        if row % 200 == 0:
+            sample[str(row)] = vals
+    text = "".join(l + "\n" for l in lines)
+    return {"columns": SHOWN, "count": len(lines) - 1, "md5": hashlib.md5(text.encode()).hexdigest(),
+            "sample": sample}
+
+
 DEFAULT = {"player": ["row", "name", "age", "nation", "club", "current_ability", "potential_ability",
                       "current_reputation", "value", "wage"],
            "staff": ["row", "name", "age", "nation", "club", "club_job", "current_ability", "potential_ability",
@@ -353,7 +387,7 @@ CSV_CASES = [
     dict(case("csv teams", "team", ["division=Premier League"], "name"), columns="default"),
 ]
 HIDDEN = ["row", "name", "current_ability", "potential_ability", "consistency", "dirtiness", "important_matches",
-          "injury_proneness", "natural_fitness", "versatility", "adaptability", "ambition", "determination",
+          "injury_proneness", "natural_fitness", "one_on_ones", "versatility", "adaptability", "ambition", "determination",
           "loyalty", "pressure", "professionalism", "sportsmanship", "temperament"]
 # Compare cases: two rows of a kind, every column of "all".
 COMPARE_CASES = [("player", "name=Lionel Messi", "name=Cristiano Ronaldo"),
@@ -427,7 +461,8 @@ def main(argv):
         print(f"compare {wa} {wb}: rows {pair}, {len(cols)} columns")
     with open(argv[3], "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps({"about": "Expected search results from the game's values; tools/make_search_expected.py",
-                            "cases": out, "csv": csv_out, "compare": compare_out}, indent=1, ensure_ascii=False)
+                            "cases": out, "csv": csv_out, "compare": compare_out,
+                            "shown": shown_table(argv[2], game)}, indent=1, ensure_ascii=False)
                 + "\n")
     return 0
 
