@@ -36,7 +36,8 @@ import os
 import struct
 import sys
 
-SIZES = {"s8": ("<b", 1), "u8": ("<B", 1), "s16": ("<h", 2), "u16": ("<H", 2), "s32": ("<i", 4), "u32": ("<I", 4)}
+SIZES = {"s8": ("<b", 1), "u8": ("<B", 1), "s16": ("<h", 2), "u16": ("<H", 2), "s32": ("<i", 4), "u32": ("<I", 4),
+         "s64": ("<q", 8)}
 SKIP_TABLES = {"comp_history"}
 MONTHS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
@@ -135,6 +136,8 @@ def plain(kind, n, raw):
     if kind in SIZES:
         fmt, w = SIZES[kind]
         return " ".join(str(struct.unpack_from(fmt, raw, w * k)[0]) for k in range(n))
+    if kind == "f32":
+        return " ".join("%.9g" % struct.unpack_from("<f", raw, 4 * k)[0] for k in range(n))
     if kind == "f64":
         return " ".join("%.17g" % struct.unpack_from("<d", raw, 8 * k)[0] for k in range(n))
     if kind == "text":
@@ -149,6 +152,31 @@ def write(out_path, lines, what):
         f.write(f"# table\trow\tfield\tvalue ({what})\n")
         f.write("\n".join(lines) + "\n")
     print(f"{len(lines)} values written to {out_path}")
+
+
+def old_rows(schema, mem, table):
+    """The old_bytes rule of a save table with the rows of its target part in the game's memory, or None. In memory
+    a table of two parts is one array; the second part is a view of its end (the national clubs)."""
+    ob = table["save"].get("old_bytes")
+    if not ob:
+        return None
+    record = schema["records"][table["save"]["record"]]
+    link = next(f for f in record["fields"] if f["name"] == ob["link"])
+    target = link["target"]
+    parts = schema["tables"][target]["save"]["parts"]
+    views = [m for m in mem if mem[m]["file"] == target and m != target]
+    if parts.index(ob["target_part"]) != 1 or len(views) != 1:
+        raise SystemExit(f"old_bytes of {ob}: the memory views of table {target} are not known")
+    v, t = mem[views[0]], mem[target]
+    first = (v["address"] - t["address"]) // t["size"]
+    return dict(ob, offset=link["offset"], target=target, rows=range(first, first + v["count"]))
+
+
+def in_old(old, data, base, resolve):
+    resolve = old.get("resolve", resolve)
+    raw = data[base + old["offset"]:base + old["offset"] + 4]
+    row = resolve(old["target"], struct.unpack("<i" if resolve.__name__ == "row_link" else "<I", raw)[0])
+    return row not in ("none", "out") and int(row) in old["rows"]
 
 
 def main(argv):
@@ -169,8 +197,11 @@ def main(argv):
     with open(os.path.join(dump, "tables.tsv")) as f:
         next(f)
         for line in f:
-            name, address, count, size, data = line.rstrip("\n").split("\t")
-            mem[name] = {"address": int(address), "count": int(count), "size": int(size), "file": data}
+            cols = line.rstrip("\n").split("\t")
+            name, address, count, size, data = cols[:5]
+            # links: "pointers" (the load turned ids into addresses) or "rows" (the part keeps rows, as finance)
+            mem[name] = {"address": int(address), "count": int(count), "size": int(size), "file": data,
+                         "links": cols[5] if len(cols) > 5 else "pointers"}
     blobs = {}
     for t in mem.values():
         p = os.path.join(dump, t["file"] + ".bin")
@@ -188,6 +219,13 @@ def main(argv):
             return str(at // t["size"])
         return "out"
 
+    def row_link(target, v):
+        """A link that holds a row: -1 none, else the row, which must be in the target's rows."""
+        if v == -1:
+            return "none"
+        t = mem.get(target)
+        return str(v) if t and 0 <= v < t["count"] else "out"
+
     lines = []
     for name, table in schema["tables"].items():
         if not table.get("save") or name in SKIP_TABLES or name not in mem:
@@ -195,19 +233,30 @@ def main(argv):
         record = schema["records"][table["save"]["record"]]
         size, data, count = record["size"], blobs[mem[name]["file"]], mem[name]["count"]
         rows = sorted({0, 1, count - 1} | {count * k // per for k in range(per)})
+        old = old_rows(schema, mem, table)
+        if old:
+            old["resolve"] = row_link if mem[name]["links"] == "rows" else resolve
+        if old:
+            # Three rows of the old kind as well (a national team's finance).
+            rows = sorted(set(rows) | set([r for r in range(count) if in_old(old, data, r * size, resolve)][:3]))
         for r in rows:
             base = r * size
+            is_old = bool(old) and in_old(old, data, base, resolve)
             for f in record["fields"]:
                 raw = data[base + f["offset"]:base + f["offset"] + f["size"]]
                 kind, n = f["type"], f["count"]
                 if name == "staff" and f["name"] == "national_job" and data[base + 0x5f] == 1:
                     continue
-                if kind == "link":
+                if kind == "link" and mem[name]["links"] == "rows":
+                    value = " ".join(row_link(f["target"], struct.unpack_from("<i", raw, 4 * k)[0]) for k in range(n))
+                elif kind == "link":
                     value = " ".join(resolve(f["target"], struct.unpack_from("<I", raw, 4 * k)[0]) for k in range(n))
                     if "out" in value.split(" "):
                         raise SystemExit(f"{name} row {r} {f['name']}: a pointer outside table {f['target']}")
                 else:
                     value = plain(kind, n, raw)
+                if is_old and f["name"] not in old["fields_set"]:
+                    value = "old"
                 lines.append(f"{name}\t{r}\t{f['name']}\t{value}")
     write(out_path, lines, "game values after its load of the save; tools/make_game_sample.py")
     return 0

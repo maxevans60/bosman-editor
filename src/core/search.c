@@ -366,6 +366,8 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
     if (!rec)
         return;
     const schema_field *f = c->field;
+    if (dataset_field_is_old(s->d, table, rec, f))
+        return;
     if (c->rating) {
         out->kind = VALUE_NUMBER;
         out->whole = 1;
@@ -378,7 +380,11 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
         int target = dataset_find_table(s->d, f->target);
         if (v < 0 || target < 0 || v >= s->d->tables[target].rows)
             return;
-        dataset_label(s->d, target, v, text, sizeof text); /* "" for a record with no name, such as the empty name */
+        /* The name of the target, "" for an empty name; the row for a record that has no name at all. */
+        if (dataset_has_names(s->d, target))
+            dataset_label(s->d, target, v, text, sizeof text);
+        else
+            snprintf(text, sizeof text, "%ld", (long)v);
         set_text(out, text);
         return;
     }
@@ -399,7 +405,7 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
             return;
         out->kind = VALUE_NUMBER;
         out->number = x;
-        out->whole = f->type != FIELD_F64;
+        out->whole = f->type != FIELD_F64 && f->type != FIELD_F32;
         return;
     }
     set_text(out, text);

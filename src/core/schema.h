@@ -10,7 +10,7 @@
 #define SCHEMA_VERSION_KNOWN 1
 
 typedef enum {
-    FIELD_S8, FIELD_U8, FIELD_S16, FIELD_U16, FIELD_S32, FIELD_U32, FIELD_F64,
+    FIELD_S8, FIELD_U8, FIELD_S16, FIELD_U16, FIELD_S32, FIELD_U32, FIELD_S64, FIELD_F32, FIELD_F64,
     FIELD_TEXT, FIELD_DATE, FIELD_LINK,
     FIELD_OTHER /* a type this app does not know: shown as bytes */
 } field_type;
@@ -48,6 +48,15 @@ typedef struct {
     schema_rating_field *fields;
 } schema_ratings;
 
+/* Rows of a save table that hold old bytes in most fields (the "old_bytes" of a table's save section): a row whose
+ * link points into one part of the target table holds values only in the listed fields. */
+typedef struct {
+    const schema_field *link;
+    int target_part; /* the index of the part in the target table's list */
+    int field_count;
+    const schema_field **fields;
+} schema_old_bytes;
+
 typedef struct {
     char *name;
     const schema_record *database_record; /* NULL: not in a database */
@@ -57,6 +66,7 @@ typedef struct {
     int part_count;
     char **parts;
     schema_ratings *save_ratings; /* NULL: the save holds every field as its type says */
+    schema_old_bytes *save_old_bytes; /* NULL: every field of every row holds a value */
 } schema_table;
 
 typedef struct {

@@ -53,6 +53,9 @@ Values in the output:
 - Text is converted from the game's Windows-1252 to UTF-8. A tab prints as `\t`, line ends as `\r` and `\n`, a backslash as `\\` and other control bytes as `\xHH`.
 - A date prints as `YYYY-MM-DD`, or `none` when it is empty. A day that its year does not have prints as `day=D year=Y`.
 - A link to another record prints its row. `none` means no record. `out:N` means the value N is outside the rows of the target table, which some game files hold.
+- `old` means the field holds bytes the game left there, not a value. The schema file says which rows hold such bytes: in a save, the finance row of a national team holds only its balance, club, wage bill, highest wage and one more field.
+
+A later game release can add a part to a save, within the same schema version. A save from an earlier release does not hold that part, so the app reads its table as having only the rows of the parts before it, and `--tables` says which part the save does not hold. The app ignores keys of the schema file that it does not know.
 
 Exit codes: 0 when it worked, 1 when a file is refused or cannot be read, 2 for a wrong command.
 
@@ -85,7 +88,7 @@ Columns:
 - `row` is the row of the person or the team. `--dump staff <row>` and `--dump club <row>` print the whole record, and `--compare` takes these rows.
 - `name` is the person's name: the common name when there is one, else the first and second names.
 - Every field of the record has a column of its name. For a player, that includes the fields of the player data: current and potential ability, the three reputations, the position and side ratings and each attribute. For a staff member, it includes the fields of the non-player data.
-- A link prints the name of the record it points to, so `club` and `nation` print names. A path follows links: `club.reputation`, `club.division`, `club.nation`, `manager.nation` for a team.
+- A link prints the name of the record it points to, so `club` and `nation` print names. A link to a record that has no name, such as `prefs`, prints its row. A path follows links: `club.reputation`, `club.division`, `club.nation`, `manager.nation` for a team.
 - In a save, the game keeps some attributes relative to the current ability. The schema file says which and how the game turns them into the rating of 1 to 20 that it shows, and the search shows and filters that rating. In a database, the attribute bytes are the ratings themselves, 0 to 20, where 0 means random. The game never shows penalties and throw ins, so for those two the rating is the same rule applied by the app.
 - `all` leaves out unknown fields, fields that hold several values (such as a squad), the id, and the link a person follows to the player or non-player data.
 - `default` for players: row, name, age, nation, club, current and potential ability, current reputation, value and wage. A database holds no age, so there the default columns show `born`. `hidden` for players and staff: current and potential ability, the hidden attributes (consistency, dirtiness, important matches, injury proneness, natural fitness, one on ones and versatility) and the eight personality values.

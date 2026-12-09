@@ -216,6 +216,10 @@ static void list_tables(dataset *d, dump_format format) {
                 n += (size_t)snprintf(from + n, n < sizeof from ? sizeof from - n : 0, "%stable id %d",
                                       k ? ", " : "", t->table->database_ids[k]);
         }
+        if (t->missing_part) {
+            size_t used = strlen(from);
+            snprintf(from + used, sizeof from - used, " (this save has no %s)", t->missing_part);
+        }
         if (format == DUMP_TSV)
             printf("%s\t%ld\t%s\t%s\n", t->table->name, t->rows, t->record->name, from);
         else

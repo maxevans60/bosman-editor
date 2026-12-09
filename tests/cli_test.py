@@ -73,7 +73,7 @@ def put(rec, data, at, field, value):
         struct.pack_into("<hHI", data, o, *value)
     else:
         fmt = {"s8": "<b", "u8": "<B", "s16": "<h", "u16": "<H", "s32": "<i", "u32": "<I", "link": "<i",
-               "f64": "<d"}[f["type"]]
+               "f64": "<d", "s64": "<q", "f32": "<f"}[f["type"]]
         struct.pack_into(fmt, data, o, value)
 
 
@@ -112,7 +112,16 @@ def save_parts(schema):
     put(staff, by["staff.dat"], staff["size"], "d29", (400, 2001, 0))   # a day 2001 does not have
     put(staff, by["staff.dat"], staff["size"], "first_name", 1)
     put(staff, by["staff.dat"], staff["size"], "second_name", 2)
-    put(staff, by["staff.dat"], staff["size"], "prefs", 7)     # preferences has no records in a save
+    put(staff, by["staff.dat"], staff["size"], "prefs", 7)     # past the preferences rows of the save
+    # finance row 1: club 1 (club.dat); row 4: club 4, a national team (nat_club.dat), so most of its bytes are old.
+    if "finance.dat" in by:
+        fin = schema["records"]["finance"]
+        by["finance.dat"] += bytearray(fin["size"] * ROWS)     # one row for each club row: club.dat, nat_club.dat
+        for r, club_row in ((1, 1), (4, 4)):
+            put(fin, by["finance.dat"], r * fin["size"], "club", club_row)
+            put(fin, by["finance.dat"], r * fin["size"], "balance", -5000000000)
+            put(fin, by["finance.dat"], r * fin["size"], "season_ticket_ratio", 0.5)
+            put(fin, by["finance.dat"], r * fin["size"], "weekly_wage_bill", 1234)
     return [(p, bytes(by[p])) for p, _ in parts]
 
 
@@ -204,7 +213,7 @@ def tests(app, schema_path, schema, work):
     stored = write(os.path.join(work, "stored.sav"), container(parts + [("fixtures.parts", merged(tmp))], 3))
     packed = write(os.path.join(work, "packed.sav"), container(parts + [("fixtures.parts", merged(tmp))], 4))
     dumps = ["--dump", "club", "1", "--dump", "club", "2", "--dump", "club", "3", "--dump", "staff", "1",
-             "--dump", "club_comp", "3"]
+             "--dump", "club_comp", "3", "--dump", "finance", "1", "--dump", "finance", "4"]
 
     # Stored and compressed saves give the same dump, with the values put in the save.
     c1, o1, e1 = run(app, "--schema", schema_path, "--save", stored, "--format", "tsv", *dumps)
@@ -229,7 +238,7 @@ def tests(app, schema_path, schema, work):
     check("29 February in a leap year", staff1.get("contract_end") == "2008-02-29", staff1.get("contract_end"))
     check("a day the year does not have", staff1.get("d29") == "day=400 year=2001", staff1.get("d29"))
     check("all-0 date is none", staff1.get("d31") == "none", staff1.get("d31"))
-    check("link to a table with no records prints as it is", staff1.get("prefs") == "7", staff1.get("prefs"))
+    check("link past the rows of a save table", staff1.get("prefs") == "out:7", staff1.get("prefs"))
     check("u8 field of count 20", club1.get("unknown_230") == " ".join(["0"] * 20), club1.get("unknown_230"))
 
     # The text form names the target of a link.
@@ -289,9 +298,19 @@ def tests(app, schema_path, schema, work):
     check("short file is refused", c == 1 and "not a saved game" in e, e)
 
     # A save that does not fit the schema.
-    p = write(os.path.join(work, "noclub.sav"), container([m for m in parts if m[0] != "club.dat"]))
-    c, o, e = run(app, "--schema", schema_path, "--save", p, "--tables")
-    check("save with a missing part is refused", c == 1 and "has no part club.dat" in e, e)
+    # A part that a later game release adds (growth of schema version 1): a save without it opens, and the table
+    # holds the rows of the parts before it.
+    p = write(os.path.join(work, "nonat.sav"), container([m for m in parts if m[0] != "nat_club.dat"]))
+    c, o, e = run(app, "--schema", schema_path, "--save", p, "--tables", "--format", "tsv")
+    check("save without a later part opens", c == 0 and f"club\t{ROWS}\tclub\tclub.dat nat_club.dat (this save has "
+          "no nat_club.dat)\n" in o, o[:400] + e)
+    c, o, e = run(app, "--schema", schema_path, "--save", p, "--dump", "club", str(ROWS))
+    check("a row of the missing part names the part", c == 1 and "has no part nat_club.dat" in e, e)
+    p = write(os.path.join(work, "noprefs.sav"), container([m for m in parts if m[0] != "Preferences.dat"]))
+    c, o, e = run(app, "--schema", schema_path, "--save", p, "--tables", "--format", "tsv",
+                  "--dump", "staff", "1")
+    check("save without a later table's part opens with no rows", c == 0 and "\npreferences\t0\t" in o
+          and "prefs\tout:7" in o, o[-600:] + e)
     odd = [(n, d + b"\0" if n == "city.dat" else d) for n, d in parts]
     p = write(os.path.join(work, "odd.sav"), container(odd))
     c, o, e = run(app, "--schema", schema_path, "--save", p, "--tables")
@@ -317,8 +336,47 @@ def tests(app, schema_path, schema, work):
     check("negative row", c == 1, e)
     c, o, e = run(app, "--schema", schema_path, "--save", packed, "--dump", "boots", "0")
     check("unknown table", c == 1 and "boots" in e, e)
-    c, o, e = run(app, "--schema", schema_path, "--save", packed, "--dump", "preferences", "0")
-    check("table with no rows in a save", c == 1 and "preferences" in e, e)
+    noprefs = json.loads(json.dumps(schema))
+    del noprefs["tables"]["preferences"]["save"]
+    p = write(os.path.join(work, "noprefs.json"), json.dumps(noprefs).encode())
+    c, o, e = run(app, "--schema", p, "--save", packed, "--dump", "preferences", "0")
+    check("table with no records in a save", c == 1 and "preferences" in e, e)
+    c, o, e = run(app, "--schema", p, "--save", packed, "--format", "tsv", "--dump", "staff", "1")
+    check("link to a table with no records prints as it is", c == 0 and "prefs\t7\n" in o, o[-300:] + e)
+
+    # s64, f32 and old bytes (finance: a national team's row holds values only in fields_set).
+    fin1, fin4 = got.get(("finance", 1), {}), got.get(("finance", 4), {})
+    check("s64", fin1.get("balance") == "-5000000000", fin1.get("balance"))
+    check("f32", fin1.get("season_ticket_ratio") == "0.5", fin1.get("season_ticket_ratio"))
+    check("old bytes: fields_set hold values", fin4.get("balance") == "-5000000000"
+          and fin4.get("weekly_wage_bill") == "1234" and fin4.get("club") == "4", fin4)
+    check("old bytes: other fields print old", fin4.get("season_ticket_ratio") == "old", fin4)
+
+    # A schema of version 1 from a later game release: keys this app does not know, at every level the growth rule
+    # lets grow, are ignored, and the dumps stay the same.
+    grown = json.loads(json.dumps(schema))
+    grown["new_top_key"] = {"anything": [1, 2]}
+    grown["save"]["new_save_key"] = "x"
+    grown["save"].setdefault("sectioned_parts", {})["future.dat"] = {"note": "n", "sections": [], "later": 1}
+    grown["types"]["money"] = {"size": 8, "note": "a later type"}
+    grown["records"]["future"] = {"size": 12, "note": "n", "later_key": True,
+                                 "fields": [{"name": "id", "offset": 0, "size": 4, "type": "s32", "count": 1},
+                                            {"name": "cash", "offset": 4, "size": 8, "type": "money", "count": 1}]}
+    grown["tables"]["future"] = {"note": "a table whose layout is known later",
+                                 "save": {"record": "future", "parts": ["future.dat"], "later_key": 3}}
+    grown["tables"]["notyet"] = {"note": "a table with no known layout"}
+    grown["tables"]["club"]["save"]["parts"].append("later_club.dat")
+    grown["database"]["new_db_key"] = 7
+    p = write(os.path.join(work, "grown.json"), json.dumps(grown).encode())
+    c, o, e = run(app, "--schema", p, "--save", packed, "--format", "tsv", *dumps)
+    check("schema with later keys: the same dumps", c == 0 and o == o2, e)
+    c, o, e = run(app, "--schema", p, "--save", packed, "--tables", "--format", "tsv")
+    check("schema with later keys: the later parts are missing from the save", c == 0
+          and "\nfuture\t0\tfuture\tfuture.dat (this save has no future.dat)\n" in o
+          and "(this save has no later_club.dat)" in o, o[-500:] + e)
+    c, o, e = run(app, "--schema", p, "--save", packed, "--search", "player", "--columns", "row,prefs",
+                  "--format", "tsv")
+    check("schema with later keys: search", c == 0, e)
 
     # A field type that a later schema adds within version 1 prints as bytes.
     v1b = json.loads(json.dumps(schema))

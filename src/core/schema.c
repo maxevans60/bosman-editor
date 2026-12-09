@@ -49,7 +49,8 @@ static const struct {
     int size;
 } TYPES[] = {
     {"s8", FIELD_S8, 1},     {"u8", FIELD_U8, 1},     {"s16", FIELD_S16, 2},   {"u16", FIELD_U16, 2},
-    {"s32", FIELD_S32, 4},   {"u32", FIELD_U32, 4},   {"f64", FIELD_F64, 8},   {"text", FIELD_TEXT, 1},
+    {"s32", FIELD_S32, 4},   {"u32", FIELD_U32, 4},   {"s64", FIELD_S64, 8},   {"f32", FIELD_F32, 4},
+    {"f64", FIELD_F64, 8},   {"text", FIELD_TEXT, 1},
     {"date", FIELD_DATE, 8}, {"link", FIELD_LINK, 4},
 };
 
@@ -161,7 +162,7 @@ static int parse_int_list(ctx *c, const json_value *j, const char *where, int **
 }
 
 static int is_integer(const schema_field *f) {
-    return f && f->count == 1 && f->type >= FIELD_S8 && f->type <= FIELD_U32;
+    return f && f->count == 1 && f->type >= FIELD_S8 && f->type <= FIELD_S64;
 }
 
 static int parse_ratings(ctx *c, schema_table *t, const json_value *j) {
@@ -238,6 +239,42 @@ static int parse_ratings(ctx *c, schema_table *t, const json_value *j) {
     return 1;
 }
 
+static int parse_old_bytes(ctx *c, schema *s, schema_table *t, const json_value *j) {
+    const schema_record *r = t->save_record;
+    const char *link = json_string(json_get(j, "link")), *part = json_string(json_get(j, "target_part"));
+    const json_value *set = json_get(j, "fields_set");
+    const schema_field *lf = link ? schema_find_field(r, link) : NULL;
+    const schema_table *target = lf && lf->type == FIELD_LINK && lf->count == 1 ? schema_find_table(s, lf->target)
+                                                                                 : NULL;
+    int part_index = -1;
+    for (int k = 0; target && part && k < target->part_count; k++)
+        if (strcmp(target->parts[k], part) == 0)
+            part_index = k;
+    if (j->kind != JSON_OBJECT || part_index < 0 || !set || set->kind != JSON_ARRAY) {
+        bad(c, "the old_bytes of table %s do not name a link, a part of its target and the fields set", t->name);
+        return 0;
+    }
+    schema_old_bytes *o = calloc(1, sizeof *o);
+    if (!o || !(o->fields = calloc(set->count ? set->count : 1, sizeof *o->fields))) {
+        free(o);
+        bad(c, "out of memory");
+        return 0;
+    }
+    t->save_old_bytes = o;
+    o->link = lf;
+    o->target_part = part_index;
+    for (size_t k = 0; k < set->count; k++) {
+        const char *name = json_string(&set->items[k]);
+        const schema_field *f = name ? schema_find_field(r, name) : NULL;
+        if (!f) {
+            bad(c, "the old_bytes of table %s name a field that record %s does not have", t->name, r->name);
+            return 0;
+        }
+        o->fields[o->field_count++] = f;
+    }
+    return 1;
+}
+
 static int parse_tables(ctx *c, schema *s, const json_value *tables) {
     if (!tables || tables->kind != JSON_OBJECT) {
         bad(c, "it has no tables");
@@ -292,6 +329,13 @@ static int parse_tables(ctx *c, schema *s, const json_value *tables) {
             if (ratings && ratings->kind != JSON_NULL && !parse_ratings(c, t, ratings))
                 return 0;
         }
+    }
+    /* The old_bytes rules, once every table is known. */
+    for (size_t i = 0; i < tables->count; i++) {
+        const json_value *sv = json_get(&tables->items[i], "save");
+        const json_value *ob = sv && sv->kind == JSON_OBJECT ? json_get(sv, "old_bytes") : NULL;
+        if (ob && !parse_old_bytes(c, s, &s->tables[i], ob))
+            return 0;
     }
     /* Each link must point to a table. */
     for (int r = 0; r < s->record_count; r++)
@@ -532,6 +576,9 @@ void schema_free(schema *s) {
         if (t->save_ratings)
             free(t->save_ratings->fields);
         free(t->save_ratings);
+        if (t->save_old_bytes)
+            free(t->save_old_bytes->fields);
+        free(t->save_old_bytes);
     }
     free(s->tables);
     for (int i = 0; i < s->table_id_count; i++)

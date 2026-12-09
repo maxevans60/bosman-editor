@@ -11,8 +11,8 @@ Checks:
 - each search case: the rows found, their count and order (the app prints the row column as tsv);
 - each CSV case: the app writes a CSV file, and its header and cells equal the expected ones;
 - the shown attributes: attributes 1 to 31 of every player, as the game's own getter 0x543540 gives them;
-- each compare case: the app's comparison, as CSV, holds the expected column and the two values on each line, and the
-  difference of two numbers.
+- each compare case: the app's comparison, as CSV, holds the expected column, the two values and the difference of
+  two numbers on each line.
 """
 import csv
 import hashlib
@@ -113,22 +113,10 @@ def main(argv):
                 continue
             cells = list(csv.reader(io.StringIO(open(path, "rb").read().decode("utf-8-sig"), newline="")))
             check(name + " header", cells and cells[0][0] == "column" and cells[0][3] == "difference", cells[:1])
-            got = [row[:3] for row in cells[1:]]
+            got = cells[1:]
             bad = [(a, b) for a, b in zip(got, c["values"]) if a != b]
             check(name, len(got) == len(c["values"]) and not bad,
                   f"{len(got)} lines against {len(c['values'])}; first difference {bad[:1]}")
-            for row in cells[1:]:
-                a, b, diff = row[1], row[2], row[3]
-                try:
-                    want = int(b) - int(a)
-                except ValueError:
-                    want = None
-                if row[0] == "row":
-                    want = None
-                expect = "" if want is None else (f"+{want}" if want > 0 else str(want))
-                if diff != expect:
-                    check(name + " difference", False, f"{row}: expected {expect!r}")
-                    break
 
         # Every player's 31 shown attributes against the game's getter 0x543540.
         sh = expected["shown"]

@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
-  "about": "The records of CM 01/02 Bosman Edition saves and databases. Generated from src/cm3/database.c by tools/schema/make_schema.c.",
+  "editor_version": "0.1.0",
+  "about": "The records of CM 01/02 Bosman Edition saves and databases. Generated from src/cm3/database.c by tools/schema/make_schema.c. Version rule: an app of schema_version n reads every file of version n and ignores keys it does not know. Within one version a later game release only adds: keys at the top level and in save, records, tables, types, sectioned parts, table ids and parts at the end of a table's lists, and the database or save key of a table whose layout became known. A table, part or record whose layout is not known has no key, never null, so a later layout is an addition. Notes (note, *_note) and this text may be reworded but say the same about the bytes. Any other change (a key in a record, field, section or sectioned part, a field's name, offset, size, type, count or target, a section, a value) raises schema_version.",
   "byte_order": "little",
   "text_encoding": "windows-1252",
   "types": {
@@ -11,6 +12,8 @@
     "s32": {"size": 4},
     "u32": {"size": 4},
     "f64": {"size": 8, "note": "IEEE 754 double"},
+    "s64": {"size": 8},
+    "f32": {"size": 4, "note": "IEEE 754 single"},
     "text": {"size": 1, "note": "the text ends at the first 0 byte, and the bytes after it are not text. A text with no 0 byte fills the field (saves hold such competition names). An app writes a 0 byte after a text shorter than the field"},
     "date": {"size": 8, "parts": [
       {"name": "day", "offset": 0, "type": "s16", "note": "day of the year, 0 for 1 January"},
@@ -377,6 +380,284 @@
         {"name": "clubs", "offset": 4, "size": 24, "type": "link", "count": 6, "target": "club"},
         {"name": "staff", "offset": 28, "size": 24, "type": "link", "count": 6, "target": "staff"}
       ]
+    },
+    "finance": {
+      "size": 359,
+      "fields": [
+        {"name": "balance", "offset": 0, "size": 8, "type": "s64", "count": 1},
+        {"name": "club", "offset": 8, "size": 4, "type": "link", "count": 1, "target": "club"},
+        {"name": "weekly_wage_bill", "offset": 12, "size": 4, "type": "s32", "count": 1},
+        {"name": "highest_wage", "offset": 16, "size": 4, "type": "s32", "count": 1},
+        {"name": "max_wage_floor", "offset": 20, "size": 4, "type": "s32", "count": 1},
+        {"name": "season_tickets_sold", "offset": 24, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_1c", "offset": 28, "size": 4, "type": "u32", "count": 1},
+        {"name": "last_month_players_bought", "offset": 32, "size": 8, "type": "s64", "count": 1},
+        {"name": "last_month_players_sold", "offset": 40, "size": 8, "type": "s64", "count": 1},
+        {"name": "last_month_other_costs", "offset": 48, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_interest_paid", "offset": 52, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_league_fines", "offset": 56, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_ground_maintenance", "offset": 60, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_wages", "offset": 64, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_dividends", "offset": 68, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_bonuses", "offset": 72, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_signing_on_fees", "offset": 76, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_gate_receipts", "offset": 80, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_other_income", "offset": 84, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_prize_money", "offset": 88, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_season_tickets", "offset": 92, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_interest_received", "offset": 96, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_investments", "offset": 100, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_tv_revenue", "offset": 104, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_month_merchandising", "offset": 108, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_players_bought", "offset": 112, "size": 8, "type": "s64", "count": 1},
+        {"name": "this_month_players_sold", "offset": 120, "size": 8, "type": "s64", "count": 1},
+        {"name": "this_month_other_costs", "offset": 128, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_interest_paid", "offset": 132, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_league_fines", "offset": 136, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_ground_maintenance", "offset": 140, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_wages", "offset": 144, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_dividends", "offset": 148, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_bonuses", "offset": 152, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_signing_on_fees", "offset": 156, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_gate_receipts", "offset": 160, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_other_income", "offset": 164, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_prize_money", "offset": 168, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_season_tickets", "offset": 172, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_interest_received", "offset": 176, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_investments", "offset": 180, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_tv_revenue", "offset": 184, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_month_merchandising", "offset": 188, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_players_bought", "offset": 192, "size": 8, "type": "s64", "count": 1},
+        {"name": "last_season_players_sold", "offset": 200, "size": 8, "type": "s64", "count": 1},
+        {"name": "last_season_other_costs", "offset": 208, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_interest_paid", "offset": 212, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_league_fines", "offset": 216, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_ground_maintenance", "offset": 220, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_wages", "offset": 224, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_dividends", "offset": 228, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_bonuses", "offset": 232, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_signing_on_fees", "offset": 236, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_gate_receipts", "offset": 240, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_other_income", "offset": 244, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_prize_money", "offset": 248, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_season_tickets", "offset": 252, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_interest_received", "offset": 256, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_investments", "offset": 260, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_tv_revenue", "offset": 264, "size": 4, "type": "s32", "count": 1},
+        {"name": "last_season_merchandising", "offset": 268, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_players_bought", "offset": 272, "size": 8, "type": "s64", "count": 1},
+        {"name": "this_season_players_sold", "offset": 280, "size": 8, "type": "s64", "count": 1},
+        {"name": "this_season_other_costs", "offset": 288, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_interest_paid", "offset": 292, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_league_fines", "offset": 296, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_ground_maintenance", "offset": 300, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_wages", "offset": 304, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_dividends", "offset": 308, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_bonuses", "offset": 312, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_signing_on_fees", "offset": 316, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_gate_receipts", "offset": 320, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_other_income", "offset": 324, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_prize_money", "offset": 328, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_season_tickets", "offset": 332, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_interest_received", "offset": 336, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_investments", "offset": 340, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_tv_revenue", "offset": 344, "size": 4, "type": "s32", "count": 1},
+        {"name": "this_season_merchandising", "offset": 348, "size": 4, "type": "s32", "count": 1},
+        {"name": "season_ticket_ratio", "offset": 352, "size": 4, "type": "f32", "count": 1},
+        {"name": "season_ticket_sale_step", "offset": 356, "size": 1, "type": "s8", "count": 1},
+        {"name": "crisis_state", "offset": 357, "size": 1, "type": "u8", "count": 1},
+        {"name": "finance_pressure", "offset": 358, "size": 1, "type": "s8", "count": 1}
+      ]
+    },
+    "contract": {
+      "size": 80,
+      "note": "staff -1: a free slot, its other bytes are old. type_and_flags: bits 0 to 5 the type (1 rolling, 2 normal, 3 expired, 4 free, 5 trial, 6 loan), bit 6 reserves, bit 7 part-time. A loan is a second contract of the same staff. Each clause byte: 0 none, 1 in the contract, 2 triggered; release_clause_fee is the fee of the clause that is set. transfer_status: bit 0 transfer listed, bit 1 loan listed, bit 3 listed at his own request. squad_status_and_fluency: high 4 bits the squad status (0 none, 1 key, 2 first team, 3 rotation, 4 backup, 5 prospect, 6 youngster, 7 not needed), low 4 bits the fluency 0 to 10 in the club nation's language. Bonus -1: none. Money is in pounds a week for wage",
+      "fields": [
+        {"name": "staff", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "club", "offset": 4, "size": 4, "type": "link", "count": 1, "target": "club"},
+        {"name": "signing_on_fee", "offset": 8, "size": 4, "type": "s32", "count": 1},
+        {"name": "wage", "offset": 12, "size": 4, "type": "s32", "count": 1},
+        {"name": "goal_bonus", "offset": 16, "size": 4, "type": "s32", "count": 1},
+        {"name": "assist_bonus", "offset": 20, "size": 4, "type": "s32", "count": 1},
+        {"name": "clean_sheet_bonus", "offset": 24, "size": 4, "type": "s32", "count": 1},
+        {"name": "clause_non_promotion", "offset": 28, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_minimum_fee", "offset": 29, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_non_playing", "offset": 30, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_relegation", "offset": 31, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_manager_job", "offset": 32, "size": 1, "type": "u8", "count": 1},
+        {"name": "release_clause_fee", "offset": 33, "size": 4, "type": "s32", "count": 1},
+        {"name": "start_date", "offset": 37, "size": 8, "type": "date", "count": 1},
+        {"name": "end_date", "offset": 45, "size": 8, "type": "date", "count": 1},
+        {"name": "type_and_flags", "offset": 53, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_36", "offset": 54, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_3a", "offset": 58, "size": 1, "type": "s8", "count": 1},
+        {"name": "unknown_3b", "offset": 59, "size": 2, "type": "u16", "count": 1},
+        {"name": "unknown_3d", "offset": 61, "size": 1, "type": "s8", "count": 1},
+        {"name": "unknown_3e", "offset": 62, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_3f", "offset": 63, "size": 1, "type": "u8", "count": 1},
+        {"name": "event_flags", "offset": 64, "size": 4, "type": "u32", "count": 1},
+        {"name": "happiness", "offset": 68, "size": 1, "type": "s8", "count": 1},
+        {"name": "grievance_flags", "offset": 69, "size": 4, "type": "u32", "count": 1},
+        {"name": "leaving_on_free", "offset": 73, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_4a", "offset": 74, "size": 4, "type": "s32", "count": 1},
+        {"name": "transfer_status", "offset": 78, "size": 1, "type": "u8", "count": 1},
+        {"name": "squad_status_and_fluency", "offset": 79, "size": 1, "type": "u8", "count": 1}
+      ]
+    },
+    "squad_status_offer": {
+      "size": 21,
+      "fields": [
+        {"name": "player", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "club", "offset": 4, "size": 4, "type": "link", "count": 1, "target": "club"},
+        {"name": "manager", "offset": 8, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "date", "offset": 12, "size": 8, "type": "date", "count": 1},
+        {"name": "promised_squad_status", "offset": 20, "size": 1, "type": "s8", "count": 1}
+      ]
+    },
+    "decision_date": {
+      "size": 14,
+      "fields": [
+        {"name": "staff", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "date", "offset": 4, "size": 8, "type": "date", "count": 1},
+        {"name": "time_slice", "offset": 12, "size": 1, "type": "s8", "count": 1},
+        {"name": "type", "offset": 13, "size": 1, "type": "u8", "count": 1}
+      ]
+    },
+    "contract_offer": {
+      "size": 111,
+      "note": "bytes 0 to 79 are a contract, its club the club that offers. state: 0 pending, 2 agreed",
+      "fields": [
+        {"name": "staff", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "club", "offset": 4, "size": 4, "type": "link", "count": 1, "target": "club"},
+        {"name": "signing_on_fee", "offset": 8, "size": 4, "type": "s32", "count": 1},
+        {"name": "wage", "offset": 12, "size": 4, "type": "s32", "count": 1},
+        {"name": "goal_bonus", "offset": 16, "size": 4, "type": "s32", "count": 1},
+        {"name": "assist_bonus", "offset": 20, "size": 4, "type": "s32", "count": 1},
+        {"name": "clean_sheet_bonus", "offset": 24, "size": 4, "type": "s32", "count": 1},
+        {"name": "clause_non_promotion", "offset": 28, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_minimum_fee", "offset": 29, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_non_playing", "offset": 30, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_relegation", "offset": 31, "size": 1, "type": "u8", "count": 1},
+        {"name": "clause_manager_job", "offset": 32, "size": 1, "type": "u8", "count": 1},
+        {"name": "release_clause_fee", "offset": 33, "size": 4, "type": "s32", "count": 1},
+        {"name": "start_date", "offset": 37, "size": 8, "type": "date", "count": 1},
+        {"name": "end_date", "offset": 45, "size": 8, "type": "date", "count": 1},
+        {"name": "type_and_flags", "offset": 53, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_36", "offset": 54, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_3a", "offset": 58, "size": 1, "type": "s8", "count": 1},
+        {"name": "unknown_3b", "offset": 59, "size": 2, "type": "u16", "count": 1},
+        {"name": "unknown_3d", "offset": 61, "size": 1, "type": "s8", "count": 1},
+        {"name": "unknown_3e", "offset": 62, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_3f", "offset": 63, "size": 1, "type": "u8", "count": 1},
+        {"name": "event_flags", "offset": 64, "size": 4, "type": "u32", "count": 1},
+        {"name": "happiness", "offset": 68, "size": 1, "type": "s8", "count": 1},
+        {"name": "grievance_flags", "offset": 69, "size": 4, "type": "u32", "count": 1},
+        {"name": "leaving_on_free", "offset": 73, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_4a", "offset": 74, "size": 4, "type": "s32", "count": 1},
+        {"name": "transfer_status", "offset": 78, "size": 1, "type": "u8", "count": 1},
+        {"name": "squad_status_and_fluency", "offset": 79, "size": 1, "type": "u8", "count": 1},
+        {"name": "state", "offset": 80, "size": 1, "type": "u8", "count": 1},
+        {"name": "offer_date", "offset": 81, "size": 8, "type": "date", "count": 1},
+        {"name": "transfer_slot", "offset": 89, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_5d", "offset": 93, "size": 4, "type": "s32", "count": 1},
+        {"name": "job", "offset": 97, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_62", "offset": 98, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_63", "offset": 99, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_67", "offset": 103, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_6b", "offset": 107, "size": 4, "type": "s32", "count": 1}
+      ]
+    },
+    "player_search": {
+      "size": 498,
+      "note": "scout_first_name to scout_born are old bytes when scout is -1. unknown_1c2 is old bytes in a new game. results_count must not pass results_capacity: the load makes room for results_capacity results and reads results_count (0x7b1e68, 0x7b1f24), and a capacity of 0 or less makes it skip the results that the save wrote. The game grows the capacity by 250 (0x7af939)",
+      "fields": [
+        {"name": "manager", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "slot", "offset": 4, "size": 1, "type": "u8", "count": 1},
+        {"name": "magic", "offset": 5, "size": 4, "type": "u32", "count": 1},
+        {"name": "file_version", "offset": 9, "size": 1, "type": "u8", "count": 1},
+        {"name": "list_type", "offset": 10, "size": 1, "type": "u8", "count": 1},
+        {"name": "title", "offset": 11, "size": 101, "type": "text", "count": 1},
+        {"name": "owner_name", "offset": 112, "size": 201, "type": "text", "count": 1},
+        {"name": "lock_password", "offset": 313, "size": 51, "type": "text", "count": 1},
+        {"name": "game_seed", "offset": 364, "size": 4, "type": "u32", "count": 1},
+        {"name": "scout_first_name", "offset": 368, "size": 4, "type": "link", "count": 1, "target": "first_name"},
+        {"name": "scout_second_name", "offset": 372, "size": 4, "type": "link", "count": 1, "target": "second_name"},
+        {"name": "scout_common_name", "offset": 376, "size": 4, "type": "link", "count": 1, "target": "common_name"},
+        {"name": "scout", "offset": 380, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "scout_born", "offset": 384, "size": 8, "type": "date", "count": 1},
+        {"name": "assigned_club", "offset": 392, "size": 4, "type": "link", "count": 1, "target": "club"},
+        {"name": "assigned_nation", "offset": 396, "size": 4, "type": "link", "count": 1, "target": "nation"},
+        {"name": "assigned_region", "offset": 400, "size": 1, "type": "s8", "count": 1},
+        {"name": "assigned_comp", "offset": 401, "size": 4, "type": "s32", "count": 1},
+        {"name": "youth_search", "offset": 405, "size": 4, "type": "s32", "count": 1},
+        {"name": "next_opposition", "offset": 409, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_19d", "offset": 413, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_1a1", "offset": 417, "size": 8, "type": "date", "count": 1},
+        {"name": "assignment_start", "offset": 425, "size": 8, "type": "date", "count": 1},
+        {"name": "unknown_1b1", "offset": 433, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_1b2", "offset": 434, "size": 8, "type": "date", "count": 1},
+        {"name": "unknown_1ba", "offset": 442, "size": 8, "type": "date", "count": 1},
+        {"name": "unknown_1c2", "offset": 450, "size": 40, "type": "s32", "count": 10},
+        {"name": "results_capacity", "offset": 490, "size": 4, "type": "s32", "count": 1},
+        {"name": "results_count", "offset": 494, "size": 4, "type": "s32", "count": 1}
+      ]
+    },
+    "search_result": {
+      "size": 45,
+      "note": "a player of a list: the staff row and the name rows and birth date of that staff record. flags: bit 0 removed, bit 1 own squad. note_rating 255: no note",
+      "fields": [
+        {"name": "first_name", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "first_name"},
+        {"name": "second_name", "offset": 4, "size": 4, "type": "link", "count": 1, "target": "second_name"},
+        {"name": "common_name", "offset": 8, "size": 4, "type": "link", "count": 1, "target": "common_name"},
+        {"name": "staff", "offset": 12, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "born", "offset": 16, "size": 8, "type": "date", "count": 1},
+        {"name": "date_added", "offset": 24, "size": 8, "type": "date", "count": 1},
+        {"name": "flags", "offset": 32, "size": 1, "type": "u8", "count": 1},
+        {"name": "current_rating", "offset": 33, "size": 4, "type": "s32", "count": 1},
+        {"name": "potential_rating", "offset": 37, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_29", "offset": 41, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_2a", "offset": 42, "size": 1, "type": "u8", "count": 1},
+        {"name": "unknown_2b", "offset": 43, "size": 1, "type": "u8", "count": 1},
+        {"name": "note_rating", "offset": 44, "size": 1, "type": "u8", "count": 1}
+      ]
+    },
+    "player_search_tail": {
+      "size": 182,
+      "fields": [
+        {"name": "filters", "offset": 0, "size": 153, "type": "u8", "count": 153},
+        {"name": "unknown_99", "offset": 153, "size": 17, "type": "u8", "count": 17},
+        {"name": "results_cache_dirty", "offset": 170, "size": 4, "type": "s32", "count": 1},
+        {"name": "locked", "offset": 174, "size": 4, "type": "s32", "count": 1},
+        {"name": "unknown_b2", "offset": 178, "size": 4, "type": "s32", "count": 1}
+      ]
+    },
+    "scout_club_table": {
+      "size": 4,
+      "fields": [
+        {"name": "unknown_0", "offset": 0, "size": 4, "type": "u32", "count": 1}
+      ]
+    },
+    "scout_club_slot": {
+      "size": 418,
+      "fields": [
+        {"name": "staff", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "unknown_4", "offset": 4, "size": 414, "type": "u8", "count": 414}
+      ]
+    },
+    "scout_request": {
+      "size": 17,
+      "fields": [
+        {"name": "club", "offset": 0, "size": 4, "type": "link", "count": 1, "target": "club"},
+        {"name": "player", "offset": 4, "size": 4, "type": "link", "count": 1, "target": "staff"},
+        {"name": "last_report", "offset": 8, "size": 8, "type": "date", "count": 1},
+        {"name": "report_count", "offset": 16, "size": 1, "type": "u8", "count": 1}
+      ]
+    },
+    "selected_lists": {
+      "size": 16,
+      "fields": [
+        {"name": "selected_list", "offset": 0, "size": 16, "type": "u8", "count": 16}
+      ]
     }
   },
   "tables": {
@@ -463,12 +744,10 @@
       "save": {"record": "name", "parts": ["common_names.dat"]}
     },
     "staff_history": {
-      "database": {"record": "staff_history", "table_ids": [17]},
-      "save": null
+      "database": {"record": "staff_history", "table_ids": [17]}
     },
     "staff_comp_history": {
-      "database": {"record": "staff_comp_history", "table_ids": [18]},
-      "save": null
+      "database": {"record": "staff_comp_history", "table_ids": [18]}
     },
     "comp_history": {
       "database": {"record": "comp_history", "table_ids": [19, 20]},
@@ -479,9 +758,12 @@
       "save": {"record": "city", "parts": ["city.dat"]}
     },
     "preferences": {
-      "note": "The load builds it: row n holds preferences_clubs and preferences_staff of staff_file record n of the database (0x52caa1), and staff row n links to it. The save part Preferences.dat is not described yet.",
-      "database": null,
-      "save": null
+      "note": "The load of a database builds it: row n holds preferences_clubs and preferences_staff of staff_file record n (0x52caa1), and staff row n links to it. A save holds the rows in Preferences.dat (read 0x54fc10, write 0x54fd00), and index.dat of the save lists that part as table id 22.",
+      "save": {"record": "preferences", "parts": ["Preferences.dat"]}
+    },
+    "finance": {
+      "note": "Only a save holds it (read 0x59b2a0, write 0x59b3b0). Row n is the finance of club row n. Money is in pounds. In the rows of national teams (nat_club.dat) the game sets only balance, club, weekly_wage_bill, highest_wage and unknown_1c (0x59625d); their other bytes are old.",
+      "save": {"record": "finance", "parts": ["finance.dat"], "old_bytes": {"note": "in a row whose club is a row of the part nat_club.dat of the table club, only fields_set hold values; the other fields hold old bytes (0x59625d)", "link": "club", "target_part": "nat_club.dat", "fields_set": ["balance", "club", "weekly_wage_bill", "highest_wage", "unknown_1c"]}}
     }
   },
   "database": {
@@ -541,6 +823,35 @@
     "stored_versions": [1, 3],
     "compressed_versions": [2, 4],
     "compression": "run length, part by part: a byte below 0x81 is itself; a byte b of 0x81 or more is followed by one byte that comes b - 0x80 times",
-    "merged_parts": "a part whose name ends in .parts holds other parts: the 8 bytes BEPARTS1, a u32 count, then for each file a u32 name length, the name, a u32 size and the bytes. Only temporary files (.tmp) are merged, never the parts in the tables above."
+    "merged_parts": "a part whose name ends in .parts holds other parts: the 8 bytes BEPARTS1, a u32 count, then for each file a u32 name length, the name, a u32 size and the bytes. Only temporary files (.tmp) are merged, never the parts in the tables above.",
+    "sectioned_parts_note": "a part of sectioned_parts is a row of sections, read in order. A section with value is one value of that type. A section with record holds records of that layout: count names the type of a count that comes just before the section's records, rows is a fixed number, count_field (section.field) is a field of the one record of an earlier section of the same group. A section with group repeats its sections count times; count_field and if_field refer to the same repeat. if_field and if_at_least: the section is in the part only when that field is at least that number. optional: the part may end before the section. The bytes of a part end with its last section",
+    "sectioned_parts": {
+      "contract.dat": {
+        "note": "CONTRACT_MANAGER (read 0x4db5c0, write 0x4dc3a0). The sections are those of saves from game version 3.9.68 on; older saves have other layouts (0x4db648, 0x4db8a2). The load sets contract.staff to the staff row that links to it, cuts a loan that ends after the contract to the contract's end, and frees a loan with no contract",
+        "sections": [
+          {"name": "squad_status_offers", "count": "u32", "record": "squad_status_offer", "note": "[M+0x28], count [M+0x2c], M = [0xae1050]"},
+          {"name": "contracts", "count": "u32", "record": "contract", "note": "[M+0], count [M+8]; a staff's contract index is at [0xae2d0c] + staff * 0x4f (+0 the contract, +4 the loan)"},
+          {"name": "decision_dates", "count": "u32", "record": "decision_date", "note": "[M+0xc], count [M+0x14]"},
+          {"name": "current_decision", "value": "u32", "note": "the first decision date not yet done, [M+0x18]"},
+          {"name": "offers", "count": "u16", "record": "contract_offer", "note": "the list at [M+0x34]"},
+          {"name": "held_offers", "count": "u16", "record": "contract_offer", "note": "the list at [M+0x38]"},
+          {"name": "version", "value": "u8", "optional": true, "note": "1. A part without it is from an older game (0x4dc000)"}
+        ]
+      },
+      "scout_manager.dat": {
+        "note": "SCOUT_MANAGER (read 0x7f7bb0, write 0x7f8020). The short list of a human manager is search m * 10 of the searches. The sections are those of saves from game version 3.9.68 on; the load reads older saves without some search fields and with 44-byte results (0x7b1ada, 0x7b1b37, 0x7b1c2f, 0x7b1f15)",
+        "sections": [
+          {"name": "searches", "count": "s32", "note": "10 lists for each of the 16 human managers: search m * 10 + k belongs to staff row staff rows - 16 + m. k 0 is the short list, 1 player search, 2 staff search, 3 to 9 scouts (0x7f69a9, 0x7f6a05)", "group": [
+            {"name": "search", "rows": 1, "record": "player_search"},
+            {"name": "results", "count_field": "search.results_count", "record": "search_result"},
+            {"name": "tail", "rows": 1, "record": "player_search_tail"},
+            {"name": "club_table", "rows": 1, "record": "scout_club_table", "if_field": "search.assigned_club", "if_at_least": 0},
+            {"name": "club_slots", "rows": 50, "record": "scout_club_slot", "if_field": "search.assigned_club", "if_at_least": 0}
+          ]},
+          {"name": "requests", "count": "s32", "record": "scout_request", "note": "sorted by player, then club"},
+          {"name": "selected_lists", "rows": 1, "record": "selected_lists", "note": "the list (0 to 9) each human manager has open"}
+        ]
+      }
+    }
   }
 }

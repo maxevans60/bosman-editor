@@ -39,15 +39,18 @@ int dataset_open_save(dataset *d, const schema *s, const char *path, char *err, 
         if (!t->table->save_record)
             continue;
         t->record = t->table->save_record;
+        t->part_rows = calloc((size_t)t->table->part_count, sizeof *t->part_rows);
+        if (!t->part_rows) {
+            snprintf(err, err_size, "Out of memory.");
+            goto fail;
+        }
         for (int k = 0; k < t->table->part_count; k++) {
             const char *part = t->table->parts[k];
             int p = save_find(&d->save, part);
             if (p < 0) {
-                snprintf(err, err_size,
-                         "This save has no part %s, which schema version %d describes. Open the save with the "
-                         "schema.json of the game release that wrote it.",
-                         part, s->version);
-                goto fail;
+                /* A part that a later game release added: this save holds the rows of the parts before it. */
+                t->missing_part = part;
+                break;
             }
             uint32_t size = d->save.parts[p].size;
             if (size % (uint32_t)t->record->size) {
@@ -57,7 +60,9 @@ int dataset_open_save(dataset *d, const schema *s, const char *path, char *err, 
                          part, (unsigned)size, t->record->size, t->table->name);
                 goto fail;
             }
-            t->rows += (long)(size / (uint32_t)t->record->size);
+            t->part_rows[k] = (long)(size / (uint32_t)t->record->size);
+            t->rows += t->part_rows[k];
+            t->present_parts = k + 1;
         }
     }
     return 0;
@@ -255,6 +260,9 @@ void dataset_close(dataset *d) {
         for (int i = 0; i < d->schema->table_count; i++)
             if (d->tables[i].owns_data)
                 free(d->tables[i].data);
+    if (d->tables)
+        for (int i = 0; i < d->schema->table_count; i++)
+            free(d->tables[i].part_rows);
     free(d->tables);
     if (d->is_save)
         save_close(&d->save);
@@ -271,7 +279,9 @@ int dataset_find_table(const dataset *d, const char *name) {
 /* Joins the decoded parts of a save table. */
 static int load_save_table(dataset *d, dataset_table *t, char *err, size_t err_size) {
     size_t total = (size_t)t->rows * (size_t)t->record->size;
-    if (t->table->part_count == 1) {
+    if (t->present_parts == 0) {
+        t->data = NULL;
+    } else if (t->present_parts == 1) {
         const unsigned char *p = save_read(&d->save, save_find(&d->save, t->table->parts[0]), err, err_size);
         if (!p)
             return 0;
@@ -283,7 +293,7 @@ static int load_save_table(dataset *d, dataset_table *t, char *err, size_t err_s
             return 0;
         }
         size_t at = 0;
-        for (int k = 0; k < t->table->part_count; k++) {
+        for (int k = 0; k < t->present_parts; k++) {
             int idx = save_find(&d->save, t->table->parts[k]);
             const unsigned char *p = save_read(&d->save, idx, err, err_size);
             if (!p) {
@@ -308,7 +318,13 @@ const unsigned char *dataset_row(dataset *d, int table, long row, char *err, siz
         return NULL;
     }
     if (row < 0 || row >= t->rows) {
-        snprintf(err, err_size, "The table %s has %ld rows, so it has no row %ld.", t->table->name, t->rows, row);
+        if (t->missing_part)
+            snprintf(err, err_size, "The table %s has %ld rows in this save, so it has no row %ld. The save has no "
+                     "part %s: a game release before the schema's wrote it.", t->table->name, t->rows, row,
+                     t->missing_part);
+        else
+            snprintf(err, err_size, "The table %s has %ld rows, so it has no row %ld.", t->table->name, t->rows,
+                     row);
         return NULL;
     }
     if (!t->loaded && !load_save_table(d, t, err, err_size))
@@ -360,4 +376,38 @@ void dataset_label(dataset *d, int table, long row, char *out, size_t out_size) 
     }
     if (common[0])
         snprintf(out, out_size, "%s", common);
+}
+
+int dataset_has_names(const dataset *d, int table) {
+    const schema_record *r = d->tables[table].record;
+    if (!r)
+        return 0;
+    const schema_field *name = schema_find_field(r, "name");
+    if (name && name->type == FIELD_TEXT)
+        return 1;
+    for (int i = 0; i < r->field_count; i++) {
+        size_t n = strlen(r->fields[i].name);
+        if (r->fields[i].type == FIELD_LINK && r->fields[i].count == 1 && n >= 5 &&
+            strcmp(r->fields[i].name + n - 5, "_name") == 0)
+            return 1;
+    }
+    return 0;
+}
+
+int dataset_field_is_old(dataset *d, int table, const unsigned char *rec, const schema_field *f) {
+    const dataset_table *t = &d->tables[table];
+    const schema_old_bytes *o = t->table->save_old_bytes;
+    if (!d->is_save || !o || t->record != t->table->save_record)
+        return 0;
+    for (int i = 0; i < o->field_count; i++)
+        if (o->fields[i] == f)
+            return 0;
+    int target = dataset_find_table(d, o->link->target);
+    if (target < 0 || !d->tables[target].part_rows || o->target_part >= d->tables[target].present_parts)
+        return 0;
+    long first = 0;
+    for (int k = 0; k < o->target_part; k++)
+        first += d->tables[target].part_rows[k];
+    long v = s32_at(rec + o->link->offset);
+    return v >= first && v < first + d->tables[target].part_rows[o->target_part];
 }

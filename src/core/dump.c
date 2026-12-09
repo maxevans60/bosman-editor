@@ -30,13 +30,16 @@ void field_value(dataset *d, const schema_field *f, const unsigned char *rec, ch
             n += (size_t)snprintf(out + n, out_size - n, "%02x", p[i]);
         return;
     }
-    int width = f->type == FIELD_DATE || f->type == FIELD_F64 ? 8 : f->size / f->count;
+    int width = f->size / f->count; /* a date is 8 bytes, as are s64 and f64 */
     for (int k = 0; k < f->count; k++) {
         const unsigned char *b = p + (size_t)k * (size_t)width;
         char v[64];
         uint32_t u = 0;
         for (int i = width - 1; i >= 0 && width <= 4; i--)
             u = u << 8 | b[i];
+        uint64_t u64 = 0;
+        for (int i = 7; i >= 0 && width == 8; i--)
+            u64 = u64 << 8 | b[i];
         switch (f->type) {
         case FIELD_S8: snprintf(v, sizeof v, "%d", (int)(int8_t)u); break;
         case FIELD_U8: snprintf(v, sizeof v, "%u", (unsigned)u); break;
@@ -44,6 +47,13 @@ void field_value(dataset *d, const schema_field *f, const unsigned char *rec, ch
         case FIELD_U16: snprintf(v, sizeof v, "%u", (unsigned)u); break;
         case FIELD_S32: snprintf(v, sizeof v, "%ld", (long)(int32_t)u); break;
         case FIELD_U32: snprintf(v, sizeof v, "%lu", (unsigned long)u); break;
+        case FIELD_S64: snprintf(v, sizeof v, "%lld", (long long)(int64_t)u64); break;
+        case FIELD_F32: {
+            float x;
+            memcpy(&x, b, 4);
+            snprintf(v, sizeof v, "%.9g", (double)x);
+            break;
+        }
         case FIELD_F64: {
             double x;
             memcpy(&x, b, 8); /* the schema's byte order is little-endian, as are the app's platforms */
@@ -90,6 +100,8 @@ int dump_row(FILE *out, dataset *d, int table, long row, dump_format format, cha
     for (int i = 0; i < r->field_count; i++) {
         const schema_field *f = &r->fields[i];
         field_value(d, f, rec, value, sizeof value);
+        if (dataset_field_is_old(d, table, rec, f))
+            snprintf(value, sizeof value, "old"); /* not a value: bytes the game left (old_bytes of schema.json) */
         if (format == DUMP_TSV) {
             fprintf(out, "%s\t%s\n", f->name, value);
             continue;

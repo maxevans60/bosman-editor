@@ -15,6 +15,12 @@ typedef struct {
     unsigned char *data; /* rows * record->size bytes, once loaded */
     int owns_data;
     int loaded;
+    /* A save: the parts of the table that it holds, from the first, and the rows of each. A later game release can
+     * add a part at the end of a table's list (or a whole table): a save without it holds the rows of the parts
+     * before it. missing_part names the first part the save does not hold, or is NULL. */
+    int present_parts;
+    long *part_rows;
+    const char *missing_part;
 } dataset_table;
 
 typedef struct {
@@ -34,6 +40,10 @@ void dataset_close(dataset *d);
 int dataset_find_table(const dataset *d, const char *name);
 /* The bytes of one row, or NULL with a message in err. */
 const unsigned char *dataset_row(dataset *d, int table, long row, char *err, size_t err_size);
+/* Whether the records of a table have a name (a name text, or links to names). */
+int dataset_has_names(const dataset *d, int table);
+/* Whether a field of a row holds old bytes by the table's old_bytes rule (schema.json), not a value. */
+int dataset_field_is_old(dataset *d, int table, const unsigned char *record, const schema_field *f);
 /* A short name for a row (its name, or the names it links to), in UTF-8. Writes "" when it has none. */
 void dataset_label(dataset *d, int table, long row, char *out, size_t out_size);
 

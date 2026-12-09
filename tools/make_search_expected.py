@@ -117,8 +117,10 @@ class Game:
         with open(os.path.join(dump, "tables.tsv")) as f:
             next(f)
             for line in f:
-                name, address, count, size, data = line.rstrip("\n").split("\t")
-                self.mem[name] = {"address": int(address), "count": int(count), "size": int(size), "file": data}
+                cols = line.rstrip("\n").split("\t")
+                name, address, count, size, data = cols[:5]
+                self.mem[name] = {"address": int(address), "count": int(count), "size": int(size), "file": data,
+                                  "links": cols[5] if len(cols) > 5 else "pointers"}
         self.blobs = {}
         for t in self.mem.values():
             p = os.path.join(dump, t["file"] + ".bin")
@@ -162,7 +164,17 @@ class Game:
         return None
 
     def link(self, table, rec, f):
+        if self.mem[self.tables[table][0]]["links"] == "rows":
+            v = struct.unpack_from("<i", rec, f["offset"])[0]
+            return v if 0 <= v < self.rows(f["target"]) else None
         return self.pointer_row(f["target"], struct.unpack_from("<I", rec, f["offset"])[0])
+
+    def has_names(self, table):
+        name = self.field(table, "name")
+        if name and name["type"] == "text":
+            return True
+        return any(f["type"] == "link" and f["count"] == 1 and f["name"].endswith("_name") and len(f["name"]) >= 5
+                   for f in self.records[table]["fields"])
 
     def label(self, table, row):
         rec = self.record(table, row)
@@ -273,7 +285,8 @@ class Search:
             target = self.g.link(table, rec, f)
             if target is None:
                 return None
-            return self.g.label(f["target"], target)
+            # The name of the target ("" for an empty name), or the row of a record that has no name at all.
+            return self.g.label(f["target"], target) if self.g.has_names(f["target"]) else str(target)
         if f["type"] == "text":
             return sample.text(raw)
         if f["type"] == "date":
@@ -456,7 +469,14 @@ def main(argv):
             pair.append(rows[0])
         srch = Search(game, kind)
         cols = all_columns(game, srch)
-        values = [[k, shown(srch.value(k, pair[0])), shown(srch.value(k, pair[1]))] for k in cols]
+        values = []
+        for k in cols:
+            a, b = srch.value(k, pair[0]), srch.value(k, pair[1])
+            diff = ""
+            if isinstance(a, float) and isinstance(b, float) and k != "row":
+                diff = "%.0f" % (b - a)
+                diff = "+" + diff if b - a > 0 else diff
+            values.append([k, shown(a), shown(b), diff])
         compare_out.append({"kind": kind, "rows": pair, "values": values})
         print(f"compare {wa} {wb}: rows {pair}, {len(cols)} columns")
     with open(argv[3], "w", encoding="utf-8", newline="\n") as f:
