@@ -84,6 +84,9 @@ int search_columns_parse(search *s, const char *list, search_column **out, int *
 int search_columns_all(search *s, search_column **out, int *count, char *err, size_t err_size);
 void search_columns_free(search_column *cols, int count);
 
+/* Whether a column holds numbers (a number, a rating, a row or a link to a record with no name). */
+int search_column_is_number(search *s, const search_column *c);
+
 /* The value of a column for a row. The caller frees with search_value_free. */
 void search_value_get(search *s, const search_column *c, long row, search_value *out);
 void search_value_free(search_value *v);

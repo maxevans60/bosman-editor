@@ -38,7 +38,7 @@ void folder_entries_free(folder_entry *e, int count);
 char *home_folder(void);
 
 /* The app's own settings folder: macOS ~/Library/Application Support/Bosman Editor, Windows %APPDATA%\Bosman Editor,
- * Linux $XDG_CONFIG_HOME/bosman-editor (~/.config/bosman-editor). It need not exist yet. NULL when the system gives
+ * Linux $XDG_CONFIG_HOME/bosman-editor (~/.config/bosman-editor); BOSMAN_SETTINGS names another. It need not exist yet. NULL when the system gives
  * no place, with a reason in why. The caller frees. */
 char *settings_folder(char *why, size_t why_size);
 

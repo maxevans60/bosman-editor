@@ -440,6 +440,8 @@ static int column_is_number(search *s, const search_column *c) {
     return c->rating || (c->field->count == 1 && c->field->type >= FIELD_S8 && c->field->type <= FIELD_F64);
 }
 
+int search_column_is_number(search *s, const search_column *c) { return column_is_number(s, c); }
+
 /* Text matches */
 
 /* Windows-1252 letters from U+00C0 to U+00FF with their accents taken off, lowercase. */

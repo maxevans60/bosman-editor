@@ -406,6 +406,13 @@ char *home_folder(void) {
 char *settings_folder(char *why, size_t why_size) {
     char *place = NULL, *base;
 #ifdef _WIN32
+    char *own = env_text(L"BOSMAN_SETTINGS");
+#else
+    char *own = env_text("BOSMAN_SETTINGS");
+#endif
+    if (own)
+        return own; /* a folder of its own, for tests and portable use */
+#ifdef _WIN32
     base = env_text(L"APPDATA");
     if (base)
         place = path_join(base, "Bosman Editor");

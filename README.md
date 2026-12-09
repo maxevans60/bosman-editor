@@ -7,7 +7,7 @@ It will have two modes:
 - Scout mode searches the players, staff and clubs of a save or a database. It only reads.
 - Edit mode changes a save or a database and writes the result to a new file or folder. Your original save stays as it is.
 
-This is an early build. It opens a window, and its command line reads saves and databases and searches them. Scout mode screens come in the first beta, and Edit mode in a second beta.
+This is an early build. Its window has the Scout mode screens, and its command line reads, searches and prints saves and databases. Scout mode ships first as a beta, and Edit mode in a second beta.
 
 ## Which game releases it supports
 
@@ -22,6 +22,34 @@ A later game release can change the schema version. If the app does not know tha
 ## Downloads
 
 There are no downloads yet. The first beta will have a Mac app, a Windows zip and a Linux build on the [releases page](https://github.com/maxevans60/bosman-editor/releases).
+
+## Scout mode
+
+Start `bosman-editor` with no options and the window opens.
+
+1. Choose the game folder, the folder that holds `schema.json`. The app remembers it.
+2. Choose a saved game (`.sav`) or a database folder (the folder that holds `index.dat`), then click Open. You can also drop the folder or the file on the window.
+3. Choose Players, Staff or Teams. Add filters: a column, a test such as "is at least", and a value. Click Search.
+
+The results table:
+
+- Click a heading to sort by it: a number column sorts highest first, a text column from A. Click it again to turn the order round, and a third time to stop sorting by it. Hold Shift and click a second heading to sort by both.
+- Drag a heading to move its column. Right-click a heading to hide or show columns.
+- Double-click a row, or select it and click Show details, to see every value of the row. The hidden values (current and potential ability, the hidden attributes and the personality values) are at the top.
+- Tick two rows and click Compare the two ticked to see them side by side, with the difference of each number.
+- Export to CSV writes the rows and the shown columns, in their order, to a CSV file.
+
+Saved searches keep what the results show: the kind, the filters, the columns in their order, the sort and the row limit. Type a name and click Save this search. Run runs it again, and Delete removes it. The app keeps them in `saved-searches.json` in its settings folder:
+
+| System | Settings folder |
+|---|---|
+| macOS | `~/Library/Application Support/Bosman Editor` |
+| Windows | `%APPDATA%\Bosman Editor` |
+| Linux | `$XDG_CONFIG_HOME/bosman-editor`, or `~/.config/bosman-editor` |
+
+The environment variable `BOSMAN_SETTINGS` names another folder, for example to keep the app and its settings on a USB stick. The app never writes over a `saved-searches.json` it cannot read; it says what is wrong instead.
+
+The window refuses a game folder with no `schema.json` (a game before 0.8.3) and a schema file of a later version, with the same messages as the command line.
 
 ## Command line
 
@@ -82,6 +110,11 @@ bosman-editor --schema <game folder> --save Arsenal.sav --search player --compar
 | `--csv <file>` | Writes the result or the comparison to a CSV file, in UTF-8 |
 | `--list-columns` | Lists the columns of the search with their types |
 | `--format tsv` or `csv` | Prints tab-separated or CSV lines in place of the table |
+| `--save-search <name>` | Runs the search and keeps it under the name, in place of a search with that name. The window app shows it too |
+| `--run-search <name>` | Runs a kept search again. Give `--limit`, `--csv` or `--format` with it if you like |
+| `--saved-searches` | Lists the kept searches |
+| `--delete-search <name>` | Removes a kept search |
+| `--settings <folder>` | The folder of the kept searches. The default is the app's settings folder (see Scout mode) |
 
 Columns:
 
@@ -120,6 +153,8 @@ ctest --test-dir build/mac
 ```
 
 Homebrew's SDL2 needs the newest macOS, so a build to share uses `tools/mac/build.sh` with an SDL2 built from its source release for macOS 11 and later. For Windows, `tools/windows/build.sh` cross-compiles with mingw-w64 and the SDL2 mingw development release. For Linux, `tools/linux/build.sh` builds and tests in an Ubuntu 22.04 container. Each script explains its options at the top.
+
+`tools/screenshots.py` takes a picture of each Scout screen: it runs the window app with `BOSMAN_UI_TOUR` set, which walks through the screens with a save you give.
 
 The tests need Python 3. Three of them compare the app's output with values that the game itself loaded from a 2008 save and from its Data folder: a sample of records, and the results of 100 searches, 4 CSV files and 4 comparisons. Give those files with `-DBOSMAN_TEST_SAVE=<save>` and `-DBOSMAN_TEST_DATA=<Data folder>`, or the tests skip.
 

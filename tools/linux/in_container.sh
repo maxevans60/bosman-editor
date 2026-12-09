@@ -10,7 +10,7 @@ update
 apt-get install -y -qq --no-install-recommends build-essential cmake ninja-build pkg-config python3 wget \
     ca-certificates libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev libxss-dev \
     libxxf86vm-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
-    libgl-dev libgles-dev libdrm-dev libgbm-dev >/dev/null
+    libgl-dev libgles-dev libdrm-dev libgbm-dev xvfb xauth libgl1-mesa-dri fonts-dejavu-core >/dev/null
 if [ -n "${TEST_WINDOWS:-}" ]; then
     dpkg --add-architecture i386 && update && apt-get install -y -qq --no-install-recommends wine wine64 >/dev/null
 fi
@@ -43,13 +43,31 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     export WINEDEBUG=-all WINEPREFIX=/work/wine
     wine wineboot --init >/dev/null 2>&1 || true
     python3 -I /src/tests/cli_test.py /work/win-cli /src/tests/data/schema-v1.json
+    python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
     if [ -n "${TEST_SAVE:-}" ]; then
         python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
             /src/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6
     fi
 fi
 
-# 3. The programs and SDL2 for the packaging slice.
+# 3. The window opens and draws each Scout screen (tools/screenshots.py), on X11 under Xvfb; with --windows, the
+#    Windows program as well, under Wine. The pictures go to /out/shots-linux and /out/shots-windows.
+if [ -n "${TEST_SAVE:-}" ]; then
+    rm -rf /out/shots-linux /out/shots-windows
+    LD_LIBRARY_PATH="$SDLP/lib" xvfb-run -a -s "-screen 0 1400x900x24" python3 -I /src/tools/screenshots.py \
+        /work/build/bosman-editor /src/tests/data/schema-v1.json "$TEST_SAVE" /out/shots-linux
+    if [ -n "${TEST_WINDOWS:-}" ]; then
+        mkdir -p /out/shots-windows
+        cp -r /out/shots-linux/tour /out/shots-windows/tour
+        rm -rf /out/shots-windows/tour/shots /out/shots-windows/tour/settings
+        mkdir /out/shots-windows/tour/settings
+        BOSMAN_UI_TOUR='Z:\out\shots-windows\tour' xvfb-run -a -s "-screen 0 1400x900x24" \
+            wine "$TEST_WINDOWS/bosman-editor.exe"
+        echo "windows tour: $(ls /out/shots-windows/tour/shots | wc -l) pictures"
+    fi
+fi
+
+# 4. The programs and SDL2 for the packaging slice.
 cp /work/build/bosman-editor /work/build/bosman-editor-cli /out/
 cp -L "$SDLP/lib/libSDL2-2.0.so.0" /out/
 strip /out/bosman-editor /out/bosman-editor-cli
