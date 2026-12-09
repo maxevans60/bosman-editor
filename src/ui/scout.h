@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,7 +60,7 @@ class ScoutApp {
     void draw_compare();
     // Searches
     void set_kind(int kind);
-    void run_from_panel();
+    void run_from_panel(bool keep_sort = false);
     void execute();
     void free_results();
     std::string columns_text() const;
@@ -116,6 +117,7 @@ class ScoutApp {
     long selected_ = -1;
     std::vector<long> ticked_;
     std::vector<long> details_;
+    std::map<long, std::string> detail_find_; // the text in the find box of each details window
     long compare_[2] = {-1, -1};
     bool compare_open_ = false;
     bool compare_only_different_ = false;

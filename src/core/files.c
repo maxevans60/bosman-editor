@@ -1,5 +1,8 @@
 /* Files and folders by UTF-8 path.
  * Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE). */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* nanosleep, getpid */
+#endif
 #include "files.h"
 
 #include <errno.h>
@@ -15,7 +18,10 @@
 #include <wchar.h>
 #else
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 #endif
 
 static int ascii_lower(int c) {
@@ -321,8 +327,11 @@ int list_folder(const char *folder, folder_entry **out, int *count, char *why, s
     WIN32_FIND_DATAW fd;
     HANDLE h = w ? FindFirstFileW(w, &fd) : INVALID_HANDLE_VALUE;
     if (h == INVALID_HANDLE_VALUE) {
-        snprintf(why, why_size, "the folder cannot be read");
-        failed = 1;
+        /* An empty drive root has no entries at all, not even "." */
+        if (!(GetLastError() == ERROR_FILE_NOT_FOUND && path_kind(base) == PATH_FOLDER)) {
+            snprintf(why, why_size, "the folder cannot be read");
+            failed = 1;
+        }
     } else {
         do {
             if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0 ||
@@ -378,8 +387,12 @@ int list_drives(folder_entry **out, int *count) {
     for (int k = 0; k < 26; k++)
         if (mask & (1u << k)) {
             char name[4] = {(char)('A' + k), ':', '\\', 0};
-            if (add_entry(out, count, &cap, copy_name(name), 1))
+            if (add_entry(out, count, &cap, copy_name(name), 1)) {
+                folder_entries_free(*out, *count);
+                *out = NULL;
+                *count = 0;
                 return 1;
+            }
         }
     return 0;
 }
@@ -454,33 +467,90 @@ static int make_one(const char *path) {
 #endif
 }
 
+static int is_sep(char c) { return c == '/' || c == '\\'; }
+
 int make_folders(const char *path, char *why, size_t why_size) {
     char *p = trimmed(path);
     if (!p) {
         snprintf(why, why_size, "out of memory");
         return 1;
     }
-    int failed = 0;
     size_t n = strlen(p);
-    /* Each folder from the top down. The root of a path ("/", "C:\", "\\server\share") is left as it is. */
-    int unc = p[0] == '\\' && p[1] == '\\', seps = 0;
-    for (size_t i = 1; i <= n && !failed; i++) {
-        if (i < n && p[i] != '/' && p[i] != '\\')
+    /* The root of the path is left as it is: "/", "C:\", "\\server\share", "\\?\C:\" or "\\?\UNC\server\share". */
+    size_t start = 1, skip = 0;
+    if (strncmp(p, "\\\\?\\UNC\\", 8) == 0) {
+        start = 8;
+        skip = 2;
+    } else if (strncmp(p, "\\\\?\\", 4) == 0) {
+        start = 7; /* past "\\?\C:\" */
+    } else if (is_sep(p[0]) && is_sep(p[1])) {
+        start = 2;
+        skip = 2;
+    }
+    int failed = 0;
+    char *bad = NULL;
+    for (size_t i = start; i <= n && i <= strlen(p) && !failed; i++) {
+        if (i < n && !is_sep(p[i]))
             continue;
-        if (unc && i > 2 && ++seps <= 2)
+        if (skip) {
+            skip--;
             continue;
+        }
         if (i == 2 && p[1] == ':')
             continue;
         char keep = p[i];
         p[i] = 0;
-        if (path_kind(p) != PATH_FOLDER && (path_kind(p) != PATH_NONE || make_one(p)))
+        if (path_kind(p) != PATH_FOLDER && (path_kind(p) != PATH_NONE || make_one(p))) {
             failed = 1;
+            size_t m = strlen(p) + 1;
+            bad = malloc(m);
+            if (bad)
+                memcpy(bad, p, m);
+        }
         p[i] = keep;
     }
     if (failed)
-        snprintf(why, why_size, "the folder %s cannot be made", p);
+        snprintf(why, why_size, "the folder %s cannot be made", bad ? bad : p);
+    free(bad);
     free(p);
     return failed;
+}
+
+int create_new_file(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide(path);
+    HANDLE h = w ? CreateFileW(w, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL)
+                 : INVALID_HANDLE_VALUE;
+    DWORD e = GetLastError();
+    free(w);
+    if (h == INVALID_HANDLE_VALUE)
+        return e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS ? 1 : 2;
+    CloseHandle(h);
+    return 0;
+#else
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd < 0)
+        return errno == EEXIST ? 1 : 2;
+    close(fd);
+    return 0;
+#endif
+}
+
+void sleep_ms(int ms) {
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000L};
+    nanosleep(&t, NULL);
+#endif
+}
+
+long process_id(void) {
+#ifdef _WIN32
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
 }
 
 int replace_file(const char *from, const char *to) {

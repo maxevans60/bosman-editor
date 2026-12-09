@@ -315,26 +315,17 @@ static int list_saved(const char *folder, dump_format format) {
 
 static int delete_saved(const char *folder, const char *name) {
     char err[2048];
-    saved_list list;
-    if (saved_load(folder, &list, err, sizeof err)) {
+    int removed = 0;
+    if (saved_change(folder, NULL, name, &removed, err, sizeof err)) {
         fprintf(stderr, "%s\n", err);
         return 1;
     }
-    int at = saved_find(&list, name), code = 0;
-    if (at < 0) {
+    if (!removed) {
         fprintf(stderr, "No saved search is called \"%s\". --saved-searches lists them.\n", name);
-        code = 2;
-    } else {
-        saved_remove(&list, at);
-        if (saved_store(folder, &list, err, sizeof err)) {
-            fprintf(stderr, "%s\n", err);
-            code = 1;
-        } else {
-            printf("Saved search \"%s\" deleted.\n", name);
-        }
+        return 2;
     }
-    saved_list_free(&list);
-    return code;
+    printf("Saved search \"%s\" deleted.\n", name);
+    return 0;
 }
 
 /* The kept searches and the settings folder of this run, freed by cli_main. */
@@ -456,10 +447,11 @@ static int cli_run(int argc, char **argv) {
                 char *end;
                 errno = 0;
                 long v = strtol(argv[i + 1 + k], &end, 10);
-                if (*end || !argv[i + 1 + k][0] || errno || v < 0) {
+                if (*end || !argv[i + 1 + k][0] || errno || v < 0 || (n == 1 && v > SAVED_LIMIT_MAX)) {
                     free(actions);
                    free(q.where);
-                    return usage(n == 1 ? "--limit needs a number of 0 or more." : "--compare needs two row numbers.");
+                    return usage(n == 1 ? "--limit needs a number from 0 to 2147483647."
+                                        : "--compare needs two row numbers.");
                 }
                 if (n == 1) {
                     q.limit = v;
@@ -523,6 +515,8 @@ static int cli_run(int argc, char **argv) {
             if (!where) {
                 if (at < 0)
                     fprintf(stderr, "No saved search is called \"%s\". --saved-searches lists them.\n", run_name);
+                else
+                    fprintf(stderr, "Out of memory.\n");
                 free(actions);
                 free(q.where);
                 return at < 0 ? 2 : 1;
@@ -639,10 +633,7 @@ static int cli_run(int argc, char **argv) {
         one.columns = (char *)q.columns;
         one.sort = q.sort && *q.sort ? (char *)q.sort : NULL;
         one.limit = q.limit < 0 ? -1 : q.limit;
-        if (saved_put(&g_kept, &one)) {
-            fprintf(stderr, "Out of memory.\n");
-            code = 1;
-        } else if (saved_store(g_settings, &g_kept, err, sizeof err)) {
+        if (saved_change(g_settings, &one, NULL, NULL, err, sizeof err)) {
             fprintf(stderr, "%s\n", err);
             code = 1;
         } else {

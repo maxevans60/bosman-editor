@@ -83,11 +83,11 @@ int saved_find(const saved_list *list, const char *name) {
     return -1;
 }
 
-int saved_put(saved_list *list, const saved_search *search) {
+int saved_put(saved_list *list, const saved_search *item) {
     saved_search copy;
-    if (saved_search_copy(&copy, search))
+    if (saved_search_copy(&copy, item))
         return 1;
-    int at = saved_find(list, search->name);
+    int at = saved_find(list, item->name);
     if (at >= 0) {
         saved_search_free(&list->items[at]);
         list->items[at] = copy;
@@ -144,7 +144,7 @@ static int read_item(const json_value *v, saved_search *out) {
         int n;
         if (!json_int(limit, &n) || n < -1)
             return 1;
-        out->limit = n;
+        out->limit = n; /* at most SAVED_LIMIT_MAX, the int range */
     }
     out->kind = search_kind_from_name(kind);
     out->name = copy_text(name);
@@ -215,10 +215,14 @@ int saved_load(const char *folder, saved_list *out, char *err, size_t err_size) 
             saved_search_free(&one);
             continue;
         }
+        char one_name[256];
+        snprintf(one_name, sizeof one_name, "%s", one.name ? one.name : "");
         saved_search_free(&one);
-        if (r == 2 || r == 0)
-            snprintf(err, err_size, r == 2 ? "Out of memory." : "The saved searches file %s holds two searches "
-                     "with one name. Mend it or move it away; the app does not write over it.", path);
+        if (r == 2 || (r == 0 && saved_find(out, one_name) < 0))
+            snprintf(err, err_size, "Out of memory.");
+        else if (r == 0)
+            snprintf(err, err_size, "The saved searches file %s holds two searches with one name. Mend it or move "
+                     "it away; the app does not write over it.", path);
         else
             snprintf(err, err_size, "Saved search %zu of the file %s is not a search the app knows (it needs a name, "
                      "a kind of player, staff or team, and texts for where, columns and sort). Mend it or move "
@@ -251,21 +255,16 @@ static void put_string(FILE *f, const char *s) {
     fputc('"', f);
 }
 
-int saved_store(const char *folder, const saved_list *list, char *err, size_t err_size) {
-    char why[1024];
-    if (make_folders(folder, why, sizeof why)) {
-        snprintf(err, err_size, "The settings folder %s cannot be made: %s.", folder, why);
-        return 1;
-    }
+static int saved_store(const char *folder, const saved_list *list, char *err, size_t err_size) {
     char *path = saved_path(folder);
-    size_t n = path ? strlen(path) + 8 : 0;
+    size_t n = path ? strlen(path) + 32 : 0;
     char *tmp = path ? malloc(n) : NULL;
     if (!tmp) {
         free(path);
         snprintf(err, err_size, "Out of memory.");
         return 1;
     }
-    snprintf(tmp, n, "%s.new", path);
+    snprintf(tmp, n, "%s.%ld.new", path, process_id());
     FILE *f = open_write(tmp);
     if (!f) {
         snprintf(err, err_size, "The saved searches file %s cannot be written: %s.", tmp, strerror(errno));
@@ -296,11 +295,69 @@ int saved_store(const char *folder, const saved_list *list, char *err, size_t er
     int failed = ferror(f) != 0;
     failed |= fclose(f) != 0;
     if (failed || replace_file(tmp, path)) {
-        snprintf(err, err_size, "The saved searches file %s cannot be written: %s.", path, strerror(errno));
+        snprintf(err, err_size, "The saved searches file %s cannot be written%s%s.", path, failed ? "" : ": ",
+                 failed ? "" : strerror(errno));
         remove_file(tmp);
         failed = 1;
     }
     free(tmp);
     free(path);
+    return failed;
+}
+
+/* The lock: a file that only one program at a time can make. A lock older than a few seconds is from a program that
+ * stopped while it held it. */
+static int lock_take(const char *lock, char *err, size_t err_size) {
+    for (int tries = 0; tries < 100; tries++) {
+        int r = create_new_file(lock);
+        if (r == 0)
+            return 0;
+        if (r == 2)
+            break;
+        if (tries == 60) /* three seconds */
+            remove_file(lock);
+        sleep_ms(50);
+    }
+    snprintf(err, err_size, "The saved searches cannot be changed: the lock file %s cannot be made.", lock);
+    return 1;
+}
+
+int saved_change(const char *folder, const saved_search *put, const char *remove_name, int *removed, char *err,
+                 size_t err_size) {
+    char why[1024];
+    if (removed)
+        *removed = 0;
+    if (make_folders(folder, why, sizeof why)) {
+        snprintf(err, err_size, "The settings folder %s cannot be made: %s.", folder, why);
+        return 1;
+    }
+    char *lock = path_join(folder, "saved-searches.lock");
+    if (!lock) {
+        snprintf(err, err_size, "Out of memory.");
+        return 1;
+    }
+    if (lock_take(lock, err, err_size)) {
+        free(lock);
+        return 1;
+    }
+    saved_list list;
+    int failed = saved_load(folder, &list, err, err_size);
+    if (!failed && put && saved_put(&list, put)) {
+        snprintf(err, err_size, "Out of memory.");
+        failed = 1;
+    }
+    int found = 0;
+    if (!failed && remove_name) {
+        int at = saved_find(&list, remove_name);
+        found = at >= 0;
+        if (removed)
+            *removed = found;
+        saved_remove(&list, at);
+    }
+    if (!failed && (put || found))
+        failed = saved_store(folder, &list, err, err_size);
+    saved_list_free(&list);
+    remove_file(lock);
+    free(lock);
     return failed;
 }

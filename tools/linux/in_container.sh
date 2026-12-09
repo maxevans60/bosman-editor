@@ -43,7 +43,7 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     export WINEDEBUG=-all WINEPREFIX=/work/wine
     wine wineboot --init >/dev/null 2>&1 || true
     python3 -I /src/tests/cli_test.py /work/win-cli /src/tests/data/schema-v1.json
-    python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
+    BOSMAN_TEST_SYSTEM=windows python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
     if [ -n "${TEST_SAVE:-}" ]; then
         python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
             /src/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6

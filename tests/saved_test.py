@@ -16,7 +16,13 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli_test  # noqa: E402  (the made-up save and the container writer)
-from cli_test import check, run, write  # noqa: E402
+from cli_test import check, write  # noqa: E402
+
+
+def run(app, *args):
+    """cli_test.run, with \\ in printed paths made / (a Windows program under Wine prints C:/x\\file)."""
+    c, o, e = cli_test.run(app, *args)
+    return c, o.replace("\\", "/"), e.replace("\\", "/")
 
 FILE = "saved-searches.json"
 
@@ -148,19 +154,73 @@ def tests(app, schema_path, schema, work):
     c, o, e = run(app, *base, "--settings", os.path.join(blocker, "inner"), "--search", "team", "--save-search", "T")
     check("saved: settings folder cannot be made", c == 1 and "settings" in e.lower(), o + e)
 
+    # Limits: the file keeps a limit up to 2147483647; a larger one is refused before anything is kept.
+    big = os.path.join(work, "big")
+    c, o, e = run(app, *base, "--settings", big, "--search", "team", "--limit", "3000000000", "--save-search", "Big")
+    check("saved: a limit past the int range is refused", c == 2 and read(os.path.join(big, FILE)) is None, o + e)
+    c, o, e = run(app, *base, "--settings", big, "--search", "team", "--limit", "2147483647", "--save-search", "Big")
+    c2, o2, e2 = run(app, "--settings", big, "--saved-searches", "--format", "tsv")
+    check("saved: the largest limit is kept and read", c == 0 and c2 == 0 and o2.endswith("\t2147483647\n"),
+          o + e + o2 + e2)
+
+    # Backslashes, quotes and a tab in a filter come back as they went in.
+    odd = os.path.join(work, "odd")
+    where = 'name~a\\b"c\td'
+    c, direct, e = run(app, *base, "--search", "player", "--where", where, "--format", "tsv")
+    c2, o2, e2 = run(app, *base, "--settings", odd, "--search", "player", "--where", where, "--format", "tsv",
+                     "--save-search", "Odd")
+    c3, o3, e3 = run(app, *base, "--settings", odd, "--run-search", "Odd", "--format", "tsv")
+    check("saved: a filter with \\, \" and a tab", c == 0 and c2 == 0 and c3 == 0 and o3 == direct
+          and kept(os.path.join(odd, FILE))["searches"][0]["where"] == [where], repr(o3) + e + e2 + e3)
+
+    # A file with two searches of one name is refused, and stays as it is.
+    two = os.path.join(work, "two")
+    os.makedirs(two)
+    content = json.dumps({"saved_searches_version": 1, "searches": [
+        {"name": "A", "kind": "team"}, {"name": "A", "kind": "player"}]}).encode()
+    write(os.path.join(two, FILE), content)
+    c, o, e = run(app, "--settings", two, "--saved-searches")
+    c2, o2, e2 = run(app, *base, "--settings", two, "--search", "team", "--save-search", "B")
+    check("saved: two searches with one name refused", c == 1 and "two searches with one name" in e and c2 == 1
+          and read(os.path.join(two, FILE)) == content, o + e + o2 + e2)
+
+    # Twelve programs that save at one time keep all twelve searches, and leave no lock or new file behind.
+    together = os.path.join(work, "together")
+    import subprocess
+    procs = [subprocess.Popen([app, *base, "--settings", together, "--search", "team", "--save-search", f"S{k}"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for k in range(12)]
+    codes = [p.wait() for p in procs]
+    names = sorted(x["name"] for x in kept(os.path.join(together, FILE))["searches"])
+    left = sorted(f for f in os.listdir(together) if f != FILE) if os.path.isdir(together) else ["no folder"]
+    check("saved: twelve saves at one time", codes == [0] * 12 and names == sorted(f"S{k}" for k in range(12))
+          and left == [], repr((codes, names, left)))
+
+    # BOSMAN_SETTINGS names the settings folder when --settings is not given.
+    own = os.path.join(work, "own")
+    r = subprocess.run([app, *base, "--search", "team", "--save-search", "Own"], capture_output=True,
+                       env=dict(os.environ, BOSMAN_SETTINGS=own))
+    check("saved: BOSMAN_SETTINGS", r.returncode == 0 and os.path.isfile(os.path.join(own, FILE)),
+          r.stderr.decode("utf-8", "replace"))
+
     # The default settings folder, per system: macOS Library/Application Support, Windows %APPDATA%, Linux
     # $XDG_CONFIG_HOME.
     home = os.path.join(work, "home")
     os.makedirs(home)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), APPDATA=os.path.join(home, "AppData"))
-    import subprocess
+    env.pop("BOSMAN_SETTINGS", None)
     r = subprocess.run([app, *base, "--search", "team", "--save-search", "Teams"], capture_output=True, env=env)
     found = [os.path.relpath(os.path.join(p, f), home).replace("\\", "/") for p, _, fs in os.walk(home)
              for f in fs if f == FILE]
-    allowed = {"Library/Application Support/Bosman Editor/" + FILE, ".config/bosman-editor/" + FILE,
-               "AppData/Bosman Editor/" + FILE}
-    check("saved: default settings folder", r.returncode == 0 and len(found) == 1 and found[0] in allowed,
-          repr(found) + r.stderr.decode("utf-8", "replace"))
+    # BOSMAN_TEST_SYSTEM names the system of the app when it is not the system of this script (Wine: windows).
+    system = os.environ.get("BOSMAN_TEST_SYSTEM") or {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+    want = {"mac": "Library/Application Support/Bosman Editor/", "windows": "AppData/Bosman Editor/",
+            "linux": ".config/bosman-editor/"}[system] + FILE
+    if system == "windows" and os.environ.get("BOSMAN_TEST_SYSTEM"):
+        # Wine sets APPDATA itself, so the file is in the Wine folder of the user; the check is that it is made.
+        check("saved: default settings folder (Wine)", r.returncode == 0, r.stderr.decode("utf-8", "replace"))
+    else:
+        check("saved: default settings folder", r.returncode == 0 and found == [want],
+              repr(found) + r.stderr.decode("utf-8", "replace"))
 
 
 def main(argv):

@@ -84,22 +84,15 @@ static void json_text(std::string &out, const std::string &s) {
     out += '"';
 }
 
-// Splits "column op value" as the core reads it, for a saved search shown in the filter rows.
+// Splits "column op value" with the core's own rule, for a saved search shown in the filter rows. OPS is in the
+// order of the core's operators (OP_EQ to OP_HAS).
 static bool split_filter(const std::string &text, std::string &column, int &op, std::string &value) {
-    size_t len = 0;
-    while (len < text.size() && (std::isalnum((unsigned char)text[len]) || text[len] == '_' || text[len] == '.'))
-        len++;
-    static const int ORDER[] = {1, 3, 5, 0, 2, 4, 6}; // two-character signs first
-    for (int k : ORDER) {
-        size_t n = std::strlen(OPS[k].sign);
-        if (text.compare(len, n, OPS[k].sign) == 0) {
-            column = text.substr(0, len);
-            op = k;
-            value = text.substr(len + n);
-            return true;
-        }
-    }
-    return false;
+    size_t len = 0, op_len = 0;
+    if (search_filter_split(text.c_str(), &len, &op, &op_len))
+        return false;
+    column = text.substr(0, len);
+    value = text.substr(len + op_len);
+    return true;
 }
 
 ScoutApp::Opened::~Opened() {
@@ -179,6 +172,10 @@ void ScoutApp::store_window_settings() {
 // The open screen
 
 void ScoutApp::dropped(const std::string &path) {
+    if (opened_) {
+        csv_error_ = "To open a dropped file, click \"Open another file\" first, then drop it again.";
+        return;
+    }
     int kind = path_kind(path.c_str());
     char *marker;
     open_error_.clear();
@@ -222,10 +219,12 @@ void ScoutApp::open_files() {
     char err[2048];
     int code = schema_load(game.c_str(), &o->s, err, sizeof err);
     if (code != SCHEMA_OK) {
-        open_title_ = code == SCHEMA_MISSING ? "This game is older than Bosman Editor reads"
+        open_title_ = code == SCHEMA_MISSING ? "There is no schema.json in this folder"
                       : code == SCHEMA_NEWER ? "This game needs a later Bosman Editor"
                                              : "The schema file cannot be read";
         open_error_ = err;
+        if (code == SCHEMA_MISSING)
+            open_error_ += " If this is not the folder the game is in, choose that folder.";
         return;
     }
     o->schema_loaded = true;
@@ -328,6 +327,8 @@ std::string ScoutApp::columns_text() const {
 
 void ScoutApp::set_kind(int kind) {
     kind_ = kind;
+    saved_message_.clear();
+    saved_error_.clear();
     filters_.clear();
     preset_ = PRESET_DEFAULT;
     limit_ = 0;
@@ -340,7 +341,10 @@ void ScoutApp::set_kind(int kind) {
     run_from_panel();
 }
 
-void ScoutApp::run_from_panel() {
+void ScoutApp::run_from_panel(bool keep_sort) {
+    // Other columns: the sort of the last search may name a column the table no longer shows, so it stops.
+    if (!keep_sort && columns_text() != run_columns_)
+        run_sort_.clear();
     csv_message_.clear();
     csv_error_.clear();
     run_where_.clear();
@@ -411,6 +415,15 @@ void ScoutApp::execute() {
         key += cols_[c].name;
         key += ',';
     }
+    // A row that the new results do not show is no longer selected or ticked.
+    auto shown_now = [this](long row) {
+        return has_result_ && std::find(result_.rows, result_.rows + result_.row_count, row) !=
+                                  result_.rows + result_.row_count;
+    };
+    if (selected_ >= 0 && !shown_now(selected_))
+        selected_ = -1;
+    ticked_.erase(std::remove_if(ticked_.begin(), ticked_.end(), [&](long r) { return !shown_now(r); }),
+                  ticked_.end());
     if (key != column_key_) {
         // New columns: a new table, with the sort of the search set on it.
         column_key_ = key;
@@ -647,9 +660,7 @@ void ScoutApp::save_search(bool replace) {
     one.columns = columns.empty() ? nullptr : &columns[0];
     one.sort = run_sort_.empty() ? nullptr : &run_sort_[0];
     one.limit = run_limit_;
-    if (saved_put(&list, &one))
-        saved_error_ = "Out of memory.";
-    else if (saved_store(settings.c_str(), &list, err, sizeof err))
+    if (saved_change(settings.c_str(), &one, nullptr, nullptr, err, sizeof err))
         saved_error_ = err;
     else
         saved_message_ = "Saved \"" + name + "\".";
@@ -691,30 +702,23 @@ void ScoutApp::run_saved(const std::string &name) {
     compare_open_ = false;
     column_key_.clear(); // a new table, so that the saved sort shows on its headings
     std::snprintf(save_name_, sizeof save_name_, "%s", name.c_str());
-    run_from_panel();
+    run_columns_ = columns_text(); // the saved sort stays with the saved columns
+    run_from_panel(true);
     if (!search_error_.empty())
         search_error_ = "The saved search \"" + name + "\": " + search_error_;
-    saved_message_ = "Ran \"" + name + "\".";
+    else
+        saved_message_ = "Ran \"" + name + "\".";
 }
 
 void ScoutApp::delete_saved(const std::string &name) {
     saved_message_.clear();
     saved_error_.clear();
     char err[2048];
-    saved_list list{};
-    if (saved_load(settings.c_str(), &list, err, sizeof err)) {
+    int removed = 0;
+    if (saved_change(settings.c_str(), nullptr, name.c_str(), &removed, err, sizeof err))
         saved_error_ = err;
-        return;
-    }
-    int at = saved_find(&list, name.c_str());
-    if (at >= 0) {
-        saved_remove(&list, at);
-        if (saved_store(settings.c_str(), &list, err, sizeof err))
-            saved_error_ = err;
-        else
-            saved_message_ = "Deleted \"" + name + "\".";
-    }
-    saved_list_free(&list);
+    else
+        saved_message_ = removed ? "Deleted \"" + name + "\"." : "\"" + name + "\" was deleted already.";
     refresh_saved();
 }
 
@@ -856,6 +860,21 @@ void ScoutApp::draw_results() {
                     result_.row_count);
     else
         ImGui::Text("%ld found of %ld %s", result_.found, result_.total, rows);
+    if (!run_sort_.empty()) {
+        // The sort in words, for a sort column the table does not show as well.
+        std::string words, rest = run_sort_;
+        while (!rest.empty()) {
+            size_t comma = rest.find(',');
+            std::string name = rest.substr(0, comma);
+            rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
+            bool desc = !name.empty() && name[0] == '-';
+            if (!name.empty() && (name[0] == '-' || name[0] == '+'))
+                name = name.substr(1);
+            words += (words.empty() ? "" : ", then ") + name + (desc ? " (highest first)" : " (lowest first)");
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("  Sorted by %s", words.c_str());
+    }
 
     ImGui::BeginDisabled(selected_ < 0);
     if (ImGui::Button("Show details"))
@@ -917,7 +936,7 @@ void ScoutApp::draw_results() {
     if (!ImGui::BeginTable(id, columns, flags))
         return;
     ImGui::TableSetupScrollFreeze(1, 1);
-    ImGui::TableSetupColumn("Tick", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_NoHide |
+    ImGui::TableSetupColumn("Compare", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_NoHide |
                                         ImGuiTableColumnFlags_NoReorder | ImGuiTableColumnFlags_WidthFixed);
     for (int c = 0; c < shown_; c++) {
         ImGuiTableColumnFlags cf = number_[c] ? ImGuiTableColumnFlags_PreferSortDescending : 0;
@@ -1079,9 +1098,12 @@ void ScoutApp::draw_details() {
                 }
             }
             ImGui::SeparatorText("Every value");
-            static char find[64] = "";
+            std::string &find = detail_find_[row];
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "%s", find.c_str());
             ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##find", "type part of a name to show only those values", find, sizeof find);
+            if (ImGui::InputTextWithHint("##find", "type part of a name to show only those values", buf, sizeof buf))
+                find = buf;
             if (ImGui::BeginTable("##all", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
                                                   ImGuiTableFlags_ScrollY)) {
                 ImGui::TableSetupScrollFreeze(0, 1);
@@ -1089,7 +1111,7 @@ void ScoutApp::draw_details() {
                 ImGui::TableSetupColumn("Value");
                 ImGui::TableHeadersRow();
                 for (int c = 0; c < all_count_; c++) {
-                    if (!name_matches(all_cols_[c].name, find))
+                    if (!name_matches(all_cols_[c].name, find.c_str()))
                         continue;
                     search_value v;
                     search_value_get(&search_, &all_cols_[c], row, &v);
@@ -1107,8 +1129,10 @@ void ScoutApp::draw_details() {
         ImGui::End();
         if (open)
             i++;
-        else
+        else {
+            detail_find_.erase(row);
             details_.erase(details_.begin() + (long)i);
+        }
     }
 }
 

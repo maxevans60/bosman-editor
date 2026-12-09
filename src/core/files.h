@@ -50,6 +50,13 @@ int replace_file(const char *from, const char *to);
 /* Removes a file. Returns 0, or 1. */
 int remove_file(const char *path);
 
+/* Makes a new empty file. Returns 0, 1 when the path is there already, or 2 on another error. */
+int create_new_file(const char *path);
+/* Waits ms milliseconds. */
+void sleep_ms(int ms);
+/* The id of this process. */
+long process_id(void);
+
 /* The path of name in folder, with the system's separator. The caller frees. */
 char *path_join(const char *folder, const char *name);
 

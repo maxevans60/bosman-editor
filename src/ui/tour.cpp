@@ -81,7 +81,8 @@ struct Tour {
              [=](ScoutApp &a) {
                  a.preset_ = ScoutApp::PRESET_DEFAULT;
                  a.column_key_.clear();
-                 a.run_from_panel();
+                 a.run_sort_ = "-potential_ability,-current_ability";
+                 a.run_from_panel(true);
                  a.details_ = {first(a, 0)};
              }},
             {"07-compare",

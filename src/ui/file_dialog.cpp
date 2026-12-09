@@ -21,6 +21,13 @@ static std::string parent_of(const std::string &path) {
         p.pop_back();
     if (p == "/" || (p.size() <= 3 && p.size() >= 2 && p[1] == ':'))
         return "";
+    // A share, \\server\share, has no folder above it that the dialog can list.
+    if (p.size() > 2 && is_separator(p[0]) && is_separator(p[1])) {
+        size_t a = p.find_first_of("/\\", 2);
+        size_t b = a == std::string::npos ? a : p.find_first_of("/\\", a + 1);
+        if (b == std::string::npos)
+            return "";
+    }
     size_t cut = p.find_last_of("/\\");
     if (cut == std::string::npos)
         return "";
@@ -76,7 +83,11 @@ void FileDialog::show(Mode mode, const std::string &title, const std::string &st
         folder = parent_of(folder);
     if (folder.empty()) {
         char *home = home_folder();
+#ifdef _WIN32
+        folder = home ? home : "C:\\";
+#else
         folder = home ? home : "/";
+#endif
         std::free(home);
     }
     open_ = true;
@@ -180,10 +191,12 @@ void FileDialog::draw() {
         int kind = path_kind(path_);
         if (kind == PATH_FOLDER) {
             go(path_);
-        } else if (kind == PATH_FILE && mode_ == OPEN_FILE) {
+        } else if (kind == PATH_FILE && mode_ != CHOOSE_FOLDER) {
             choose(path_);
             ImGui::EndPopup();
             return;
+        } else if (kind == PATH_FILE) {
+            error_ = std::string(path_) + " is a file. Type a folder.";
         } else {
             error_ = std::string("There is no folder ") + path_ + ".";
         }

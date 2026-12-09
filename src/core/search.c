@@ -508,9 +508,7 @@ void search_filter_free(search_filter *f) {
     f->value = NULL;
 }
 
-int search_filter_parse(search *s, const char *text, search_column **cols, int *col_count, search_filter *out,
-                        char *err, size_t err_size) {
-    memset(out, 0, sizeof *out);
+int search_filter_split(const char *text, size_t *column_len, int *op, size_t *op_len) {
     size_t len = 0;
     while (text[len] && (isalnum((unsigned char)text[len]) || text[len] == '_' || text[len] == '.'))
         len++;
@@ -518,15 +516,22 @@ int search_filter_parse(search *s, const char *text, search_column **cols, int *
         const char *text;
         int op;
     } OPS[] = {{"!=", OP_NE}, {"<=", OP_LE}, {">=", OP_GE}, {"=", OP_EQ}, {"<", OP_LT}, {">", OP_GT}, {"~", OP_HAS}};
-    int op = -1;
-    size_t op_len = 0;
+    *column_len = len;
     for (size_t k = 0; k < sizeof OPS / sizeof *OPS && len; k++)
         if (strncmp(text + len, OPS[k].text, strlen(OPS[k].text)) == 0) {
-            op = OPS[k].op;
-            op_len = strlen(OPS[k].text);
-            break;
+            *op = OPS[k].op;
+            *op_len = strlen(OPS[k].text);
+            return 0;
         }
-    if (op < 0) {
+    return 1;
+}
+
+int search_filter_parse(search *s, const char *text, search_column **cols, int *col_count, search_filter *out,
+                        char *err, size_t err_size) {
+    memset(out, 0, sizeof *out);
+    size_t len = 0, op_len = 0;
+    int op = -1;
+    if (search_filter_split(text, &len, &op, &op_len)) {
         snprintf(err, err_size, "The filter \"%s\" is not a column, one of = != < <= > >= ~ and a value.", text);
         return 1;
     }

@@ -93,6 +93,10 @@ void search_value_free(search_value *v);
 /* The value as the tables print it ("" for none). */
 void search_value_text(const search_value *v, char *out, size_t out_size);
 
+/* Splits "column op value": the length of the column, the operator (OP_EQ to OP_HAS) and its length. Returns 0, or 1
+ * when the text has no column and operator. */
+int search_filter_split(const char *text, size_t *column_len, int *op, size_t *op_len);
+
 /* Parses "column op value" with op one of = != < <= > >= ~. Returns 0, or 1 with a message in err. */
 int search_filter_parse(search *s, const char *text, search_column **cols, int *col_count, search_filter *out,
                         char *err, size_t err_size);
