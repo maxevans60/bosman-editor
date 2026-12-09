@@ -170,6 +170,12 @@ struct Tour {
                  a.selected_ = -1;
                  theme::forced_tip = "Highest current ability"; // the Potential heading, as the mockup shows it
              }},
+            {"17-no-match",
+             [=](ScoutApp &a) {
+                 theme::forced_tip.clear();
+                 filters(a, {{"potential_ability", ">=", "175"}, {"age", "<=", "15"}});
+                 a.run_from_panel(true);
+             }},
         };
     }
 };

@@ -54,7 +54,7 @@ def main(argv):
                            capture_output=True)
             subprocess.run(["sips", "--resampleWidth", str(width), png], check=True, capture_output=True)
             print(png)
-    return 0 if r.returncode == 0 and len(bmps) == 16 else 1
+    return 0 if r.returncode == 0 and len(bmps) == 17 else 1
 
 
 if __name__ == "__main__":

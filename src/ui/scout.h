@@ -69,6 +69,8 @@ class ScoutApp {
     void draw_compare_groups();
     void draw_compare_values();
     void draw_modals();
+    void keys();
+    void open_export();
     // Values of a row by schema name, from the columns of "all" (all_index_). False: no such column.
     bool value_of(const char *name, long row, std::string &text, double &number, bool &is_number);
     std::string value_text(const char *name, long row);
@@ -138,6 +140,9 @@ class ScoutApp {
     std::vector<int> display_order_;
     std::vector<bool> enabled_;
     long selected_ = -1;
+    bool scroll_to_selected_ = false;
+    bool focus_find_ = false;  // Cmd+F: the name box takes the keys
+    long drawer_row_ = -1;     // the row the drawer shows, kept while it slides out // the keyboard moved the selection: the table scrolls to it
     std::vector<long> ticked_;
     int drawer_tab_ = 0; // 0 the attributes, 1 every value
     char drawer_find_[128] = "";

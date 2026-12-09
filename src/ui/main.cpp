@@ -13,6 +13,7 @@
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
 
+#include "platform.h"
 #include "scout.h"
 #include "theme.h"
 #include "tour.h"
@@ -92,6 +93,9 @@ static int run_window() {
         return 1;
     }
     SDL_SetWindowMinimumSize(window, 960, 600);
+    set_window_icon(window);
+    style_title_bar(window);
+    theme::instant = !tour.empty(); // the tour's pictures show each screen at rest
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
     if (!renderer)
         renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -129,7 +133,15 @@ static int run_window() {
     bool done = false;
     while (!done) {
         SDL_Event event;
+        float wheel = 0.0f;
         while (SDL_PollEvent(&event)) {
+            // A mouse wheel's steps scroll smoothly (theme::smooth_scroll). A trackpad's fine steps, sideways steps
+            // and Shift with the wheel go to Dear ImGui as they are.
+            if (event.type == SDL_MOUSEWHEEL && event.wheel.x == 0 && event.wheel.y != 0 &&
+                event.wheel.preciseY == (float)event.wheel.y && !(SDL_GetModState() & KMOD_SHIFT)) {
+                wheel += event.wheel.preciseY; // as Dear ImGui's SDL2 backend reads it
+                continue;
+            }
             ImGui_ImplSDL2_ProcessEvent(&event);
             if (event.type == SDL_QUIT)
                 done = true;
@@ -153,6 +165,7 @@ static int run_window() {
             theme::load_fonts(scale);
             ImGui_ImplSDLRenderer2_DestroyFontsTexture();
             ImGui_ImplSDLRenderer2_CreateFontsTexture();
+            theme::tabular_digits();
         }
         std::string shot;
         if (!tour.empty() && !tour_frame(*app, tour, frame, shot))
@@ -160,6 +173,7 @@ static int run_window() {
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
+        theme::smooth_scroll(wheel);
         app->draw();
         ImGui::Render();
         SDL_SetRenderDrawColor(renderer, 0xf5, 0xf6, 0xf8, 255);

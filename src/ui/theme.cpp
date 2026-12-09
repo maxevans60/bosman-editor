@@ -6,6 +6,7 @@
 #include "imgui_internal.h" // BeginTooltipEx: one tooltip, placed under its item
 
 #include <algorithm>
+#include <cmath>
 #include <cfloat>
 #include <cstring>
 #include <string>
@@ -191,6 +192,112 @@ void apply_style() {
     c[ImGuiCol_ModalWindowDimBg] = v4(hex(0x101828, 64));
 }
 
+bool instant = false;
+
+float ease(float t) {
+    t = std::min(1.0f, std::max(0.0f, t));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float anim(ImGuiID id, bool on, float seconds) {
+    static ImGuiStorage store;
+    float *v = store.GetFloatRef(id, on ? 1.0f : 0.0f);
+    float target = on ? 1.0f : 0.0f;
+    if (instant || seconds <= 0.0f) {
+        *v = target;
+    } else {
+        float step = ImGui::GetIO().DeltaTime / seconds;
+        *v = *v < target ? std::min(target, *v + step) : std::max(target, *v - step);
+    }
+    return ease(*v);
+}
+
+ImU32 mix(ImU32 a, ImU32 b, float t) {
+    ImVec4 x = v4(a), y = v4(b);
+    return ImGui::GetColorU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t,
+                                     x.w + (y.w - x.w) * t));
+}
+
+void window_shadow(float rounding) {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 a = ImGui::GetWindowPos(), s = ImGui::GetWindowSize();
+    dl->PushClipRectFullScreen();
+    // Rings outside the window, lighter as they go out, a little lower than the window: 0 6px 18px rgba(16,24,40,.12).
+    for (int i = 1; i <= 12; i++) {
+        float r = (float)i;
+        int alpha = (int)(16.0f * (1.0f - r / 13.0f) * (1.0f - r / 13.0f));
+        dl->AddRect(ImVec2(a.x - r, a.y - r + 4.0f), ImVec2(a.x + s.x + r, a.y + s.y + r + 4.0f),
+                    IM_COL32(16, 24, 40, alpha), rounding + r, 0, 1.6f);
+    }
+    dl->PopClipRect();
+}
+
+bool begin_popup(const char *id, ImGuiWindowFlags flags) {
+    if (!ImGui::BeginPopup(id, flags))
+        return false;
+    window_shadow(ImGui::GetStyle().PopupRounding);
+    return true;
+}
+
+void tabular_digits() {
+    ImGuiIO &io = ImGui::GetIO();
+    for (ImFont *f : io.Fonts->Fonts) {
+        float widest = 0.0f;
+        for (ImWchar c = '0'; c <= '9'; c++)
+            if (const ImFontGlyph *g = f->FindGlyphNoFallback(c))
+                widest = std::max(widest, g->AdvanceX);
+        for (ImWchar c = '0'; c <= '9'; c++) {
+            ImFontGlyph *g = const_cast<ImFontGlyph *>(f->FindGlyphNoFallback(c));
+            if (!g || g->AdvanceX >= widest)
+                continue;
+            float shift = std::floor((widest - g->AdvanceX) * 0.5f);
+            g->X0 += shift;
+            g->X1 += shift;
+            g->AdvanceX = widest;
+            if ((int)c < f->IndexAdvanceX.Size)
+                f->IndexAdvanceX[c] = widest;
+        }
+    }
+}
+
+void smooth_scroll(float wheel) {
+    ImGuiContext &g = *ImGui::GetCurrentContext();
+    static ImGuiStorage targets; // the scroll each window moves to
+    static ImVector<ImGuiID> moving;
+    if (wheel != 0.0f) {
+        ImGuiWindow *w = g.HoveredWindow;
+        while (w && (w->ScrollMax.y <= 0.0f || (w->Flags & ImGuiWindowFlags_NoScrollWithMouse)) &&
+               (w->Flags & ImGuiWindowFlags_ChildWindow))
+            w = w->ParentWindow;
+        if (w && w->ScrollMax.y > 0.0f && !(w->Flags & ImGuiWindowFlags_NoScrollWithMouse)) {
+            float *t = targets.GetFloatRef(w->ID, w->Scroll.y);
+            if (!moving.contains(w->ID)) {
+                *t = w->Scroll.y;
+                moving.push_back(w->ID);
+            }
+            float step = std::max(5.0f * ImGui::GetTextLineHeightWithSpacing(), w->InnerRect.GetHeight() * 0.2f);
+            *t = std::min(w->ScrollMax.y, std::max(0.0f, *t - wheel * step));
+        }
+    }
+    for (int i = 0; i < moving.Size;) {
+        ImGuiWindow *w = ImGui::FindWindowByID(moving[i]);
+        float *t = targets.GetFloatRef(moving[i], 0.0f);
+        if (!w || w->Hidden) {
+            moving.erase(moving.Data + i);
+            continue;
+        }
+        float now = w->Scroll.y, k = instant ? 1.0f : 1.0f - std::exp(-ImGui::GetIO().DeltaTime * 18.0f);
+        float next = now + (*t - now) * k;
+        if (std::fabs(*t - next) < 0.5f) {
+            next = *t;
+            moving.erase(moving.Data + i);
+        } else {
+            i++;
+        }
+        ImGui::SetScrollY(w, next);
+    }
+}
+
 // Text drawn with a font of its own: the size in points on the screen.
 static float size_of(ImFont *f) { return f->FontSize * ImGui::GetIO().FontGlobalScale; }
 static ImVec2 measure(ImFont *f, const char *s) { return f->CalcTextSizeA(size_of(f), FLT_MAX, 0.0f, s); }
@@ -209,10 +316,11 @@ bool button(const char *icon, const char *label, bool enabled, bool primary, flo
     ImGui::PushID(label ? label : icon);
     bool pressed = ImGui::InvisibleButton("##b", ImVec2(w, 28.0f)) && enabled;
     bool hover = enabled && ImGui::IsItemHovered(), held = enabled && ImGui::IsItemActive();
+    float h = anim(ImGui::GetItemID(), hover);
     ImGui::PopID();
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImU32 pale = hex(0xb4c1ef);
-    ImU32 fill = primary ? (enabled ? ACC : pale) : held ? SEG_BG : hover ? HOVER : PANE;
+    ImU32 fill = primary ? (enabled ? mix(ACC, hex(0x3250c8), h) : pale) : held ? SEG_BG : mix(PANE, HOVER, h);
     dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 28.0f), fill, 7.0f);
     dl->AddRect(at, ImVec2(at.x + w, at.y + 28.0f), primary ? fill : LINE, 7.0f);
     float x = at.x + (w - (iw + (icon && !text.empty() ? 6.0f : 0.0f) + tw)) * 0.5f;
@@ -230,9 +338,9 @@ bool button(const char *icon, const char *label, bool enabled, bool primary, flo
 bool icon_button(const char *id, const char *icon, bool enabled, float size) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     bool pressed = ImGui::InvisibleButton(id, ImVec2(size, size)) && enabled;
-    bool hover = enabled && ImGui::IsItemHovered();
+    float h = anim(ImGui::GetItemID(), enabled && ImGui::IsItemHovered());
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + size, at.y + size), hover ? HOVER : PANE, 7.0f);
+    dl->AddRectFilled(at, ImVec2(at.x + size, at.y + size), mix(PANE, HOVER, h), 7.0f);
     dl->AddRect(at, ImVec2(at.x + size, at.y + size), LINE, 7.0f);
     ImVec2 m = measure(fonts.body, icon);
     put(dl, fonts.body, ImVec2(at.x + (size - m.x) * 0.5f, at.y + (size - size_of(fonts.body)) * 0.5f),
@@ -243,13 +351,13 @@ bool icon_button(const char *id, const char *icon, bool enabled, float size) {
 bool bare_icon(const char *id, const char *icon, ImU32 colour, float size) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     bool pressed = ImGui::InvisibleButton(id, ImVec2(size, size));
-    bool hover = ImGui::IsItemHovered();
+    float h = anim(ImGui::GetItemID(), ImGui::IsItemHovered());
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    if (hover)
-        dl->AddRectFilled(at, ImVec2(at.x + size, at.y + size), SEG_BG, 5.0f);
+    if (h > 0.0f)
+        dl->AddRectFilled(at, ImVec2(at.x + size, at.y + size), mix(IM_COL32(0xf0, 0xf1, 0xf4, 0), SEG_BG, h), 5.0f);
     ImVec2 m = measure(fonts.body, icon);
     put(dl, fonts.body, ImVec2(at.x + (size - m.x) * 0.5f, at.y + (size - size_of(fonts.body)) * 0.5f),
-        hover ? INK2 : colour, icon);
+        mix(colour, INK2, h), icon);
     return pressed;
 }
 
@@ -259,27 +367,35 @@ bool toggle(const char *id, bool *on) {
     if (pressed)
         *on = !*on;
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + 26.0f, at.y + 16.0f), *on ? ACC : hex(0xd5d8df), 8.0f);
-    float x = *on ? at.x + 18.0f : at.x + 8.0f;
+    float t = anim(ImGui::GetItemID(), *on, 0.14f);
+    dl->AddRectFilled(at, ImVec2(at.x + 26.0f, at.y + 16.0f), mix(hex(0xd5d8df), ACC, t), 8.0f);
+    float x = at.x + 8.0f + 10.0f * t;
     dl->AddCircleFilled(ImVec2(x, at.y + 8.0f), 6.0f, PANE);
     return pressed;
 }
 
-bool tick(const char *id, bool *on) {
+static ImU32 fade(ImU32 c, float a) {
+    return (c & 0x00ffffffu) | ((ImU32)((float)(c >> 24) * std::min(1.0f, std::max(0.0f, a))) << 24);
+}
+
+bool tick(const char *id, bool *on, float shown) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     bool pressed = ImGui::InvisibleButton(id, ImVec2(14.0f, 14.0f));
     if (pressed)
         *on = !*on;
+    float t = anim(ImGui::GetItemID(), *on, 0.10f);
+    if (shown <= 0.0f && t <= 0.0f)
+        return pressed;
+    shown = std::max(shown, t);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImVec2 end(at.x + 14.0f, at.y + 14.0f);
-    if (*on) {
-        dl->AddRectFilled(at, end, ACC, 4.0f);
+    dl->AddRectFilled(at, end, fade(PANE, shown), 4.0f);
+    dl->AddRect(at, end, fade(ImGui::IsItemHovered() ? FAINT : CHECK_LINE, shown * (1.0f - t)), 4.0f, 0, 1.5f);
+    if (t > 0.0f) {
+        dl->AddRectFilled(at, end, fade(ACC, t), 4.0f);
         // The tick: two strokes, as Lucide's check at this size.
-        dl->AddLine(ImVec2(at.x + 3.5f, at.y + 7.2f), ImVec2(at.x + 6.0f, at.y + 9.8f), PANE, 1.8f);
-        dl->AddLine(ImVec2(at.x + 6.0f, at.y + 9.8f), ImVec2(at.x + 10.8f, at.y + 4.3f), PANE, 1.8f);
-    } else {
-        dl->AddRectFilled(at, end, PANE, 4.0f);
-        dl->AddRect(at, end, ImGui::IsItemHovered() ? FAINT : CHECK_LINE, 4.0f, 0, 1.5f);
+        dl->AddLine(ImVec2(at.x + 3.5f, at.y + 7.2f), ImVec2(at.x + 6.0f, at.y + 9.8f), fade(PANE, t), 1.8f);
+        dl->AddLine(ImVec2(at.x + 6.0f, at.y + 9.8f), ImVec2(at.x + 10.8f, at.y + 4.3f), fade(PANE, t), 1.8f);
     }
     return pressed;
 }
@@ -314,6 +430,7 @@ void tip(const char *s) {
             ImGui::PopStyleColor();
         }
         ImGui::PopFont();
+        window_shadow(6.0f);
         // The pointer: a small square turned on its corner, at the item's middle, over the top edge.
         ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
         float px = std::max(wp.x + 10.0f, std::min(wp.x + ws.x - 10.0f, cx));

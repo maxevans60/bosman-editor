@@ -80,8 +80,11 @@ if(BOSMAN_UI)
         DEPENDS ${FONT_FILES} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
         COMMENT "Building the fonts into the program")
     add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/scout_draw.cpp src/ui/file_dialog.cpp
-                   src/ui/tour.cpp src/ui/theme.cpp src/ui/labels.cpp ${FONTS_C})
+                   src/ui/tour.cpp src/ui/theme.cpp src/ui/labels.cpp src/ui/platform.cpp ${FONTS_C})
     target_link_libraries(bosman-editor PRIVATE bosman_core imgui)
+    if(APPLE)
+        target_link_libraries(bosman-editor PRIVATE objc) # the title bar (src/ui/platform.cpp)
+    endif()
     # The labels of the window, tested on their own (no window).
     add_executable(labels_test tests/labels_test.cpp src/ui/labels.cpp)
     target_include_directories(labels_test PRIVATE src/ui)

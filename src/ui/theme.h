@@ -68,6 +68,22 @@ void load_fonts(float scale);
 // Sets the colours and the sizes of Dear ImGui to look A.
 void apply_style();
 
+// Motion. instant: no motion (the screenshot tour). anim: a value that moves from 0 to 1 while on is true, and back,
+// in about seconds; one per id. ease: a smooth curve on 0 to 1.
+extern bool instant;
+float anim(ImGuiID id, bool on, float seconds = 0.12f);
+float ease(float t);
+ImU32 mix(ImU32 a, ImU32 b, float t);
+// A soft shadow round the window that is being drawn (a menu, a box, a tooltip).
+void window_shadow(float rounding = 8.0f);
+// BeginPopup and BeginPopupModal with the shadow.
+bool begin_popup(const char *id, ImGuiWindowFlags flags = 0);
+// Gives the digits 0 to 9 of each font one width, so that numbers line up in columns (Inter's figures differ in
+// width, and Dear ImGui cannot switch on the font's fixed-width figures). Call after the font texture is built.
+void tabular_digits();
+// Mouse wheel steps that the window moves through smoothly (a mouse wheel, not a trackpad). Call once a frame.
+void smooth_scroll(float wheel_steps);
+
 // Widgets drawn in the look. Each returns true on a click.
 // A button 28 high with a 1 px border: an icon, a label or both. primary: the blue button.
 bool button(const char *icon, const char *label, bool enabled = true, bool primary = false, float width = 0.0f);
@@ -77,8 +93,8 @@ bool icon_button(const char *id, const char *icon, bool enabled = true, float si
 bool bare_icon(const char *id, const char *icon, ImU32 colour, float size = 20.0f);
 // A switch, 26 by 16.
 bool toggle(const char *id, bool *on);
-// A tick box, 14 by 14.
-bool tick(const char *id, bool *on);
+// A tick box, 14 by 14. shown: 0 to 1, how much it shows (it still takes clicks at 0).
+bool tick(const char *id, bool *on, float shown = 1.0f);
 // A dark tooltip for the last item, after a short rest of the mouse. A line break starts a grey hint line.
 void tip(const char *text);
 // The screenshot tour: a tooltip whose text starts with this shows without the mouse.
