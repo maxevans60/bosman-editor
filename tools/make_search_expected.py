@@ -98,10 +98,10 @@ CASES = [
     case("transfer listed", "player", ["contract.transfer_listed=1", "current_ability>=100"]),
     case("loan listed", "player", ["contract.loan_listed=1", "current_ability>=130"]),
     case("bonuses", "player", ["contract.goal_bonus>=2000"], "-contract.assist_bonus,name", None),
-    case("no clean sheet bonus", "player", ["contract.clean_sheet_bonus!=0", "current_ability>=175"]),
+    case("clean sheet bonus", "player", ["contract.clean_sheet_bonus>=500"], "-contract.clean_sheet_bonus,name", 30),
     case("staff contract wage", "staff", ["contract.wage>=15000"], "-contract.wage", None),
     case("staff contract ends", "staff", ["contract.end_date<2010-01-01", "current_ability>=150"]),
-    case("staff without a contract", "staff", ["contract.wage!=0", "current_reputation>=8000"]),
+    case("staff with a wage or no contract", "staff", ["contract.wage!=0", "current_reputation>=8000"]),
     # Sort and limit
     case("best players", "player", [], "-current_ability,name", 40),
     case("cheapest good players", "player", ["current_ability>=160"], "value,-current_ability", 30),
@@ -385,13 +385,13 @@ class Search:
         r = rating(self.g.schema, table, f, rec)
         if r is not None:
             return r
-        raw = rec[f["offset"]:f["offset"] + f["size"]]
         if f["type"] == "link":
             target = self.g.link(table, rec, f, cur)
             if target is None:
                 return None
             # The name of the target ("" for an empty name), or the row (a number) of a record with no name.
             return self.g.label(f["target"], target) if self.g.has_names(f["target"]) else float(target)
+        raw = rec[f["offset"]:f["offset"] + f["size"]]
         if f["type"] == "text":
             return sample.text(raw)
         if f["type"] == "date":
@@ -497,19 +497,20 @@ def shown_table(dump, game):
 
 def wages_table(game):
     """Every person's wage as the game gives it (wages.bin: the wage of the contract that get_contract returns) and
-    the wage of the loan contract, in the tsv form of "--search <kind> --columns row,contract.wage,loan.wage --format
-    tsv", for players and for staff."""
+    the wage of the loan contract, with the rows of both contracts (the game's own links, wages.bin), in the tsv
+    form of "--search <kind> --columns row,contract,loan,contract.wage,loan.wage --format tsv", for players and for
+    staff."""
     if not game.links:
         raise SystemExit("the game dump has no wages.bin: make it with the game branch claude/editor-wage-dump")
     out = {}
     for kind in ("player", "staff"):
         s = Search(game, kind)
-        lines = ["row\tcontract.wage\tloan.wage"]
+        lines = ["row\tcontract\tloan\tcontract.wage\tloan.wage"]
         sample = {}
         for row in range(game.rows("staff")):
             if not s.is_kind(row):
                 continue
-            vals = [shown(s.value("contract.wage", row)), shown(s.value("loan.wage", row))]
+            vals = [shown(s.value(k, row)) for k in ("contract", "loan", "contract.wage", "loan.wage")]
             lines.append("\t".join([str(row)] + vals))
             if row % 500 == 0 or row == 70593:
                 sample[str(row)] = vals

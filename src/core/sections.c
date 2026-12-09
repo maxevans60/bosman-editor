@@ -46,8 +46,8 @@ typedef struct {
 
 static int fail(walk_ctx *w, const char *what, const char *section) {
     snprintf(w->err, w->err_size,
-             "The part %s of this save does not fit the schema file: %s %s. Open the save with the schema.json of "
-             "the game release that wrote it.", w->part, what, section);
+             "The part %s of this save does not fit the sections of the schema file (%s %s), so the app leaves out its "
+             "tables. An older game writes another layout.", w->part, what, section);
     return 0;
 }
 

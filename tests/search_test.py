@@ -13,8 +13,8 @@ Checks:
 - the shown attributes: attributes 1 to 31 of every player, as the game's own getter 0x543540 gives them;
 - each compare case: the app's comparison, as CSV, holds the expected column, the two values and the difference of
   two numbers on each line;
-- the wages: every player's and staff member's contract wage and loan wage, against the wage of the contract that
-  the game's get_contract 0x4cf5a0 returns and the game's own loan link;
+- the wages: every player's and staff member's contract and loan contract (their rows) and both wages, against the
+  game's own links ([0xae2d0c]) and the wage of the contract that the game's get_contract 0x4cf5a0 returns;
 - scout lists: each --pls file holds the players found, sorted by row and each once, and the file of the best 20
   equals pls-argentina20-game.pls (beside the expected file) byte for byte but the owner name. The game wrote that
   file with its own Save As after it loaded the app's list into the Short List of the save; the game writes the
@@ -139,7 +139,7 @@ def main(argv):
 
         # Every person's wage against the game's.
         for kind, w in expected["wages"].items():
-            code, out, err = run(base, ["--search", kind, "--columns", "row,contract.wage,loan.wage", "--format", "tsv"])
+            code, out, err = run(base, ["--search", kind, "--columns", "row,contract,loan,contract.wage,loan.wage", "--format", "tsv"])
             lines = out.splitlines()
             ok = code == 0 and hashlib.md5(out.encode()).hexdigest() == w["md5"] and len(lines) - 1 == w["count"]
             if not ok:

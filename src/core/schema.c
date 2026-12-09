@@ -455,8 +455,8 @@ static int sibling_field(const schema_section *list, int before, const char *pat
 static int parse_sections(const schema *s, const json_value *arr, schema_section **out, int *count, int depth) {
     *out = NULL;
     *count = 0;
-    if (!arr || arr->kind != JSON_ARRAY || !arr->count || depth > 2)
-        return 0;
+    if (!arr || arr->kind != JSON_ARRAY || !arr->count || arr->count > 64 || depth > 2)
+        return 0; /* sections.c keeps the one record of at most 64 sections a group */
     schema_section *list = calloc(arr->count, sizeof *list);
     if (!list)
         return 0;
@@ -510,7 +510,7 @@ static int parse_sections(const schema *s, const json_value *arr, schema_section
             if (!l || l->kind != JSON_NUMBER || !sibling_field(list, (int)i, iff, &x->if_section, &x->if_field))
                 return 0;
             least = l->number;
-            if (least != (double)(long long)least)
+            if (!(least >= -9.0e15 && least <= 9.0e15) || least != (double)(long long)least)
                 return 0;
             x->if_at_least = (long long)least;
         }

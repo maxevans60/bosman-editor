@@ -148,7 +148,7 @@ A save holds each contract in its part `contract.dat`. The search follows two li
 - `contract`: the person's contract, the one the game uses for the person's wage and contract screen.
 - `loan`: the contract of a loan, when the person is out on loan.
 
-Each field of the contract is a column: `contract.wage`, `contract.end_date`, `contract.start_date`, `contract.club`, `contract.goal_bonus`, `loan.club`, `loan.end_date` and the rest. `--list-columns` lists them. A person with no contract has no value in these columns. The test checks each person's contract against the game's own contract lookup.
+Each field of the contract is a column: `contract.wage`, `contract.end_date`, `contract.start_date`, `contract.club`, `contract.goal_bonus`, `loan.club`, `loan.end_date` and the rest. `--list-columns` lists them. A person with no contract has no value in these columns. The test checks each person's contract and loan contract, and their wages, against the game's own links and contract lookup.
 
 The wage that the game shows is `contract.wage`, a week in pounds. The game's contract screen rounds it: Lionel Messi's 49241 in the test save shows as £49,000 per week. The staff record's own `wage` and `contract_end` are copies that the game does not show: it sets `wage` when a person signs a contract and reads it only for the first contracts of a new game, so it is 0 for most people in a played save. The default columns hold `contract.wage`. A database, or a save with no `contract.dat`, has no contracts, and there the default columns hold the staff record's `wage`.
 

@@ -134,6 +134,10 @@ int scoutlist_write(dataset *d, const long *rows, long count, const char *path, 
     const schema_field *r_first = need(result, "first_name", FIELD_LINK, &ok), *r_second = need(result, "second_name", FIELD_LINK, &ok);
     const schema_field *r_common = need(result, "common_name", FIELD_LINK, &ok), *r_staff = need(result, "staff", FIELD_LINK, &ok);
     const schema_field *r_born = need(result, "born", FIELD_DATE, &ok), *r_note = need(result, "note_rating", FIELD_U8, &ok);
+    /* The fields the writer changes lie in the head it copies, from magic to game_seed. */
+    const schema_field *changed[3] = {ftitle, pass, list_type};
+    for (int i = 0; ok && i < 3; i++)
+        ok = changed[i]->offset >= magic->offset && changed[i]->offset + changed[i]->size <= seed->offset;
     if (!ok || !filters || filters->size != FILTERS_SIZE || !after || after->size != AFTER_SIZE || !result ||
         result->size != 0x2d || seed->offset + 4 - magic->offset != HEAD_SIZE || ftitle->size != SCOUTLIST_TITLE_MAX + 1) {
         snprintf(err, err_size, "The schema file does not describe the short list as this Bosman Editor writes it, "
@@ -178,6 +182,11 @@ int scoutlist_write(dataset *d, const long *rows, long count, const char *path, 
         if (!unique || keep[unique - 1] != keep[i])
             keep[unique++] = keep[i];
     players = unique;
+    if (!players) {
+        free(keep);
+        snprintf(err, err_size, "The search found no players, so there is no list to write.");
+        return 1;
+    }
     size_t size = HEAD_SIZE + 8 + (size_t)players * 0x2d + FILTERS_SIZE + 8 + AFTER_SIZE + 4 + 4;
     unsigned char *buf = calloc(1, size);
     if (!buf) {

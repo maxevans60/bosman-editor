@@ -46,6 +46,8 @@ typedef struct {
     schema_record *extra_records; /* the record of each, with the fields the app adds (contract type and more) */
     int virtual_count;
     dataset_virtual_link virtual_links[DATASET_MAX_VIRTUAL];
+    /* Why a sectioned part of the save has no tables (its bytes do not fit the schema's sections), or "". */
+    char section_note[512];
 } dataset;
 
 /* Opens a save. Refuses a save whose parts do not fit the schema. */

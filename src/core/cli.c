@@ -256,6 +256,8 @@ static void list_tables(dataset *d, dump_format format) {
         else
             printf("%-20s %9ld  %-20s %s\n", t->table->name, t->rows, t->record->name, from);
     }
+    if (d->section_note[0])
+        fprintf(stderr, "%s\n", d->section_note);
 }
 
 static void list_parts(dataset *d, dump_format format) {

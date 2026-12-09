@@ -565,7 +565,17 @@ void ScoutApp::run_saved(const std::string &name) {
     // The columns as saved. The window's usual set and "hidden" show as those sets; any other list, "default" and
     // "all" stay as saved, so that the window shows what --run-search prints.
     std::string columns = q.columns ? q.columns : "default";
-    preset_ = columns == usual_columns() ? PRESET_DEFAULT : columns == "hidden" ? PRESET_HIDDEN : PRESET_SAVED;
+    // The usual columns, in any form a save or a database gave them: the contract's wage or the record's, and the
+    // lists of the window before slice 7. They open as the usual columns of this file.
+    std::string usual = USUAL_COLUMNS[kind_], record = usual;
+    size_t cw = record.find("contract.wage");
+    if (cw != std::string::npos)
+        record.replace(cw, 13, "wage");
+    static const char *const BEFORE[] = {"name,age,nation,club,current_ability,potential_ability,value",
+                                         "name,age,nation,club,current_ability,potential_ability,wage",
+                                         "name,nation,division,reputation"};
+    bool is_usual = columns == usual || columns == record || columns == BEFORE[kind_];
+    preset_ = is_usual ? PRESET_DEFAULT : columns == "hidden" ? PRESET_HIDDEN : PRESET_SAVED;
     saved_columns_ = preset_ == PRESET_SAVED ? columns : std::string();
     limit_ = q.limit > 0 ? (int)std::min(q.limit, 1000000L) : 0;
     run_sort_ = q.sort ? q.sort : "";

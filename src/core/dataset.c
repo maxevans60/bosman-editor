@@ -45,7 +45,7 @@ static const struct {
 } CONTRACT_ADDS[ADD_COUNT] = {
     {"type", "text", FIELD_TEXT, 8},
     {"release_clause", "s32", FIELD_S32, 4},
-    {"clauses", "text", FIELD_TEXT, 64},
+    {"clauses", "text", FIELD_TEXT, 80},
     {"transfer_listed", "u8", FIELD_U8, 1},
     {"loan_listed", "u8", FIELD_U8, 1},
 };
@@ -115,7 +115,7 @@ static void contract_adds(const schema_record *base, const schema_record *ext, c
     /* The clauses in the contract (1; 2 is a clause that was used) and their one fee, as the game's contract screen
      * shows them: "Relegation Release Clause (£675,000)". A loan holds 1 in two of the bytes for another reason
      * (0x85e590), so a loan has none. */
-    char names[64] = "";
+    char names[80] = "";
     int any = 0;
     for (int k = 0; k < 5 && type != 6; k++)
         if (in[schema_find_field(base, CLAUSE_FIELDS[k])->offset] == 1) {
@@ -215,8 +215,14 @@ static int add_section_tables(dataset *d, char *err, size_t err_size) {
         if (!data)
             return 0;
         section_list list;
-        if (sections_read(part, data, d->save.parts[p].size, &list, err, err_size))
-            return 0;
+        char why[512];
+        if (sections_read(part, data, d->save.parts[p].size, &list, why, sizeof why)) {
+            /* A part of another layout (a save from a game before 3.9.68, say): the save opens without its tables,
+             * and --tables says why. */
+            if (!d->section_note[0])
+                snprintf(d->section_note, sizeof d->section_note, "%s", why);
+            continue;
+        }
         for (int k = 0; k < part->section_count; k++) {
             const schema_section *x = &part->sections[k];
             int subs = x->kind == SECTION_GROUP ? x->child_count : 1;

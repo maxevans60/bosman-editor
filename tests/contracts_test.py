@@ -259,6 +259,17 @@ def tests(app, schema_path, schema, work):
     code, out, err = run(app, "--schema", schema_path, "--save", nolist, "--search", "player", "--pls",
                          os.path.join(work, "x.pls"))
     check("pls with no human short list refused", code == 1 and "no short list" in err, (code, err))
+    code, out, err = run(app, *base, "--search", "player", "--where", "age>200", "--pls", os.path.join(work, "none.pls"))
+    check("pls of no players refused", code == 1 and "no players" in err and
+          not os.path.exists(os.path.join(work, "none.pls")), (code, err))
+    # Five clauses at once fit the clauses column.
+    five = dict(CONTRACTS[0], clause_non_promotion=1, clause_minimum_fee=1, clause_non_playing=1, clause_manager_job=1)
+    sv5 = write(os.path.join(work, "five.sav"), ct.container(
+        parts + [("contract.dat", contract_dat(schema, [five])), ("scout_manager.dat", scout_dat(schema))], 4))
+    code, out, err = run(app, "--schema", schema_path, "--save", sv5, "--format", "tsv", "--dump",
+                         "contract.dat/contracts", "0")
+    check("five clauses", ct.fields(out).get(("contract.dat/contracts", 0), {}).get("clauses") ==
+          "non-promotion, minimum fee, non-playing, relegation, manager job", out[-300:])
 
     # Parts that do not fit their sections.
     for name, data in (("count past the end", contract_dat(schema, CONTRACTS)[:200]),
@@ -269,9 +280,13 @@ def tests(app, schema_path, schema, work):
         bad = write(os.path.join(work, "bad.sav"), ct.container(parts + [("contract.dat", data)], 4))
         code, out, err = run(app, "--schema", schema_path, "--save", bad, "--tables")
         if old:
-            check("contract.dat " + name + " opens", code == 0, err)
+            check("contract.dat " + name + " opens", code == 0 and "contract.dat/contracts" in out, err)
         else:
-            check("contract.dat " + name + " refused", code == 1 and "does not fit the schema file" in err,
+            # A part of another layout: the save opens without its tables, and --tables says why.
+            check("contract.dat " + name + " leaves out its tables", code == 0 and "contract.dat/" not in out and
+                  "does not fit the sections" in err and "staff" in out, (code, err))
+            code, out, err = run(app, "--schema", schema_path, "--save", bad, "--search", "player", "--format", "tsv")
+            check("contract.dat " + name + ": the record wage", code == 0 and out.splitlines()[0].endswith("\twage"),
                   (code, err))
     # A save without the parts: no contract columns, and the record wage in the defaults.
     plain = write(os.path.join(work, "plain.sav"), ct.container(parts, 4))
