@@ -23,7 +23,40 @@ FILE *open_write(const char *path);
 /* The path of the entry of folder whose name equals name with ASCII case ignored, or NULL. The caller frees. */
 char *find_in_folder(const char *folder, const char *name);
 
+/* One entry of a folder. */
+typedef struct {
+    char *name;    /* UTF-8 */
+    int is_folder;
+} folder_entry;
+
+/* The entries of a folder, with no "." and "..", sorted by name with case ignored and folders first. Returns 0, or
+ * 1 with a reason in why. The caller frees with folder_entries_free. */
+int list_folder(const char *folder, folder_entry **out, int *count, char *why, size_t why_size);
+void folder_entries_free(folder_entry *e, int count);
+
+/* The user's home folder (HOME, or USERPROFILE on Windows), or NULL. The caller frees. */
+char *home_folder(void);
+
+/* The app's own settings folder: macOS ~/Library/Application Support/Bosman Editor, Windows %APPDATA%\Bosman Editor,
+ * Linux $XDG_CONFIG_HOME/bosman-editor (~/.config/bosman-editor). It need not exist yet. NULL when the system gives
+ * no place, with a reason in why. The caller frees. */
+char *settings_folder(char *why, size_t why_size);
+
+/* Makes a folder and the folders above it that are missing. Returns 0, or 1 with a reason in why. */
+int make_folders(const char *path, char *why, size_t why_size);
+
+/* Moves the file from over the file to, in one step where the system allows it. Returns 0, or 1 (errno says why). */
+int replace_file(const char *from, const char *to);
+/* Removes a file. Returns 0, or 1. */
+int remove_file(const char *path);
+
+/* The path of name in folder, with the system's separator. The caller frees. */
+char *path_join(const char *folder, const char *name);
+
 #ifdef _WIN32
+/* The drives, such as "C:\\", as folder entries. */
+int list_drives(folder_entry **out, int *count);
+
 /* The command line as UTF-8 (CommandLineToArgvW). The result lives until the program ends. */
 char **utf8_argv(int *argc);
 #endif

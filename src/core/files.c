@@ -241,3 +241,262 @@ char *find_in_folder(const char *folder, const char *name) {
     free(base);
     return found;
 }
+
+char *path_join(const char *folder, const char *name) {
+    size_t n = strlen(folder), m = strlen(name);
+#ifdef _WIN32
+    const char sep = '\\';
+#else
+    const char sep = '/';
+#endif
+    int has = n && (folder[n - 1] == '/' || folder[n - 1] == '\\');
+    char *p = malloc(n + m + 2);
+    if (!p)
+        return NULL;
+    memcpy(p, folder, n);
+    if (!has)
+        p[n++] = sep;
+    memcpy(p + n, name, m + 1);
+    return p;
+}
+
+static int entry_order(const void *pa, const void *pb) {
+    const folder_entry *a = pa, *b = pb;
+    if (a->is_folder != b->is_folder)
+        return a->is_folder ? -1 : 1;
+    const char *x = a->name, *y = b->name;
+    while (*x && ascii_lower((unsigned char)*x) == ascii_lower((unsigned char)*y)) {
+        x++;
+        y++;
+    }
+    int c = ascii_lower((unsigned char)*x) - ascii_lower((unsigned char)*y);
+    return c ? c : strcmp(a->name, b->name);
+}
+
+void folder_entries_free(folder_entry *e, int count) {
+    for (int i = 0; i < count; i++)
+        free(e[i].name);
+    free(e);
+}
+
+static int add_entry(folder_entry **list, int *count, int *cap, char *name, int is_folder) {
+    if (!name)
+        return 1;
+    if (*count == *cap) {
+        int next = *cap ? *cap * 2 : 64;
+        folder_entry *n = realloc(*list, (size_t)next * sizeof *n);
+        if (!n) {
+            free(name);
+            return 1;
+        }
+        *list = n;
+        *cap = next;
+    }
+    (*list)[*count].name = name;
+    (*list)[*count].is_folder = is_folder;
+    (*count)++;
+    return 0;
+}
+
+static char *copy_name(const char *s) {
+    size_t n = strlen(s) + 1;
+    char *d = malloc(n);
+    if (d)
+        memcpy(d, s, n);
+    return d;
+}
+
+int list_folder(const char *folder, folder_entry **out, int *count, char *why, size_t why_size) {
+    *out = NULL;
+    *count = 0;
+    int cap = 0, failed = 0;
+    char *base = trimmed(folder);
+    if (!base) {
+        snprintf(why, why_size, "out of memory");
+        return 1;
+    }
+#ifdef _WIN32
+    char *pattern = path_join(base, "*");
+    wchar_t *w = pattern ? wide(pattern) : NULL;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = w ? FindFirstFileW(w, &fd) : INVALID_HANDLE_VALUE;
+    if (h == INVALID_HANDLE_VALUE) {
+        snprintf(why, why_size, "the folder cannot be read");
+        failed = 1;
+    } else {
+        do {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0 ||
+                (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN))
+                continue;
+            failed = add_entry(out, count, &cap, narrow(fd.cFileName),
+                               (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0);
+        } while (!failed && FindNextFileW(h, &fd));
+        FindClose(h);
+        if (failed)
+            snprintf(why, why_size, "out of memory");
+    }
+    free(w);
+    free(pattern);
+#else
+    DIR *dir = opendir(base);
+    if (!dir) {
+        snprintf(why, why_size, "%s", strerror(errno));
+        failed = 1;
+    } else {
+        struct dirent *e;
+        while (!failed && (e = readdir(dir)) != NULL) {
+            if (e->d_name[0] == '.') /* ., .. and hidden files */
+                continue;
+            char *full = path_join(base, e->d_name);
+            int is_folder = full && path_kind(full) == PATH_FOLDER;
+            free(full);
+            failed = add_entry(out, count, &cap, copy_name(e->d_name), is_folder);
+        }
+        closedir(dir);
+        if (failed)
+            snprintf(why, why_size, "out of memory");
+    }
+#endif
+    free(base);
+    if (failed) {
+        folder_entries_free(*out, *count);
+        *out = NULL;
+        *count = 0;
+        return 1;
+    }
+    if (*count)
+        qsort(*out, (size_t)*count, sizeof **out, entry_order);
+    return 0;
+}
+
+#ifdef _WIN32
+int list_drives(folder_entry **out, int *count) {
+    *out = NULL;
+    *count = 0;
+    int cap = 0;
+    DWORD mask = GetLogicalDrives();
+    for (int k = 0; k < 26; k++)
+        if (mask & (1u << k)) {
+            char name[4] = {(char)('A' + k), ':', '\\', 0};
+            if (add_entry(out, count, &cap, copy_name(name), 1))
+                return 1;
+        }
+    return 0;
+}
+
+static char *env_text(const wchar_t *name) {
+    const wchar_t *v = _wgetenv(name);
+    return v && *v ? narrow(v) : NULL;
+}
+#else
+static char *env_text(const char *name) {
+    const char *v = getenv(name);
+    return v && *v ? copy_name(v) : NULL;
+}
+#endif
+
+char *home_folder(void) {
+#ifdef _WIN32
+    return env_text(L"USERPROFILE");
+#else
+    return env_text("HOME");
+#endif
+}
+
+char *settings_folder(char *why, size_t why_size) {
+    char *place = NULL, *base;
+#ifdef _WIN32
+    base = env_text(L"APPDATA");
+    if (base)
+        place = path_join(base, "Bosman Editor");
+    else
+        snprintf(why, why_size, "APPDATA is not set, so the app has no settings folder");
+#elif defined(__APPLE__)
+    base = env_text("HOME");
+    if (base)
+        place = path_join(base, "Library/Application Support/Bosman Editor");
+    else
+        snprintf(why, why_size, "HOME is not set, so the app has no settings folder");
+#else
+    base = env_text("XDG_CONFIG_HOME");
+    if (base && base[0] == '/') {
+        place = path_join(base, "bosman-editor");
+    } else {
+        free(base);
+        base = env_text("HOME");
+        if (base)
+            place = path_join(base, ".config/bosman-editor");
+        else
+            snprintf(why, why_size, "HOME is not set, so the app has no settings folder");
+    }
+#endif
+    if (base && !place)
+        snprintf(why, why_size, "out of memory");
+    free(base);
+    return place;
+}
+
+static int make_one(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide(path);
+    int ok = w && (CreateDirectoryW(w, NULL) || GetLastError() == ERROR_ALREADY_EXISTS);
+    free(w);
+    return ok ? 0 : 1;
+#else
+    return mkdir(path, 0755) == 0 || errno == EEXIST ? 0 : 1;
+#endif
+}
+
+int make_folders(const char *path, char *why, size_t why_size) {
+    char *p = trimmed(path);
+    if (!p) {
+        snprintf(why, why_size, "out of memory");
+        return 1;
+    }
+    int failed = 0;
+    size_t n = strlen(p);
+    /* Each folder from the top down. The root of a path ("/", "C:\", "\\server\share") is left as it is. */
+    int unc = p[0] == '\\' && p[1] == '\\', seps = 0;
+    for (size_t i = 1; i <= n && !failed; i++) {
+        if (i < n && p[i] != '/' && p[i] != '\\')
+            continue;
+        if (unc && i > 2 && ++seps <= 2)
+            continue;
+        if (i == 2 && p[1] == ':')
+            continue;
+        char keep = p[i];
+        p[i] = 0;
+        if (path_kind(p) != PATH_FOLDER && (path_kind(p) != PATH_NONE || make_one(p)))
+            failed = 1;
+        p[i] = keep;
+    }
+    if (failed)
+        snprintf(why, why_size, "the folder %s cannot be made", p);
+    free(p);
+    return failed;
+}
+
+int replace_file(const char *from, const char *to) {
+#ifdef _WIN32
+    wchar_t *a = wide(from), *b = wide(to);
+    int ok = a && b && MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    free(a);
+    free(b);
+    if (!ok)
+        errno = EACCES;
+    return ok ? 0 : 1;
+#else
+    return rename(from, to) == 0 ? 0 : 1;
+#endif
+}
+
+int remove_file(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide(path);
+    int ok = w && DeleteFileW(w);
+    free(w);
+    return ok ? 0 : 1;
+#else
+    return remove(path) == 0 ? 0 : 1;
+#endif
+}

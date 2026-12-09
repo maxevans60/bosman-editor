@@ -110,6 +110,15 @@ int search_compare_check(search *s, long a, long b, char *err, size_t err_size);
 int search_compare(FILE *out, search *s, search_column *cols, int col_count, long a, long b, table_format format,
                    char *err, size_t err_size);
 
+/* The difference of two numbers of a column (b less a), with + in front of a rise, as a comparison prints it; ""
+ * when either is not a number or the column is the row. */
+void search_difference(const search_column *c, const search_value *a, const search_value *b, char *out,
+                       size_t out_size);
+
+/* 0 when csv is a good name for a CSV export: it ends in .csv and is not the file source (the save). Else 1 with a
+ * message in err. */
+int search_csv_path_check(const char *csv, const char *source, char *err, size_t err_size);
+
 /* Lowercase, with the accents of windows-1252 letters taken off (é to e, ß to ss), for text matches. */
 void search_fold(const char *utf8, char *out, size_t out_size);
 

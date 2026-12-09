@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "dump.h"
+#include "files.h"
 #include "text.h"
 
 static int32_t s32_at(const unsigned char *p) {
@@ -879,6 +880,37 @@ void search_print(FILE *out, search *s, search_column *cols, int shown, const se
     free(right);
 }
 
+void search_difference(const search_column *c, const search_value *a, const search_value *b, char *out,
+                       size_t out_size) {
+    out[0] = 0;
+    if (a->kind != VALUE_NUMBER || b->kind != VALUE_NUMBER || c->special == COLUMN_ROW || out_size < 2)
+        return;
+    search_value d = {VALUE_NUMBER, b->number - a->number, a->whole && b->whole, NULL};
+    search_value_text(&d, out + 1, out_size - 1);
+    if (d.number > 0)
+        out[0] = '+';
+    else
+        memmove(out, out + 1, strlen(out + 1) + 1);
+}
+
+static int ends_with(const char *s, const char *end) {
+    size_t n = strlen(s), m = strlen(end);
+    if (n < m)
+        return 0;
+    for (size_t i = 0; i < m; i++)
+        if (tolower((unsigned char)s[n - m + i]) != tolower((unsigned char)end[i]))
+            return 0;
+    return 1;
+}
+
+int search_csv_path_check(const char *csv, const char *source, char *err, size_t err_size) {
+    if (ends_with(csv, ".csv") && !same_file(csv, source))
+        return 0;
+    snprintf(err, err_size, "%s: give a file name that ends in .csv. The app does not write over a save, a game "
+                            "file or a schema file.", csv);
+    return 1;
+}
+
 int search_compare_check(search *s, long a, long b, char *err, size_t err_size) {
     long rows = s->d->tables[s->table].rows;
     long pair[2] = {a, b};
@@ -918,14 +950,7 @@ int search_compare(FILE *out, search *s, search_column *cols, int col_count, lon
             search_value_get(s, &cols[c], pair[k], &v[k]);
             search_value_text(&v[k], text[k], sizeof text[k]);
         }
-        if (v[0].kind == VALUE_NUMBER && v[1].kind == VALUE_NUMBER && cols[c].special != COLUMN_ROW) {
-            search_value d = {VALUE_NUMBER, v[1].number - v[0].number, v[0].whole && v[1].whole, NULL};
-            search_value_text(&d, diff, sizeof diff);
-            if (d.number > 0) {
-                memmove(diff + 1, diff, strlen(diff) + 1);
-                diff[0] = '+';
-            }
-        }
+        search_difference(&cols[c], &v[0], &v[1], diff, sizeof diff);
         search_value_free(&v[0]);
         search_value_free(&v[1]);
         long at = (long)(c + 1) * 4;

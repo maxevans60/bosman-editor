@@ -11,6 +11,7 @@
 #include "dataset.h"
 #include "dump.h"
 #include "files.h"
+#include "saved.h"
 #include "schema.h"
 #include "search.h"
 #include "text.h"
@@ -28,6 +29,9 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --save <file> --search player|staff|team [--where <filter>]...\n"
     "                     [--columns <list>] [--sort <list>] [--limit <n>] [--csv <file>]\n"
     "       bosman-editor --schema <...> --save <file> --search player --compare <row> <row> [--columns <list>]\n"
+    "       bosman-editor --schema <...> --save <file> --search ... --save-search <name>\n"
+    "       bosman-editor --schema <...> --save <file> --run-search <name> [--limit <n>] [--csv <file>]\n"
+    "       bosman-editor --saved-searches | --delete-search <name>\n"
     "       bosman-editor --version\n"
     "\n"
     "  --schema        the schema.json of the game release, or the game folder that holds it\n"
@@ -47,6 +51,12 @@ static const char USAGE[] =
     "  --csv           writes the result to a CSV file\n"
     "  --list-columns  lists the columns of the search\n"
     "  --format        text (the default), tsv or csv\n"
+    "  --save-search   runs the search and keeps it under a name, in place of a search with that name\n"
+    "  --run-search    runs a kept search again\n"
+    "  --saved-searches lists the kept searches\n"
+    "  --delete-search removes a kept search\n"
+    "  --settings      the folder of the kept searches (default: the app's settings folder, which the window\n"
+    "                  app uses as well)\n"
     "The app only reads. It never changes a save or a database.\n";
 
 typedef enum { ACT_TABLES, ACT_PARTS, ACT_DUMP, ACT_SEARCH } action_kind;
@@ -72,23 +82,22 @@ typedef struct {
     int compare;
     long compare_rows[2];
     int list_columns;
+    const char *run_name; /* --run-search: the kept search, for messages */
 } search_request;
 
-static int ends_with(const char *s, const char *end) {
-    size_t n = strlen(s), m = strlen(end);
-    if (n < m)
-        return 0;
-    for (size_t i = 0; i < m; i++)
-        if (tolower((unsigned char)s[n - m + i]) != tolower((unsigned char)end[i]))
-            return 0;
-    return 1;
+/* A message about a search, with the name of the kept search it runs. */
+static void report(const search_request *q, const char *err) {
+    if (q->run_name)
+        fprintf(stderr, "The saved search \"%s\": %s\n", q->run_name, err);
+    else
+        fprintf(stderr, "%s\n", err);
 }
 
 static int run_search(dataset *d, const search_request *q, int format, const char *save_path) {
     char err[1024];
     search s;
     if (search_open(&s, d, (search_kind)q->kind, err, sizeof err)) {
-        fprintf(stderr, "%s\n", err);
+        report(q, err);
         return 1;
     }
     table_format tf = format == 2 ? TABLE_CSV : format == 1 ? TABLE_TSV : TABLE_TEXT;
@@ -96,7 +105,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
     int count = 0, code = 0;
     if (q->list_columns) {
         if (search_columns_all(&s, &cols, &count, err, sizeof err)) {
-            fprintf(stderr, "%s\n", err);
+            report(q, err);
             return 1;
         }
         for (int i = 0; i < count; i++) {
@@ -112,16 +121,15 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
     if (q->compare && (!q->columns || strcmp(q->columns, "all") == 0)
             ? search_columns_all(&s, &cols, &count, err, sizeof err)
             : search_columns_parse(&s, q->columns, &cols, &count, err, sizeof err)) {
-        fprintf(stderr, "%s\n", err);
+        report(q, err);
         return 2;
     }
     int shown = count;
     FILE *out = stdout, *csv_file = NULL;
     char written[1200] = "";
     if (q->csv) {
-        if (!ends_with(q->csv, ".csv") || same_file(q->csv, save_path)) {
-            fprintf(stderr, "--csv %s: give a file name that ends in .csv. The app does not write over a save, a "
-                            "game file or a schema file.\n", q->csv);
+        if (search_csv_path_check(q->csv, save_path, err, sizeof err)) {
+            fprintf(stderr, "--csv %s\n", err);
             search_columns_free(cols, count);
             return 2;
         }
@@ -129,7 +137,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
     }
     if (q->compare) {
         if (search_compare_check(&s, q->compare_rows[0], q->compare_rows[1], err, sizeof err)) {
-            fprintf(stderr, "%s\n", err);
+            report(q, err);
             search_columns_free(cols, count);
             return 2;
         }
@@ -142,7 +150,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
             out = csv_file;
         code = search_compare(out, &s, cols, count, q->compare_rows[0], q->compare_rows[1], tf, err, sizeof err);
         if (code)
-            fprintf(stderr, "%s\n", err);
+            report(q, err);
     } else {
         search_filter *filters = calloc((size_t)q->where_count + 1, sizeof *filters);
         int filter_count = 0;
@@ -152,7 +160,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
         }
         for (int i = 0; i < q->where_count && !code; i++) {
             if (search_filter_parse(&s, q->where[i], &cols, &count, &filters[filter_count], err, sizeof err)) {
-                fprintf(stderr, "%s\n", err);
+                report(q, err);
                 code = 2;
             } else {
                 filter_count++;
@@ -160,7 +168,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
         }
         if (!code && (code = search_run(&s, cols, count, filters, filter_count, q->sort, q->limit, &r, err,
                                         sizeof err)) != 0)
-            fprintf(stderr, "%s\n", err);
+            report(q, err);
         if (!code) {
             if (q->csv && !(csv_file = open_write(q->csv))) {
                 fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
@@ -241,8 +249,114 @@ static void list_parts(dataset *d, dump_format format) {
     }
 }
 
+/* The settings folder: --settings, or the app's own. NULL with a message printed. The caller frees. */
+static char *settings_of(const char *given) {
+    char why[512];
+    if (given) {
+        size_t n = strlen(given) + 1;
+        char *p = malloc(n);
+        if (p)
+            memcpy(p, given, n);
+        return p;
+    }
+    char *p = settings_folder(why, sizeof why);
+    if (!p)
+        fprintf(stderr, "The saved searches have no folder: %s. Give one with --settings.\n", why);
+    return p;
+}
+
+static void put_tsv_text(const char *t) {
+    for (; t && *t; t++)
+        putchar(*t == '\t' || *t == '\n' || *t == '\r' ? ' ' : *t);
+}
+
+static int list_saved(const char *folder, dump_format format) {
+    char err[2048];
+    saved_list list;
+    if (saved_load(folder, &list, err, sizeof err)) {
+        fprintf(stderr, "%s\n", err);
+        return 1;
+    }
+    if (format == DUMP_TSV)
+        printf("name\tkind\twhere\tcolumns\tsort\tlimit\n");
+    else if (!list.count)
+        printf("No saved searches in %s.\n", folder);
+    for (int i = 0; i < list.count; i++) {
+        const saved_search *q = &list.items[i];
+        if (format == DUMP_TSV) {
+            put_tsv_text(q->name);
+            printf("\t%s\t", search_kind_name((search_kind)q->kind));
+            for (int k = 0; k < q->where_count; k++) {
+                if (k)
+                    fputs(" and ", stdout);
+                put_tsv_text(q->where[k]);
+            }
+            putchar('\t');
+            put_tsv_text(q->columns);
+            putchar('\t');
+            put_tsv_text(q->sort);
+            putchar('\t');
+            if (q->limit >= 0)
+                printf("%ld", q->limit);
+            putchar('\n');
+            continue;
+        }
+        printf("%s\n  %s search", q->name, search_kind_name((search_kind)q->kind));
+        for (int k = 0; k < q->where_count; k++)
+            printf("%s%s", k ? " and " : " where ", q->where[k]);
+        printf("\n  columns: %s; sort: %s", q->columns ? q->columns : "default", q->sort ? q->sort : "row order");
+        if (q->limit >= 0)
+            printf("; at most %ld rows", q->limit);
+        putchar('\n');
+    }
+    saved_list_free(&list);
+    return 0;
+}
+
+static int delete_saved(const char *folder, const char *name) {
+    char err[2048];
+    saved_list list;
+    if (saved_load(folder, &list, err, sizeof err)) {
+        fprintf(stderr, "%s\n", err);
+        return 1;
+    }
+    int at = saved_find(&list, name), code = 0;
+    if (at < 0) {
+        fprintf(stderr, "No saved search is called \"%s\". --saved-searches lists them.\n", name);
+        code = 2;
+    } else {
+        saved_remove(&list, at);
+        if (saved_store(folder, &list, err, sizeof err)) {
+            fprintf(stderr, "%s\n", err);
+            code = 1;
+        } else {
+            printf("Saved search \"%s\" deleted.\n", name);
+        }
+    }
+    saved_list_free(&list);
+    return code;
+}
+
+/* The kept searches and the settings folder of this run, freed by cli_main. */
+static saved_list g_kept;
+static char *g_settings;
+
+static int cli_run(int argc, char **argv);
+
 int cli_main(int argc, char **argv) {
+    memset(&g_kept, 0, sizeof g_kept);
+    g_settings = NULL;
+    int code = cli_run(argc, argv);
+    saved_list_free(&g_kept);
+    free(g_settings);
+    g_settings = NULL;
+    return code;
+}
+
+static int cli_run(int argc, char **argv) {
     const char *schema_path = NULL, *save_path = NULL, *db_path = NULL;
+    const char *settings_given = NULL, *save_name = NULL, *run_name = NULL, *delete_name = NULL;
+    int list_kept = 0, limit_given = 0;
     dump_format format = DUMP_TEXT;
     int csv_format = 0;
     search_request q;
@@ -326,6 +440,16 @@ int cli_main(int argc, char **argv) {
             q.csv = argv[++i];
         } else if (strcmp(a, "--list-columns") == 0) {
             q.list_columns = 1;
+        } else if (strcmp(a, "--settings") == 0 && more >= 1) {
+            settings_given = argv[++i];
+        } else if (strcmp(a, "--save-search") == 0 && more >= 1) {
+            save_name = argv[++i];
+        } else if (strcmp(a, "--run-search") == 0 && more >= 1) {
+            run_name = argv[++i];
+        } else if (strcmp(a, "--delete-search") == 0 && more >= 1) {
+            delete_name = argv[++i];
+        } else if (strcmp(a, "--saved-searches") == 0) {
+            list_kept = 1;
         } else if ((strcmp(a, "--limit") == 0 && more >= 1) || (strcmp(a, "--compare") == 0 && more >= 2)) {
             int n = a[2] == 'l' ? 1 : 2;
             for (int k = 0; k < n; k++) {
@@ -337,8 +461,10 @@ int cli_main(int argc, char **argv) {
                    free(q.where);
                     return usage(n == 1 ? "--limit needs a number of 0 or more." : "--compare needs two row numbers.");
                 }
-                if (n == 1)
+                if (n == 1) {
                     q.limit = v;
+                    limit_given = 1;
+                }
                 else
                     q.compare_rows[k] = v;
             }
@@ -350,6 +476,68 @@ int cli_main(int argc, char **argv) {
             free(actions);
            free(q.where);
             return usage(what);
+        }
+    }
+    /* Saved searches. */
+    if ((list_kept || delete_name) + !!save_name + !!run_name > 1 || (list_kept && delete_name)) {
+        free(actions);
+        free(q.where);
+        return usage("Give one of --save-search, --run-search, --saved-searches and --delete-search.");
+    }
+    if (list_kept || delete_name) {
+        free(actions);
+        free(q.where);
+        if (!(g_settings = settings_of(settings_given)))
+            return 1;
+        return list_kept ? list_saved(g_settings, format) : delete_saved(g_settings, delete_name);
+    }
+    if (save_name || run_name) {
+        char err[2048];
+        const char *bad = NULL;
+        if (save_name && q.kind < 0)
+            bad = "--save-search keeps the search that --search and its options give.";
+        else if (save_name && (q.compare || q.list_columns || q.csv))
+            bad = "--save-search keeps --search with --where, --columns, --sort and --limit; not --compare, "
+                  "--list-columns or --csv.";
+        else if (run_name && (q.kind >= 0 || q.where_count || q.columns || q.sort || q.compare || q.list_columns))
+            bad = "--run-search takes the filters, columns and sort of the saved search. Give --limit, --csv or "
+                  "--format with it, or save the search again with --save-search.";
+        if (!bad && save_name && saved_name_check(save_name, err, sizeof err))
+            bad = err;
+        if (bad) {
+            free(actions);
+            free(q.where);
+            return usage(bad);
+        }
+        if (!(g_settings = settings_of(settings_given)) || saved_load(g_settings, &g_kept, err, sizeof err)) {
+            if (g_settings)
+                fprintf(stderr, "%s\n", err);
+            free(actions);
+            free(q.where);
+            return 1;
+        }
+        if (run_name) {
+            int at = saved_find(&g_kept, run_name);
+            const char **where = at < 0 ? NULL : realloc(q.where, ((size_t)g_kept.items[at].where_count + 1) *
+                                                                        sizeof *q.where);
+            if (!where) {
+                if (at < 0)
+                    fprintf(stderr, "No saved search is called \"%s\". --saved-searches lists them.\n", run_name);
+                free(actions);
+                free(q.where);
+                return at < 0 ? 2 : 1;
+            }
+            q.where = where;
+            const saved_search *kept_search = &g_kept.items[at];
+            q.kind = kept_search->kind;
+            q.where_count = 0;
+            for (int k = 0; k < kept_search->where_count; k++)
+                q.where[q.where_count++] = kept_search->where[k];
+            q.columns = kept_search->columns;
+            q.sort = kept_search->sort;
+            if (!limit_given)
+                q.limit = kept_search->limit;
+            q.run_name = run_name;
         }
     }
     int searching = 0;
@@ -438,6 +626,29 @@ int cli_main(int argc, char **argv) {
             }
             break;
         }
+        }
+    }
+    if (save_name && !code) {
+        /* The search ran, so its columns and filters fit this schema: keep it. */
+        saved_search one;
+        memset(&one, 0, sizeof one);
+        one.name = (char *)save_name;
+        one.kind = q.kind;
+        one.where = (char **)q.where;
+        one.where_count = q.where_count;
+        one.columns = (char *)q.columns;
+        one.sort = q.sort && *q.sort ? (char *)q.sort : NULL;
+        one.limit = q.limit < 0 ? -1 : q.limit;
+        if (saved_put(&g_kept, &one)) {
+            fprintf(stderr, "Out of memory.\n");
+            code = 1;
+        } else if (saved_store(g_settings, &g_kept, err, sizeof err)) {
+            fprintf(stderr, "%s\n", err);
+            code = 1;
+        } else {
+            char *path = saved_path(g_settings);
+            printf("Saved search \"%s\" kept in %s\n", save_name, path ? path : g_settings);
+            free(path);
         }
     }
     if (fflush(stdout) != 0 && !code)

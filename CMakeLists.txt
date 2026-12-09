@@ -24,6 +24,7 @@ add_library(bosman_core STATIC
     src/core/files.c
     src/core/json.c
     src/core/schema.c
+    src/core/saved.c
     src/core/search.c
     src/core/text.c)
 target_include_directories(bosman_core PUBLIC src/core)
@@ -111,6 +112,9 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME search_save COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/search_test.py
              $<TARGET_FILE:bosman-editor-cli> ${SCHEMA} "${BOSMAN_TEST_SAVE}"
              ${CMAKE_SOURCE_DIR}/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6)
+    # Saved searches (slice 6): keep, list, run again, replace and delete, with the made-up save of cli_test.py.
+    add_test(NAME saved COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/saved_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${SCHEMA})
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
