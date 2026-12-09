@@ -268,6 +268,7 @@ void ScoutApp::set_kind(int kind) {
     run_sort_.clear();
     ticked_.clear();
     selected_ = -1;
+    drawer_row_ = -1; // the drawer does not slide out with a row of the other kind
     drawer_find_[0] = 0;
     find_[0] = 0;
     active_saved_.clear();
@@ -546,6 +547,7 @@ void ScoutApp::run_saved(const std::string &name) {
     run_sort_ = q.sort ? q.sort : "";
     ticked_.clear();
     selected_ = -1;
+    drawer_row_ = -1;
     find_[0] = 0;
     compare_open_ = false;
     column_key_.clear(); // a new table, so that the saved sort shows on its headings

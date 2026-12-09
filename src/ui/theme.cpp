@@ -201,6 +201,9 @@ float ease(float t) {
 
 float anim(ImGuiID id, bool on, float seconds) {
     static ImGuiStorage store;
+    // Nothing is kept for an id that is off and at rest, so that the rows of a long table add no entries.
+    if (!on && store.GetFloat(id, 0.0f) <= 0.0f)
+        return 0.0f;
     float *v = store.GetFloatRef(id, on ? 1.0f : 0.0f);
     float target = on ? 1.0f : 0.0f;
     if (instant || seconds <= 0.0f) {
@@ -275,17 +278,21 @@ void smooth_scroll(float wheel) {
                 *t = w->Scroll.y;
                 moving.push_back(w->ID);
             }
-            float step = std::max(5.0f * ImGui::GetTextLineHeightWithSpacing(), w->InnerRect.GetHeight() * 0.2f);
+            // Dear ImGui's own step for one unit of the wheel, so that a trackpad step read as a wheel step moves
+            // as far as it would without this.
+            float step = std::floor(std::min(5.0f * w->FontRefSize,
+                                             w->InnerRect.GetHeight() * 0.67f));
             *t = std::min(w->ScrollMax.y, std::max(0.0f, *t - wheel * step));
         }
     }
     for (int i = 0; i < moving.Size;) {
         ImGuiWindow *w = ImGui::FindWindowByID(moving[i]);
         float *t = targets.GetFloatRef(moving[i], 0.0f);
-        if (!w || w->Hidden) {
+        if (!w || w->Hidden || !w->WasActive) {
             moving.erase(moving.Data + i);
             continue;
         }
+        *t = std::min(*t, w->ScrollMax.y); // the content can get shorter while it moves
         float now = w->Scroll.y, k = instant ? 1.0f : 1.0f - std::exp(-ImGui::GetIO().DeltaTime * 18.0f);
         float next = now + (*t - now) * k;
         if (std::fabs(*t - next) < 0.5f) {
@@ -412,7 +419,14 @@ void tip(const char *s) {
         return;
     ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     float cx = (a.x + b.x) * 0.5f;
-    ImGui::SetNextWindowPos(ImVec2(cx, b.y + 8.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    // Under the item, inside the window: the size is last frame's (a tooltip is the same size each frame).
+    static ImVec2 last(160.0f, 30.0f);
+    const ImGuiViewport *vp = ImGui::GetMainViewport();
+    float left = vp->WorkPos.x + 4.0f, right = vp->WorkPos.x + vp->WorkSize.x - 4.0f;
+    float x = std::max(left, std::min(right - last.x, cx - last.x * 0.5f));
+    bool above = b.y + 8.0f + last.y > vp->WorkPos.y + vp->WorkSize.y - 4.0f;
+    float y = above ? a.y - 8.0f - last.y : b.y + 8.0f;
+    ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, v4(TIP_BG));
     ImGui::PushStyleColor(ImGuiCol_Border, v4(TIP_BG));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(TIP_INK));
@@ -431,12 +445,17 @@ void tip(const char *s) {
         }
         ImGui::PopFont();
         window_shadow(6.0f);
-        // The pointer: a small square turned on its corner, at the item's middle, over the top edge.
+        // The pointer: a small triangle at the item's middle, on the edge towards the item.
         ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+        last = ws;
         float px = std::max(wp.x + 10.0f, std::min(wp.x + ws.x - 10.0f, cx));
         ImDrawList *fg = ImGui::GetForegroundDrawList();
-        fg->AddTriangleFilled(ImVec2(px - 5.0f, wp.y + 0.5f), ImVec2(px + 5.0f, wp.y + 0.5f), ImVec2(px, wp.y - 4.5f),
-                              TIP_BG);
+        if (above)
+            fg->AddTriangleFilled(ImVec2(px - 5.0f, wp.y + ws.y - 0.5f), ImVec2(px, wp.y + ws.y + 4.5f),
+                                  ImVec2(px + 5.0f, wp.y + ws.y - 0.5f), TIP_BG);
+        else
+            fg->AddTriangleFilled(ImVec2(px - 5.0f, wp.y + 0.5f), ImVec2(px + 5.0f, wp.y + 0.5f),
+                                  ImVec2(px, wp.y - 4.5f), TIP_BG);
         ImGui::EndTooltip();
     }
     ImGui::PopStyleVar(4);

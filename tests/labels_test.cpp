@@ -81,6 +81,7 @@ int main() {
                         is(false, true, ATTR_GROUPS[g].fields[i]);
         }
     is(seen == 50, true, "50 attributes");
+    is(attr_group_of("determination") == 1, true, "determination mental: the game shows it");
     is(attr_group_of("dirtiness") == 3, true, "dirtiness hidden");
     is(attr_group_of("vision") == 1, true, "vision mental");
     is(attr_group_of("pace") == 2, true, "pace physical");

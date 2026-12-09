@@ -47,10 +47,10 @@ static const struct {
     {"value", "Transfer value in pounds"},
     {"current_ability", "Ability now, 1 to 200"},
     {"potential_ability", "Highest current ability the player can reach"},
-    {"current_reputation", "Reputation now, 0 to 10,000"},
+    {"current_reputation", "Reputation now, up to 10,000"},
     {"home_reputation", "Reputation in the home nation"},
     {"world_reputation", "Reputation around the world"},
-    {"reputation", "Club reputation, 0 to 10,000"},
+    {"reputation", "Club reputation, up to 10,000"},
     {"division", "League the team plays in"},
     {"last_division", "League the team played in last season"},
     {"stadium", "Home ground"},
@@ -96,7 +96,7 @@ static const struct {
     {"adaptability", "How fast the player settles in another country. The game never shows it."},
     {"ambition", "Wish to play at a higher level. The game never shows it."},
     {"consistency", "How often the player plays at full ability. The game never shows it."},
-    {"determination", "Will to succeed. The game never shows it."},
+    {"determination", "Will to succeed"},
     {"dirtiness", "Readiness to foul. Lower is better. The game never shows it."},
     {"important_matches", "Form in big matches. The game never shows it."},
     {"injury_proneness", "Chance of injury. Lower is better. The game never shows it."},
@@ -229,12 +229,15 @@ const char *column_tip(const char *name) {
 static const char *const TECHNICAL[] = {"corners",  "crossing", "dribbling",  "finishing", "handling",  "heading",
                                         "left_foot", "long_shots", "marking", "passing",   "penalties", "reflexes",
                                         "right_foot", "free_kicks", "tackling", "technique", "throw_ins", nullptr};
-static const char *const MENTAL[] = {"aggression", "anticipation", "bravery",     "vision",   "decisions", "flair",
-                                     "leadership", "movement",     "positioning", "teamwork", "work_rate", nullptr};
+// Determination is a staff value, but the game shows it with a player's attributes (attribute 10 of the getter
+// 0x543540, tools/make_search_expected.py), so it is here and not with the hidden values.
+static const char *const MENTAL[] = {"aggression", "anticipation", "bravery",  "vision",   "decisions",
+                                     "determination", "flair",     "leadership", "movement", "positioning",
+                                     "teamwork",   "work_rate",    nullptr};
 static const char *const PHYSICAL[] = {"acceleration", "agility", "balance", "jumping",
                                        "pace",         "stamina", "strength", nullptr};
-// The hidden values of the core's "hidden" columns (src/core/search.c), in the order of their labels.
-static const char *const HIDDEN[] = {"adaptability",     "ambition",        "consistency",     "determination",
+// The values of the core's "hidden" columns (src/core/search.c) that the game never shows, in label order.
+static const char *const HIDDEN[] = {"adaptability",     "ambition",        "consistency",
                                      "dirtiness",        "important_matches", "injury_proneness", "loyalty",
                                      "natural_fitness",  "one_on_ones",     "pressure",        "professionalism",
                                      "sportsmanship",    "temperament",     "versatility",     nullptr};

@@ -366,6 +366,7 @@ void ScoutApp::draw_topbar() {
             opened_.reset();
             compare_open_ = false;
             selected_ = -1;
+            drawer_row_ = -1;
         }
     }
     ImGui::EndChild();
@@ -451,11 +452,14 @@ void ScoutApp::draw_open() {
 
 // The keys of the Scout screen. Cmd on a Mac, Ctrl elsewhere (Dear ImGui swaps them on a Mac).
 void ScoutApp::keys() {
+    // No keys while a menu, a box or the file dialog is open.
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) || dialog_.is_open())
+        return;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
         focus_find_ = true;
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_E) && has_result_)
         open_export();
-    if (ImGui::GetIO().WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) || dialog_.is_open())
+    if (ImGui::GetIO().WantTextInput)
         return;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         if (compare_open_)
@@ -501,6 +505,7 @@ void ScoutApp::open_export() {
 void ScoutApp::draw_scout() {
     keys();
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    const ImGuiID compare_in = ImGui::GetID("##compare in"); // one id for the fade, from this window
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     begin_pane("##side", ImVec2(SIDE, avail.y), ImVec2(10, 12), PANE, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
@@ -517,7 +522,7 @@ void ScoutApp::draw_scout() {
             ImGui::PopStyleVar();
             draw_compare();
             // The view fades in: a white veil that clears in 0.15 s.
-            float in = anim(ImGui::GetID("##compare in"), true, 0.15f);
+            float in = anim(compare_in, true, 0.15f);
             if (in < 1.0f) {
                 ImDrawList *dl = ImGui::GetWindowDrawList();
                 dl->PushClipRectFullScreen();
@@ -531,7 +536,7 @@ void ScoutApp::draw_scout() {
         }
         compare_open_ = false;
     }
-    anim(ImGui::GetID("##compare in"), false, 0.0f); // the next compare fades in again
+    anim(compare_in, false, 0.0f); // the next compare fades in again
     if (selected_ >= 0)
         drawer_row_ = selected_;
     // The drawer is 384 wide as in the mockup, narrower on a small window so that the results keep 480. It slides
@@ -1228,7 +1233,11 @@ void ScoutApp::draw_results() {
     }
 
     // A line under a row, across the visible table.
-    auto row_line = [table](float y, ImU32 colour) {
+    // Lines and the selected row's edge never draw over the heading row, which stays while the rows scroll.
+    float body_top = table->RowPosY2;
+    auto row_line = [table, &body_top](float y, ImU32 colour) {
+        if (y - 1.0f < body_top - 1.0f)
+            return;
         ImDrawList *rl = ImGui::GetWindowDrawList();
         float x0 = table->OuterRect.Min.x, x1 = table->OuterRect.Max.x;
         rl->PushClipRect(ImVec2(x0, y - 1.0f), ImVec2(x1, y + 1.0f), false);
@@ -1236,7 +1245,7 @@ void ScoutApp::draw_results() {
         rl->PopClipRect();
     };
     ImGui::TableSetColumnIndex(0);
-    row_line(table->RowPosY2, LINE);
+    row_line(body_top, LINE);
 
     ImGuiListClipper clipper;
     clipper.Begin((int)result_.row_count, 30.0f);
@@ -1275,7 +1284,8 @@ void ScoutApp::draw_results() {
                 // The blue edge of the selected row, over the cell's own clipping.
                 float x0 = table->OuterRect.Min.x;
                 ImDrawList *rl = ImGui::GetWindowDrawList();
-                rl->PushClipRect(ImVec2(x0, table->RowPosY1), ImVec2(x0 + 2.0f, table->RowPosY2), false);
+                rl->PushClipRect(ImVec2(x0, std::max(table->RowPosY1, body_top)), ImVec2(x0 + 2.0f, table->RowPosY2),
+                                 false);
                 rl->AddRectFilled(ImVec2(x0, table->RowPosY1), ImVec2(x0 + 2.0f, table->RowPosY2), ACC);
                 rl->PopClipRect();
             }
