@@ -111,6 +111,34 @@ static FILE *open_read(const char *path) {
 #endif
 }
 
+int same_file(const char *a, const char *b) {
+    if (!a || !b)
+        return 0;
+#ifdef _WIN32
+    /* The volume and the file index: the same for two names of one file, through a link as well. */
+    BY_HANDLE_FILE_INFORMATION info[2];
+    const char *paths[2] = {a, b};
+    for (int k = 0; k < 2; k++) {
+        wchar_t *w = wide(paths[k]);
+        HANDLE h = w ? CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL)
+                     : INVALID_HANDLE_VALUE;
+        free(w);
+        if (h == INVALID_HANDLE_VALUE)
+            return 0;
+        BOOL ok = GetFileInformationByHandle(h, &info[k]);
+        CloseHandle(h);
+        if (!ok)
+            return 0;
+    }
+    return info[0].dwVolumeSerialNumber == info[1].dwVolumeSerialNumber &&
+           info[0].nFileIndexHigh == info[1].nFileIndexHigh && info[0].nFileIndexLow == info[1].nFileIndexLow;
+#else
+    struct stat x, y;
+    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+#endif
+}
+
 FILE *open_write(const char *path) {
 #ifdef _WIN32
     wchar_t *w = wide(path);

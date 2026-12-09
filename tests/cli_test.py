@@ -522,6 +522,10 @@ def search_tests(app, schema_path, schema, work, parts, data):
         os.symlink(sv, link)
         c, o, e = run(app, *base, "--search", "team", "--csv", link)
         check("search: CSV through a link to the save is refused", c == 2 and open(sv, "rb").read() == before, e)
+    hard = os.path.join(work, "hard.csv")
+    os.link(sv, hard)
+    c, o, e = run(app, *base, "--search", "team", "--csv", hard)
+    check("search: CSV through a hard link to the save is refused", c == 2 and open(sv, "rb").read() == before, e)
     c, o, e = run(app, *base, "--search", "team", "--where", "reputation=500", "--columns", "name,reputation",
                   "--format", "csv")
     check("search: a formula text gets a quote mark", c == 0 and "\r\n'=SUM(A1),500\r\n" in o, repr(o) + e)

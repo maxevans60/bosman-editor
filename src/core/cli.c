@@ -20,8 +20,6 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
-#else
-#include <sys/stat.h>
 #endif
 
 static const char USAGE[] =
@@ -84,18 +82,6 @@ static int ends_with(const char *s, const char *end) {
         if (tolower((unsigned char)s[n - m + i]) != tolower((unsigned char)end[i]))
             return 0;
     return 1;
-}
-
-/* Whether two paths name one file (the same device and file number). On Windows the names are compared. */
-static int same_file(const char *a, const char *b) {
-    if (!b)
-        return 0;
-#ifdef _WIN32
-    return _stricmp(a, b) == 0;
-#else
-    struct stat x, y;
-    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
-#endif
 }
 
 static int run_search(dataset *d, const search_request *q, int format, const char *save_path) {

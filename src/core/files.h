@@ -14,6 +14,9 @@ int path_kind(const char *path);
 /* Reads a whole regular file. Returns NULL on an error, with a reason for the player in why. The caller frees. */
 unsigned char *read_file(const char *path, size_t *size, char *why, size_t why_size);
 
+/* 1 when two paths name one existing file, through a link as well. */
+int same_file(const char *a, const char *b);
+
 /* Opens a file to write, binary. NULL on an error (errno says why). */
 FILE *open_write(const char *path);
 
