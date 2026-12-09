@@ -230,7 +230,7 @@ def tests(app, schema_path, schema, work):
     check("a day the year does not have", staff1.get("d29") == "day=400 year=2001", staff1.get("d29"))
     check("all-0 date is none", staff1.get("d31") == "none", staff1.get("d31"))
     check("link to a table with no records prints as it is", staff1.get("prefs") == "7", staff1.get("prefs"))
-    check("u8 field of count 8", staff1.get("unknown_56") == "0 0 0 0 0 0 0 0", staff1.get("unknown_56"))
+    check("u8 field of count 20", club1.get("unknown_230") == " ".join(["0"] * 20), club1.get("unknown_230"))
 
     # The text form names the target of a link.
     c, o, e = run(app, "--schema", schema_path, "--save", packed, "--dump", "staff", "1")
@@ -392,6 +392,8 @@ def tests(app, schema_path, schema, work):
     c, o, e = run(app, "--schema", schema_path, "--database", db3, "--tables")
     check("database file missing", c == 1 and "t2.dat" in e, e)
 
+    search_tests(app, schema_path, schema, work, parts, data)
+
     # Usage.
     c, o, e = run(app, "--schema", schema_path, "--dump", "club", "0")
     check("dump without a save or database", c == 2, e)
@@ -401,6 +403,147 @@ def tests(app, schema_path, schema, work):
     check("version", c == 0 and o.startswith("Bosman Editor "), o + e)
     c, o, e = run(app, "--schema", schema_path)
     check("schema alone", c == 0 and "schema version 1" in o, o + e)
+
+
+def rows_of(out):
+    """The rows of a search printed with --columns row --format tsv."""
+    lines = out.splitlines()
+    return [int(x) for x in lines[1:]] if lines and lines[0] == "row" else None
+
+
+def search_save(schema, parts):
+    """The made-up save with three players and a staff member, for the search checks."""
+    by = {n: bytearray(d) for n, d in parts}
+    staff, player, np_, club = (schema["records"][k] for k in ("staff", "player", "non_player", "club"))
+    S, P = staff["size"], player["size"]
+    for r, (pl, nonp, age, nation) in enumerate(((0, -1, 25, 1), (1, -1, 31, 2), (2, 0, 52, 1))):
+        put(staff, by["staff.dat"], r * S, "player", pl)
+        put(staff, by["staff.dat"], r * S, "non_player", nonp)
+        put(staff, by["staff.dat"], r * S, "age", age)
+        put(staff, by["staff.dat"], r * S, "nation", nation)
+        put(staff, by["staff.dat"], r * S, "club", r % 2)
+        put(staff, by["staff.dat"], r * S, "second_name", r)
+        put(staff, by["staff.dat"], r * S, "wage", 1000 * (r + 1))
+    put(staff, by["staff.dat"], 0, "born", (31, 1984, 1))
+    # Player 0: outfield, ability 150. Player 1: goalkeeper (rating 20), ability 150. Player 2: ability 200 and 0.
+    for r, (ca, keeper, finishing, handling, passing) in enumerate(((150, 1, -10, 0, 127), (150, 20, -10, 0, -128),
+                                                                    (200, 15, 127, 0, -128))):
+        put(player, by["player.dat"], r * P, "current_ability", ca)
+        put(player, by["player.dat"], r * P, "goalkeeper", keeper)
+        for name, raw in (("finishing", finishing), ("handling", handling), ("passing", passing)):
+            struct.pack_into("<b", by["player.dat"], r * P + next(f for f in player["fields"] if f["name"] == name)
+                             ["offset"], raw)
+        put(player, by["player.dat"], r * P, "pace", 7 + r)
+    put(player, by["player.dat"], 2 * P, "current_ability", 0)
+    put(np_, by["nonplayer.dat"], 0, "current_ability", 140)
+    put(club, by["club.dat"], 0, "name", 'Ünited, "A"')
+    put(club, by["club.dat"], 0, "reputation", 9000)
+    put(club, by["club.dat"], club["size"], "reputation", 500)
+    return [(n, bytes(by[n])) for n, _ in parts]
+
+
+def search_tests(app, schema_path, schema, work, parts, data):
+    sv = write(os.path.join(work, "search.sav"), container(search_save(schema, parts), 4))
+    base = ["--schema", schema_path, "--save", sv]
+
+    # Ratings of attributes that a save holds relative to the current ability (schema "ratings").
+    c, o, e = run(app, *base, "--search", "player", "--columns", "row,finishing,handling,passing,pace,current_ability",
+                  "--format", "tsv")
+    want = ("row\tfinishing\thandling\tpassing\tpace\tcurrent_ability\n"
+            "0\t15\t7\t20\t7\t150\n"      # outfield: finishing full ability; handling scaled (keeper below 15)
+            "1\t6\t16\t2\t8\t150\n"       # keeper 20: finishing scaled; handling full; passing -128 gives 2.8
+            "2\t20\t7\t1\t9\t0\n")        # ability 0; keeper 15: handling full; passing -128 clamps to 1
+    check("search: ratings in a save", c == 0 and o == want, repr(o) + e)
+    c, o, e = run(app, *base, "--search", "player", "--where", "finishing>=15", "--columns", "row", "--format", "tsv")
+    check("search: filter on a rating", c == 0 and rows_of(o) == [0, 2], o + e)
+
+    # Kinds: players have a player row, staff a non-player row, teams a name.
+    c, o, e = run(app, *base, "--search", "staff", "--columns", "row,current_ability", "--format", "tsv")
+    check("search: staff", c == 0 and o == "row\tcurrent_ability\n2\t140\n", repr(o) + e)
+    c, o, e = run(app, *base, "--search", "team", "--where", "name~united", "--columns", "row,name,reputation",
+                  "--format", "csv")
+    check("search: team, accent folded, CSV quotes", c == 0 and o == '\ufeffrow,name,reputation\r\n'
+          '0,"Ünited, ""A""",9000\r\n', repr(o) + e)
+
+    # Filters.
+    for where, rows in ((["age>30"], [1, 2]), (["age=25"], [0]), (["age!=25"], [1, 2]), (["age<=25"], [0]),
+                        (["nation=nation 1"], [0, 2]), (["nation=NATION 2|nation 1"], [0, 1, 2]),
+                        (["club.reputation>=9000"], [0, 2]), (["born>=1984-01-01"], [0, 1]), (["born<1984-01-01"], []),
+                        (["nation2!=x"], [0, 1, 2]), (["nation2=x"], []), (["name~second_name 1"], [1]),
+                        (["wage>=2000", "age<40"], [1])):
+        args = [x for w in where for x in ("--where", w)]
+        c, o, e = run(app, *base, "--search", "player", *args, "--columns", "row", "--format", "tsv")
+        check(f"search: filter {where}", c == 0 and rows_of(o) == rows, o + e)
+
+    # Sort and limit.
+    for sort, rows in (("age", [0, 1, 2]), ("-age", [2, 1, 0]), ("-current_ability,row", [0, 1, 2]),
+                       ("-current_ability,-row", [1, 0, 2]), ("nation2,-age", [2, 1, 0])):
+        c, o, e = run(app, *base, "--search", "player", "--sort", sort, "--columns", "row", "--format", "tsv")
+        check(f"search: sort {sort}", c == 0 and rows_of(o) == rows, o + e)
+    c, o, e = run(app, *base, "--search", "player", "--sort", "-age", "--limit", "1")
+    check("search: limit and count line", c == 0 and "3 found of 3 player rows, 1 shown" in o, o + e)
+
+    # Columns.
+    c, o, e = run(app, *base, "--search", "player", "--list-columns", "--format", "tsv")
+    check("search: list of columns", c == 0 and "finishing\trating\n" in o and "pace\tu8\n" in o
+          and "player.id" not in o and "unknown_04" not in o and "club\tlink\n" in o, o[:400] + e)
+    c, o, e = run(app, *base, "--search", "player", "--columns", "+determination", "--format", "tsv", "--limit", "0")
+    check("search: + adds to the default columns", c == 0 and o.startswith("row\tname\tage\t")
+          and o.rstrip().endswith("\tdetermination"), o + e)
+
+    # Compare.
+    c, o, e = run(app, *base, "--search", "player", "--compare", "0", "1", "--columns", "age,finishing,nation",
+                  "--format", "tsv")
+    check("search: compare", c == 0 and o.splitlines()[1:] == ["age\t25\t31\t+6", "finishing\t15\t6\t-9",
+                                                               "nation\tnation 1\tnation 2\t"], o + e)
+    c, o, e = run(app, *base, "--search", "player", "--compare", "0", "5")
+    check("search: compare a row that is not a player", c == 1 and "not a player" in e, e)
+
+    # CSV file.
+    out = os.path.join(work, "Résultat.csv")
+    c, o, e = run(app, *base, "--search", "player", "--columns", "row,name", "--csv", out)
+    raw = open(out, "rb").read() if os.path.exists(out) else b""
+    check("search: CSV file", c == 0 and raw.startswith(b"\xef\xbb\xbfrow,name\r\n0,") and raw.count(b"\r\n") == 4
+          and "3 rows written to" in o, repr(raw[:80]) + o + e)
+    before = open(sv, "rb").read()
+    c, o, e = run(app, *base, "--search", "player", "--csv", sv)
+    check("search: CSV over the save is refused", c == 2 and "does not write over a save" in e
+          and open(sv, "rb").read() == before, e)
+    c, o, e = run(app, *base, "--search", "player", "--csv", os.path.join(work, "no folder", "x.csv"))
+    check("search: CSV in a missing folder", c == 1 and "cannot be written" in e, e)
+
+    # Mistakes.
+    for args, text in ((["--where", "agee>3"], "has no field agee"), (["--where", "age~3"], "is a number"),
+                       (["--where", "age>x"], "is a number"), (["--where", "age"], "not a column"),
+                       (["--where", "club.name.x=1"], "not a link"), (["--columns", "row,bogus"], "no field bogus"),
+                       (["--sort", "bogus"], "no field bogus"), (["--sort", "age,-age"], "twice")):
+        c, o, e = run(app, *base, "--search", "player", *args)
+        check(f"search: mistake {args}", c == 2 and text in e, e)
+    c, o, e = run(app, *base, "--where", "age>3")
+    check("search: --where needs --search", c == 2 and "need --search" in e, e)
+    c, o, e = run(app, *base, "--search", "coach")
+    check("search: unknown kind", c == 2 and "player, staff or team" in e, e)
+
+    # A schema whose ratings name a field the record does not have is refused.
+    bad = json.loads(json.dumps(schema))
+    bad["tables"]["player"]["save"]["ratings"]["fields"][0]["name"] = "kicking"
+    p = write(os.path.join(work, "badratings.json"), json.dumps(bad).encode())
+    c, o, e = run(app, "--schema", p, "--save", sv, "--search", "player")
+    check("search: schema with a bad rating is refused", c == 1 and "rating" in e, e)
+    bad = json.loads(json.dumps(schema))
+    bad["tables"]["player"]["save"]["ratings"]["fields"][1]["scaled_when"] = {"above": 3}
+    p = write(os.path.join(work, "badratings2.json"), json.dumps(bad).encode())
+    c, o, e = run(app, "--schema", p, "--save", sv, "--search", "player")
+    check("search: schema with an unknown scaled_when is refused", c == 1 and "scaled_when" in e, e)
+
+    # A database: its attribute bytes are the ratings themselves.
+    c, o, e = run(app, "--schema", schema_path, "--database", data, "--search", "player", "--list-columns",
+                  "--format", "tsv")
+    check("search: database columns have no ratings", c == 0 and "finishing\tu8\n" in o, o[:300] + e)
+    c, o, e = run(app, "--schema", schema_path, "--database", data, "--search", "team", "--columns", "row,name",
+                  "--format", "tsv")
+    check("search: teams of a database", c == 0 and o == "row\tname\n0\tclub 0\n1\tclub 1\n2\tclub 2\n3\tclub 3\n",
+          repr(o) + e)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ It will have two modes:
 - Scout mode searches the players, staff and clubs of a save or a database. It only reads.
 - Edit mode changes a save or a database and writes the result to a new file or folder. Your original save stays as it is.
 
-This is an early build. It opens a window and reads saves and databases from the command line. Scout mode comes in the first beta, and Edit mode in a second beta.
+This is an early build. It opens a window, and its command line reads saves and databases and searches them. Scout mode screens come in the first beta, and Edit mode in a second beta.
 
 ## Which game releases it supports
 
@@ -56,6 +56,50 @@ Values in the output:
 
 Exit codes: 0 when it worked, 1 when a file is refused or cannot be read, 2 for a wrong command.
 
+## Search
+
+`--search` searches the players, the staff or the teams of a save or a database, and prints a table.
+
+```
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --where "nation=England" --where "age<=21" --sort -potential_ability --limit 20
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --where "left_side>=15" --where "wing_back>=15" --columns default,pace,crossing
+bosman-editor --schema <game folder> --save Arsenal.sav --search staff --where "club_job=1" --sort -current_ability --csv managers.csv
+bosman-editor --schema <game folder> --save Arsenal.sav --search team --where "nation=Italy" --sort -reputation
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --compare 70593 73319
+```
+
+| Option | What it does |
+|---|---|
+| `--search player`, `staff` or `team` | A player is a person with player data. A staff member is a person with non-player data, such as a manager, coach or scout. A person with both is in both searches. A team is a club or a national team |
+| `--where <filter>` | A column, an operator and a value. Give `--where` again for each filter. A row must match all of them |
+| `--columns <list>` | The columns to print, with commas between them. `default` and `hidden` are sets of columns, and `all` is every column. `+name` adds a column to the default ones |
+| `--sort <list>` | The columns to sort by, with commas between them. `-name` sorts highest first |
+| `--limit <n>` | Prints the first n rows. The last line still gives the number found |
+| `--compare <row> <row>` | Prints two rows side by side, with every column (or the `--columns` you give) and the difference of each number |
+| `--csv <file>` | Writes the result or the comparison to a CSV file, in UTF-8 |
+| `--list-columns` | Lists the columns of the search with their types |
+| `--format tsv` or `csv` | Prints tab-separated or CSV lines in place of the table |
+
+Columns:
+
+- `row` is the row of the person or the team. `--dump staff <row>` and `--dump club <row>` print the whole record, and `--compare` takes these rows.
+- `name` is the person's name: the common name when there is one, else the first and second names.
+- Every field of the record has a column of its name. For a player, that includes the fields of the player data: current and potential ability, the three reputations, the position and side ratings and each attribute. For a staff member, it includes the fields of the non-player data.
+- A link prints the name of the record it points to, so `club` and `nation` print names. A path follows links: `club.reputation`, `club.division`, `club.nation`, `manager.nation` for a team.
+- In a save, the game keeps some attributes relative to the current ability. The schema file says which and how the game turns them into the rating of 1 to 20 that it shows, and the search shows and filters that rating. In a database, the attribute bytes are the ratings themselves, 0 to 20, where 0 means random.
+- `default` for players: row, name, age, nation, club, current and potential ability, current reputation, value and wage. `hidden` for players and staff: current and potential ability, the hidden attributes and the eight personality values.
+
+Filters:
+
+- The operators are `=`, `!=`, `<`, `<=`, `>`, `>=`, and `~` for "contains". Put the filter in quotes, because the shell reads `<` and `>`.
+- A number column takes a number. A text column matches with case and accents ignored, so `name=muller` finds "Müller". A `|` between texts means any of them: `nation=Wales|Scotland`.
+- A date is `YYYY-MM-DD` and compares as text: `born>=1990-01-01`.
+- A row with no value for a column (a player with no club, for example) matches only `!=`.
+
+Contract and release clause filters come in a later build, when the schema file describes `contract.dat`. A wage is the one the staff record holds, and many players there hold 0.
+
+The search only reads. `--csv` refuses a file name that ends in `.sav`, `.dat` or `.json`.
+
 ## Building
 
 You need CMake 3.16 or later, a C11 compiler, a C++17 compiler and SDL2. To build the command line alone, with no SDL2 or C++, add `-DBOSMAN_UI=OFF`.
@@ -71,7 +115,7 @@ ctest --test-dir build/mac
 
 Homebrew's SDL2 needs the newest macOS, so a build to share uses `tools/mac/build.sh` with an SDL2 built from its source release for macOS 11 and later. For Windows, `tools/windows/build.sh` cross-compiles with mingw-w64 and the SDL2 mingw development release. For Linux, `tools/linux/build.sh` builds and tests in an Ubuntu 22.04 container. Each script explains its options at the top.
 
-The tests need Python 3. Two of them compare the app's output with values that the game itself loaded from a 2008 save and from its Data folder. Give those files with `-DBOSMAN_TEST_SAVE=<save>` and `-DBOSMAN_TEST_DATA=<Data folder>`, or the two tests skip.
+The tests need Python 3. Three of them compare the app's output with values that the game itself loaded from a 2008 save and from its Data folder: a sample of records, and the results of 100 searches, 4 CSV files and 4 comparisons. Give those files with `-DBOSMAN_TEST_SAVE=<save>` and `-DBOSMAN_TEST_DATA=<Data folder>`, or the tests skip.
 
 ## Licence
 

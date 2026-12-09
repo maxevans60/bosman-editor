@@ -4,7 +4,8 @@
 # Usage: tools/linux/build.sh [--out <folder>] [--save <cp-2008.sav>] [--data <Data folder>] [--windows <folder>]
 #   --out      gets bosman-editor, bosman-editor-cli and libSDL2-2.0.so.0 (default build/linux/out)
 #   --save     the save of the test sample_save, --data the Data folder of sample_database (each skips without it)
-#   --windows  a folder from tools/windows/build.sh: its bosman-editor-cli.exe also runs the test cli under Wine
+#   --windows  a folder from tools/windows/build.sh: its bosman-editor-cli.exe also runs the tests cli and, with
+#              --save, the search test under Wine
 # Needs Docker (on a Mac, Colima: colima start --arch aarch64 --cpu 6 --memory 8 --vm-type vz --vz-rosetta).
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

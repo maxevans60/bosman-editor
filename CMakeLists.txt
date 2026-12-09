@@ -24,6 +24,7 @@ add_library(bosman_core STATIC
     src/core/files.c
     src/core/json.c
     src/core/schema.c
+    src/core/search.c
     src/core/text.c)
 target_include_directories(bosman_core PUBLIC src/core)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -105,7 +106,12 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME sample_database COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/sample_test.py
              $<TARGET_FILE:bosman-editor-cli> ${SCHEMA} --database "${BOSMAN_TEST_DATA}"
              ${CMAKE_SOURCE_DIR}/tests/expected/game-data-loader-sample.tsv 8792824b6ca5ec1b4f79bd7ab35041fa)
-    set_tests_properties(sample_save sample_database PROPERTIES SKIP_RETURN_CODE 77)
+    # Scout search (slice 5): each search, CSV file and comparison on cp-2008.sav against the results that
+    # tools/make_search_expected.py finds in the game's own values.
+    add_test(NAME search_save COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/search_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${SCHEMA} "${BOSMAN_TEST_SAVE}"
+             ${CMAKE_SOURCE_DIR}/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6)
+    set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
     # The window opens, draws 30 frames and closes (no screen needed).

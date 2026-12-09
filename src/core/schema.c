@@ -160,6 +160,84 @@ static int parse_int_list(ctx *c, const json_value *j, const char *where, int **
     return 1;
 }
 
+static int is_integer(const schema_field *f) {
+    return f && f->count == 1 && f->type >= FIELD_S8 && f->type <= FIELD_U32;
+}
+
+static int parse_ratings(ctx *c, schema_table *t, const json_value *j) {
+    const schema_record *r = t->save_record;
+    if (j->kind != JSON_OBJECT) {
+        bad(c, "the ratings of table %s are not an object", t->name);
+        return 0;
+    }
+    const char *type = json_string(json_get(j, "type"));
+    if (!type || strcmp(type, "s8") != 0) {
+        bad(c, "the ratings of table %s have a raw type other than s8", t->name);
+        return 0;
+    }
+    schema_ratings *q = calloc(1, sizeof *q);
+    if (!q) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    t->save_ratings = q;
+    const char *ability = json_string(json_get(j, "ability")), *when = json_string(json_get(j, "when_field"));
+    q->ability = ability ? schema_find_field(r, ability) : NULL;
+    q->when_field = when ? schema_find_field(r, when) : NULL;
+    if (!is_integer(q->ability) || !is_integer(q->when_field)) {
+        bad(c, "the ratings of table %s name no whole-number ability or when_field of record %s", t->name, r->name);
+        return 0;
+    }
+    static const char *const KEYS[] = {"base", "scale", "raw_factor", "square", "times", "add", "min", "max",
+                                       "scaled_ability"};
+    double *vals[] = {&q->base, &q->scale, &q->raw_factor, &q->square, &q->times, &q->add, &q->min, &q->max,
+                      &q->scaled_ability};
+    for (size_t k = 0; k < sizeof KEYS / sizeof *KEYS; k++) {
+        const json_value *v = json_get(j, KEYS[k]);
+        if (!v || v->kind != JSON_NUMBER) {
+            bad(c, "the ratings of table %s have no number \"%s\"", t->name, KEYS[k]);
+            return 0;
+        }
+        *vals[k] = v->number;
+    }
+    if (!(q->min <= q->max)) {
+        bad(c, "the ratings of table %s have a min above the max", t->name);
+        return 0;
+    }
+    const json_value *fields = json_get(j, "fields");
+    if (!fields || fields->kind != JSON_ARRAY) {
+        bad(c, "the ratings of table %s have no fields", t->name);
+        return 0;
+    }
+    q->fields = calloc(fields->count ? fields->count : 1, sizeof *q->fields);
+    if (!q->fields) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    for (size_t k = 0; k < fields->count; k++) {
+        const json_value *e = &fields->items[k];
+        const char *name = json_string(json_get(e, "name"));
+        schema_rating_field *rf = &q->fields[q->field_count++];
+        rf->field = name ? schema_find_field(r, name) : NULL;
+        if (!rf->field || rf->field->size != 1 || rf->field->count != 1) {
+            bad(c, "a rating of table %s names no 1-byte field of record %s", t->name, r->name);
+            return 0;
+        }
+        const json_value *sw = json_get(e, "scaled_when");
+        if (!sw || sw->kind == JSON_NULL)
+            continue;
+        const json_value *eq = json_get(sw, "equals"), *below = json_get(sw, "below");
+        if (sw->kind != JSON_OBJECT || (eq != NULL) == (below != NULL) ||
+            (eq ? eq : below)->kind != JSON_NUMBER) {
+            bad(c, "the rating of %s in table %s has a scaled_when this app does not know", name, t->name);
+            return 0;
+        }
+        rf->scaled_when = eq ? RATING_EQUALS : RATING_BELOW;
+        rf->scaled_value = (eq ? eq : below)->number;
+    }
+    return 1;
+}
+
 static int parse_tables(ctx *c, schema *s, const json_value *tables) {
     if (!tables || tables->kind != JSON_OBJECT) {
         bad(c, "it has no tables");
@@ -210,6 +288,9 @@ static int parse_tables(ctx *c, schema *s, const json_value *tables) {
                 }
                 t->parts[t->part_count++] = str_copy(p);
             }
+            const json_value *ratings = json_get(sv, "ratings");
+            if (ratings && ratings->kind != JSON_NULL && !parse_ratings(c, t, ratings))
+                return 0;
         }
     }
     /* Each link must point to a table. */
@@ -448,6 +529,9 @@ void schema_free(schema *s) {
         for (int k = 0; k < t->part_count; k++)
             free(t->parts[k]);
         free(t->parts);
+        if (t->save_ratings)
+            free(t->save_ratings->fields);
+        free(t->save_ratings);
     }
     free(s->tables);
     for (int i = 0; i < s->table_id_count; i++)
@@ -487,5 +571,14 @@ const schema_table_id *schema_find_table_id(const schema *s, int table_id) {
     for (int i = 0; i < s->table_id_count; i++)
         if (s->table_ids[i].table_id == table_id)
             return &s->table_ids[i];
+    return NULL;
+}
+
+const schema_rating_field *schema_rating_of(const schema_table *t, const schema_field *f) {
+    if (!t->save_ratings)
+        return NULL;
+    for (int i = 0; i < t->save_ratings->field_count; i++)
+        if (t->save_ratings->fields[i].field == f)
+            return &t->save_ratings->fields[i];
     return NULL;
 }

@@ -4,6 +4,7 @@
 #define BOSMAN_FILES_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 enum { PATH_NONE = 0, PATH_FILE = 1, PATH_FOLDER = 2, PATH_OTHER = 3 };
 
@@ -12,6 +13,9 @@ int path_kind(const char *path);
 
 /* Reads a whole regular file. Returns NULL on an error, with a reason for the player in why. The caller frees. */
 unsigned char *read_file(const char *path, size_t *size, char *why, size_t why_size);
+
+/* Opens a file to write, binary. NULL on an error (errno says why). */
+FILE *open_write(const char *path);
 
 /* The path of the entry of folder whose name equals name with ASCII case ignored, or NULL. The caller frees. */
 char *find_in_folder(const char *folder, const char *name);

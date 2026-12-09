@@ -30,6 +30,24 @@ typedef struct {
     schema_field *fields;
 } schema_record;
 
+/* One attribute that a save holds relative to an ability (the "ratings" of a table's save section). */
+typedef struct {
+    const schema_field *field;
+    int scaled_when; /* RATING_ALWAYS_FULL, RATING_EQUALS or RATING_BELOW: when the ability is scaled */
+    double scaled_value;
+} schema_rating_field;
+
+enum { RATING_ALWAYS_FULL = 0, RATING_EQUALS = 1, RATING_BELOW = 2 };
+
+/* x = base + scale (raw_factor raw + a), rating = trunc(clamp((x + square x x) times + add, min, max)), where a is the
+ * ability, or the ability times scaled_ability when the field's condition on when_field holds. raw is s8. */
+typedef struct {
+    const schema_field *ability, *when_field;
+    double base, scale, raw_factor, square, times, add, min, max, scaled_ability;
+    int field_count;
+    schema_rating_field *fields;
+} schema_ratings;
+
 typedef struct {
     char *name;
     const schema_record *database_record; /* NULL: not in a database */
@@ -38,6 +56,7 @@ typedef struct {
     const schema_record *save_record; /* NULL: not in a save */
     int part_count;
     char **parts;
+    schema_ratings *save_ratings; /* NULL: the save holds every field as its type says */
 } schema_table;
 
 typedef struct {
@@ -83,5 +102,7 @@ const schema_table *schema_find_table(const schema *s, const char *name);
 const schema_record *schema_find_record(const schema *s, const char *name);
 const schema_field *schema_find_field(const schema_record *r, const char *name);
 const schema_table_id *schema_find_table_id(const schema *s, int table_id);
+/* The rating rule of a field of a table's save record, or NULL. */
+const schema_rating_field *schema_rating_of(const schema_table *t, const schema_field *f);
 
 #endif

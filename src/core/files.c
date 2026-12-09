@@ -111,6 +111,17 @@ static FILE *open_read(const char *path) {
 #endif
 }
 
+FILE *open_write(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide(path);
+    FILE *f = w ? _wfopen(w, L"wb") : NULL;
+    free(w);
+    return f;
+#else
+    return fopen(path, "wb");
+#endif
+}
+
 unsigned char *read_file(const char *path, size_t *size, char *why, size_t why_size) {
     int kind = path_kind(path);
     if (kind != PATH_FILE) {
