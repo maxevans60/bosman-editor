@@ -20,9 +20,10 @@ static const int OP_COUNT = (int)(sizeof OPS / sizeof *OPS);
 
 static const char *const KIND_TITLES[] = {"Players", "Staff", "Teams"};
 static const char *const KIND_ROWS[] = {"players", "staff", "teams"};
-// The window's usual columns of each kind. The core's "default" set stays for the command line.
-static const char *const USUAL_COLUMNS[] = {"name,age,nation,club,current_ability,potential_ability,value",
-                                            "name,age,nation,club,current_ability,potential_ability,wage",
+// The window's usual columns of each kind. The core's "default" set stays for the command line. A file with no
+// contracts (a database) shows the staff record's wage in place of the contract's (ScoutApp::usual_columns).
+static const char *const USUAL_COLUMNS[] = {"name,age,nation,club,current_ability,potential_ability,value,contract.wage",
+                                            "name,age,nation,club,current_ability,potential_ability,contract.wage",
                                             "name,nation,division,reputation"};
 
 inline std::string base_name(const std::string &path) {

@@ -16,6 +16,7 @@
 #include "theme.h"
 
 extern "C" {
+#include "files.h"
 #include "version.h"
 }
 
@@ -502,6 +503,27 @@ void ScoutApp::open_export() {
                      std::string(KIND_TITLES[kind_]) + " search.csv");
 }
 
+void ScoutApp::open_list_export() {
+    // The game's search folder, where its Load looks, when the game has made its user folder.
+    std::string start = last_list_folder_;
+    if (start.empty()) {
+        char *game = game_search_folder();
+        if (game) {
+            std::string folder = game, up = folder_of(folder);
+            char why[256];
+            if (path_kind(folder.c_str()) == PATH_FOLDER ||
+                (path_kind(up.c_str()) == PATH_FOLDER && make_folders(folder.c_str(), why, sizeof why) == 0))
+                start = folder;
+            free(game);
+        }
+    }
+    if (start.empty())
+        start = folder_of(trim(data_));
+    dialog_.show(FileDialog::SAVE_FILE, "Export list for the game", start, ".pls", "",
+                 [this](const std::string &p) { export_list(p, false); },
+                 std::string(KIND_TITLES[kind_]) + " list.pls");
+}
+
 void ScoutApp::draw_scout() {
     keys();
     ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -881,14 +903,20 @@ void ScoutApp::draw_toolbar() {
     };
     float rows_w = 16.0f + measure(fonts.medium, "Rows").x + 18.0f + measure(fonts.body, limit_text.c_str()).x;
     float right = at.x + w - 12.0f;
-    bool compact = right - (bw(ICON_DOWNLOAD, "Export CSV") + bw(ICON_COMPARE, cmp_full.c_str()) + rows_w +
-                            bw(ICON_COLUMNS, "Columns") + 24.0f) < x + 160.0f;
+    // Export list: a short list file for the game, from a save's players or staff.
+    bool lists = kind_ != SEARCH_TEAM;
+    bool compact = right - (bw(ICON_DOWNLOAD, "Export CSV") + (lists ? bw(ICON_LIST_CHECKS, "Export list") + 8.0f : 0.0f) +
+                            bw(ICON_COMPARE, cmp_full.c_str()) + rows_w + bw(ICON_COLUMNS, "Columns") + 24.0f) <
+                   x + 160.0f;
     const char *export_label = compact ? "##export" : "Export CSV", *col_label = compact ? "##columns" : "Columns";
+    const char *list_label = compact ? "##list" : "Export list";
     std::string cmp = compact ? cmp_short + "##compare" : cmp_full;
     float export_w = compact ? 28.0f : bw(ICON_DOWNLOAD, "Export CSV");
+    float list_w = !lists ? 0.0f : compact ? 28.0f : bw(ICON_LIST_CHECKS, "Export list");
     float cmp_w = bw(ICON_COMPARE, compact ? cmp_short.c_str() : cmp_full.c_str());
     float col_w = compact ? 28.0f : bw(ICON_COLUMNS, "Columns");
-    float ex = right - export_w, cx = ex - 8.0f - cmp_w, rx = cx - 8.0f - rows_w, kx = rx - 8.0f - col_w;
+    float ex = right - export_w, lx = ex - (lists ? 8.0f + list_w : 0.0f), cx = lx - 8.0f - cmp_w,
+          rx = cx - 8.0f - rows_w, kx = rx - 8.0f - col_w;
     float find_w = std::min(160.0f, kx - 12.0f - x);
     if (find_w >= 60.0f) {
         ImGui::SetCursorScreenPos(ImVec2(x, y));
@@ -979,6 +1007,15 @@ void ScoutApp::draw_toolbar() {
             compare_open_ = true;
         }
         tip(ticked_.size() == 2 ? "Compare the two ticked rows" : "Tick two rows to compare them");
+    }
+    if (lists) {
+        bool save = opened_ && opened_->d.is_save;
+        ImGui::SetCursorScreenPos(ImVec2(lx, y));
+        if (button(ICON_LIST_CHECKS, list_label, has_result_ && save, false, list_w))
+            open_list_export();
+        tip(!save ? "Open a save to make a list for the game's Short List"
+                  : compact ? "Export list\nThe players, for the game's Short List"
+                            : "The players, as a file the game's Short List loads");
     }
     ImGui::SetCursorScreenPos(ImVec2(ex, y));
     if (button(ICON_DOWNLOAD, export_label, has_result_, false, export_w))
@@ -1381,17 +1418,26 @@ void ScoutApp::draw_drawer() {
     tip("Close\nEsc");
 
     // Key facts in four columns.
-    static const char *const PLAYER[] = {"age", "nation", "born", "date_joined", "value", "wage", "contract_end",
-                                         "current_reputation", nullptr};
-    static const char *const STAFF[] = {"age", "nation", "born", "date_joined", "wage", "contract_end",
+    // The contract's wage and end, which the game shows, or the staff record's in a file with no contracts.
+    static const char *const PLAYER[] = {"age", "nation", "born", "date_joined", "value", "contract.wage",
+                                         "contract.end_date", "current_reputation", "contract.release_clause",
+                                         "contract.type", "loan.club", "loan.end_date", nullptr};
+    static const char *const STAFF[] = {"age", "nation", "born", "date_joined", "contract.wage", "contract.end_date",
                                         "current_reputation", "nation2", nullptr};
     static const char *const TEAM[] = {"nation", "division", "reputation", "short_name", nullptr};
-    const char *const *keys = kind_ == SEARCH_PLAYER ? PLAYER : kind_ == SEARCH_STAFF ? STAFF : TEAM;
+    const char *const *list = kind_ == SEARCH_PLAYER ? PLAYER : kind_ == SEARCH_STAFF ? STAFF : TEAM;
+    std::vector<const char *> keys;
+    for (int i = 0; list[i]; i++) {
+        const char *key = list[i];
+        if (all_index_.find(key) == all_index_.end())
+            key = std::strcmp(key, "contract.wage") == 0 ? "wage" : std::strcmp(key, "contract.end_date") == 0 ? "contract_end" : nullptr;
+        if (key && all_index_.find(key) != all_index_.end())
+            keys.push_back(key);
+    }
+    keys.push_back(nullptr);
     float y = after + 10.0f, cw = (w - 32.0f - 30.0f) / 4.0f;
     int k = 0;
     for (int i = 0; keys[i]; i++) {
-        if (all_index_.find(keys[i]) == all_index_.end())
-            continue;
         float x = at.x + 16.0f + (float)(k % 4) * (cw + 10.0f), yy = y + (float)(k / 4) * 38.0f;
         std::string label = column_label(keys[i]), v = value_text(keys[i], row);
         put(fonts.small, ImVec2(x, yy), FAINT, label.c_str());
@@ -1689,22 +1735,29 @@ void ScoutApp::draw_compare() {
     dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
 
     // Key facts: "a vs b".
-    static const char *const PLAYER[] = {"age", "nation", "value", "wage", "contract_end", "current_reputation",
-                                         nullptr};
+    static const char *const PLAYER[] = {"age", "nation", "value", "contract.wage", "contract.end_date",
+                                         "current_reputation", nullptr};
     static const char *const TEAM[] = {"nation", "division", "reputation", nullptr};
-    static const char *const STAFF[] = {"age", "nation", "club", "wage", "contract_end", "current_reputation",
-                                        nullptr};
-    const char *const *keys = players ? PLAYER : people ? STAFF : TEAM;
+    static const char *const STAFF[] = {"age", "nation", "club", "contract.wage", "contract.end_date",
+                                        "current_reputation", nullptr};
+    const char *const *list = players ? PLAYER : people ? STAFF : TEAM;
+    std::vector<const char *> keys;
+    for (int i = 0; list[i]; i++) {
+        const char *key = list[i];
+        if (!all_index_.count(key))
+            key = std::strcmp(key, "contract.wage") == 0 ? "wage" : std::strcmp(key, "contract.end_date") == 0 ? "contract_end" : nullptr;
+        if (key && all_index_.count(key))
+            keys.push_back(key);
+    }
+    keys.push_back(nullptr);
     float fw = (w - 40.0f) / 6.0f;
     int n = 0;
     for (int i = 0; keys[i]; i++) {
-        if (!all_index_.count(keys[i]))
-            continue;
         float fx = at.x + 20.0f + (float)n * fw;
         std::string label = column_label(keys[i]);
         put(fonts.small, ImVec2(fx, y + 10.0f), FAINT, label.c_str());
         std::string a = value_text(keys[i], compare_[0]), b = value_text(keys[i], compare_[1]);
-        if (std::strcmp(keys[i], "contract_end") == 0) {
+        if (std::strcmp(keys[i], "contract_end") == 0 || std::strcmp(keys[i], "contract.end_date") == 0) {
             a = a.size() >= 4 ? a.substr(a.size() - 4) : a; // the year
             b = b.size() >= 4 ? b.substr(b.size() - 4) : b;
         }
@@ -1912,7 +1965,7 @@ void ScoutApp::draw_modals() {
     if (!confirm_delete_.empty() && !ImGui::IsPopupOpen("Delete the saved search?##modal"))
         ImGui::OpenPopup("Delete the saved search?##modal");
     if (confirm_csv_) {
-        ImGui::OpenPopup("Replace the CSV file?##modal");
+        ImGui::OpenPopup("Replace the file?##modal");
         confirm_csv_ = false;
     }
     if (begin_modal("Save search##modal")) {
@@ -1961,13 +2014,15 @@ void ScoutApp::draw_modals() {
         }
         ImGui::EndPopup();
     }
-    if (begin_modal("Replace the CSV file?##modal")) {
+    if (begin_modal("Replace the file?##modal")) {
         std::string q = base_name(csv_path_) + " is there already.";
         text(fonts.body, INK2, q.c_str());
         int a = modal_buttons("Replace", "Cancel");
         if (a == 1) {
             ImGui::CloseCurrentPopup();
-            if (csv_is_compare_)
+            if (csv_is_list_)
+                export_list(csv_path_, true);
+            else if (csv_is_compare_)
                 export_compare_csv(csv_path_, true);
             else
                 export_csv(csv_path_, true);

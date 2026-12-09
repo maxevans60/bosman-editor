@@ -30,6 +30,13 @@ void field_value(dataset *d, const schema_field *f, const unsigned char *rec, ch
             n += (size_t)snprintf(out + n, out_size - n, "%02x", p[i]);
         return;
     }
+    if (f->has_none && f->count == 1 && f->size == 4 && f->type == FIELD_S32) {
+        int32_t v = (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
+        if (v == f->none_value) {
+            snprintf(out, out_size, "none");
+            return;
+        }
+    }
     int width = f->size / f->count; /* a date is 8 bytes, as are s64 and f64 */
     for (int k = 0; k < f->count; k++) {
         const unsigned char *b = p + (size_t)k * (size_t)width;
@@ -123,6 +130,20 @@ int dump_row(FILE *out, dataset *d, int table, long row, dump_format format, cha
         } else {
             fprintf(out, "  %-22s %-6s %s\n", f->name, f->type_name, value);
         }
+    }
+    /* The links the app works out (a person's contract and loan contract). */
+    const schema_field *links[DATASET_MAX_VIRTUAL];
+    int n = dataset_virtual_fields(d, table, links, DATASET_MAX_VIRTUAL);
+    for (int i = 0; i < n && i < DATASET_MAX_VIRTUAL; i++) {
+        int32_t v = dataset_link(d, table, row, rec, links[i]);
+        if (v < 0)
+            snprintf(value, sizeof value, "none");
+        else
+            snprintf(value, sizeof value, "%ld", (long)v);
+        if (format == DUMP_TSV)
+            fprintf(out, "%s\t%s\n", links[i]->name, value);
+        else
+            fprintf(out, "  %-22s %-6s %s %s\n", links[i]->name, "link", links[i]->target, value);
     }
     return 0;
 }

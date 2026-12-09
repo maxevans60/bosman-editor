@@ -83,6 +83,7 @@ class ScoutApp {
     void execute();
     void free_results();
     std::string columns_text();
+    std::string usual_columns();
     std::string shown_columns_list() const;
     std::vector<int> shown_order() const;
     std::vector<int> shown_order_all() const;
@@ -95,6 +96,8 @@ class ScoutApp {
     void refresh_saved(bool counts = true);
     void export_csv(const std::string &path, bool replace);
     void export_compare_csv(const std::string &path, bool replace);
+    void export_list(const std::string &path, bool replace);
+    void open_list_export();
     long count_saved(const saved_search &q);
     void count_kinds();
     std::string row_label(long row);
@@ -170,8 +173,8 @@ class ScoutApp {
 
     // CSV
     std::string csv_path_, csv_message_, csv_error_;
-    bool confirm_csv_ = false, csv_is_compare_ = false;
-    std::string last_csv_folder_;
+    bool confirm_csv_ = false, csv_is_compare_ = false, csv_is_list_ = false;
+    std::string last_csv_folder_, last_list_folder_;
 
     // The column chooser of a filter row
     int choosing_filter_ = -1;

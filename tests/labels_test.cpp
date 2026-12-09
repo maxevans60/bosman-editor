@@ -33,7 +33,15 @@ int main() {
     same(column_label("nation"), "Nation", "nation");
     same(column_label("club"), "Club", "club");
     same(column_label("value"), "Value", "value");
-    same(column_label("wage"), "Wage", "wage");
+    // The wage the game shows is the contract's; the staff record's is a copy (slice 7).
+    same(column_label("contract.wage"), "Wage", "contract wage");
+    same(column_label("wage"), "Record wage", "record wage");
+    same(column_label("contract_end"), "Record contract end", "record contract end");
+    same(column_label("contract.end_date"), "Contract ends", "contract ends");
+    same(column_label("contract.release_clause"), "Release clause", "release clause");
+    same(column_label("contract.clauses"), "Release clauses", "clauses");
+    same(column_label("loan.club"), "Loan club", "loan club");
+    same(column_label("contract.unknown_36"), "Contract unknown_36", "unknown contract field");
     // The game's own names for four attributes (cm0102-mac docs/research/2026-10-21-goalkeeper-attributes.md).
     same(column_label("vision"), "Creativity", "vision");
     same(column_label("movement"), "Off the ball", "movement");
@@ -56,11 +64,13 @@ int main() {
 
     // Fields with no known meaning.
     const char *unknown[] = {"b22", "d29", "b5e", "b6d", "unknown_037", "unknown_0", "comp_060", "stadium_06e",
-                             "stadium_48", "clubs_0b3", "staff_09b", "club.b22", "b22.name"};
+                             "stadium_48", "clubs_0b3", "staff_09b", "club.b22", "b22.name", "contract.unknown_3a",
+                             "contract.type_and_flags", "contract.transfer_status", "contract.event_flags"};
     for (const char *n : unknown)
         is(column_unknown(n), true, n);
     const char *known[] = {"age", "nation2", "potential_ability", "nation_id", "b", "bed", "club.reputation", "row",
-                           "name", "magic", "this_month_tv_revenue", "first_name", "free_kicks", "one_on_ones"};
+                           "name", "magic", "this_month_tv_revenue", "first_name", "free_kicks", "one_on_ones",
+                           "contract.wage", "contract.clauses", "contract.transfer_listed", "loan.end_date"};
     for (const char *n : known)
         is(column_unknown(n), false, n);
 
@@ -108,6 +118,9 @@ int main() {
     same(money_text(9960), "£10K", "ten thousand");
     same(money_text(0), "£0", "nothing");
     same(money_text(-1500000), "-£1.5M", "below nothing");
+    is(is_money("contract.wage") && is_money("loan.wage") && is_money("contract.release_clause") &&
+           is_money("wage") && is_money("value"), true, "money columns");
+    is(is_money("contract.end_date") || is_money("contract.type") || is_money("age"), false, "not money");
     same(date_text("1985-02-05"), "5 Feb 1985", "date");
     same(date_text("2014-07-01"), "1 Jul 2014", "date 2");
     same(date_text("not a date"), "not a date", "not a date");
@@ -125,6 +138,11 @@ int main() {
     is(std::strstr(column_tip("dirtiness"), "Lower is better") != nullptr, true, "dirtiness tip");
     is(column_tip("b22") == nullptr, true, "unknown has no tip");
     is(column_tip("club.reputation") == nullptr, true, "path has no tip");
+    is(column_tip("contract.wage") != nullptr && std::strstr(column_tip("contract.wage"), "game shows") != nullptr,
+       true, "contract wage tip");
+    is(column_tip("wage") != nullptr && std::strstr(column_tip("wage"), "contract") != nullptr, true,
+       "record wage tip points to the contract");
+    is(column_tip("contract.release_clause") != nullptr && column_tip("loan.club") != nullptr, true, "path tips");
 
     std::printf("%d of %d checks pass\n", checks - failed, checks);
     return failed ? 1 : 0;

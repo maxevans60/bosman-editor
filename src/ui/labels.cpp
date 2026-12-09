@@ -21,13 +21,82 @@ static const struct {
     {"free_kicks", "Set pieces"},
     {"club_job", "Job at club"},
     {"nation2", "Second nation"},
-    {"contract_end", "Contract ends"},
+    {"contract_end", "Record contract end"},
+    {"wage", "Record wage"},
     {"date_joined", "Joined"},
     {"born", "Born"},
     {"national_club", "National team"},
     {"national_job", "National team job"},
     {"non_player", "Staff record"},
     {"prefs", "Preferences"},
+};
+
+// Labels of paths into the person's contract (contract.dat). The wage and contract dates the game shows are the
+// contract's; the staff record's wage and contract_end are copies that the game does not show.
+static const struct {
+    const char *name, *label;
+} PATH_LABELS[] = {
+    {"contract.wage", "Wage"},
+    {"contract.end_date", "Contract ends"},
+    {"contract.start_date", "Contract started"},
+    {"contract.type", "Contract type"},
+    {"contract.club", "Contract club"},
+    {"contract.release_clause", "Release clause"},
+    {"contract.release_clause_fee", "Clause fee"},
+    {"contract.clauses", "Release clauses"},
+    {"contract.signing_on_fee", "Signing-on fee"},
+    {"contract.goal_bonus", "Goal bonus"},
+    {"contract.assist_bonus", "Assist bonus"},
+    {"contract.clean_sheet_bonus", "Clean sheet bonus"},
+    {"contract.clause_non_promotion", "Non-promotion clause"},
+    {"contract.clause_minimum_fee", "Minimum fee clause"},
+    {"contract.clause_non_playing", "Non-playing clause"},
+    {"contract.clause_relegation", "Relegation clause"},
+    {"contract.clause_manager_job", "Manager job clause"},
+    {"contract.transfer_listed", "Transfer listed"},
+    {"contract.loan_listed", "Loan listed"},
+    {"contract.happiness", "Contract happiness"},
+    {"contract.leaving_on_free", "Leaving on a free"},
+    {"loan.club", "Loan club"},
+    {"loan.wage", "Loan wage"},
+    {"loan.start_date", "Loan started"},
+    {"loan.end_date", "Loan ends"},
+};
+
+// Raw flag bytes of a contract: their bits have names in other columns, so they are hidden with the unknown fields.
+static const char *const RAW_FLAGS[] = {"contract.type_and_flags", "contract.transfer_status",
+                                        "contract.squad_status_and_fluency", "contract.event_flags",
+                                        "contract.grievance_flags", "loan.type_and_flags", nullptr};
+
+// What each path means, as TIPS below does for a field.
+static const struct {
+    const char *name, *tip;
+} PATH_TIPS[] = {
+    {"contract.wage", "Wage a week in pounds, from the contract. The game shows this one."},
+    {"contract.end_date", "Date the contract ends"},
+    {"contract.start_date", "Date the contract started"},
+    {"contract.type", "Rolling, normal, expired, free, trial or loan"},
+    {"contract.club", "Club that holds the contract"},
+    {"contract.release_clause", "Fee at which a release clause in the contract lets the player go"},
+    {"contract.clauses", "Release clauses in the contract: relegation, non-promotion and more"},
+    {"contract.release_clause_fee", "Fee the contract keeps, also when no clause uses it"},
+    {"contract.signing_on_fee", "Fee paid when the contract was signed"},
+    {"contract.goal_bonus", "Paid for each goal"},
+    {"contract.assist_bonus", "Paid for each assist"},
+    {"contract.clean_sheet_bonus", "Paid for each clean sheet"},
+    {"contract.clause_non_promotion", "1 in the contract, 2 used"},
+    {"contract.clause_minimum_fee", "1 in the contract, 2 used"},
+    {"contract.clause_non_playing", "1 in the contract, 2 used"},
+    {"contract.clause_relegation", "1 in the contract, 2 used"},
+    {"contract.clause_manager_job", "1 in the contract, 2 used"},
+    {"contract.transfer_listed", "1 when the club has listed the player for transfer"},
+    {"contract.loan_listed", "1 when the club has listed the player for loan"},
+    {"contract.happiness", "-100 to 100. The game never shows it."},
+    {"contract.leaving_on_free", "1 when the player leaves on a free at the end of the contract"},
+    {"loan.club", "Club the player is on loan at"},
+    {"loan.wage", "Wage a week in pounds on the loan contract"},
+    {"loan.start_date", "Date the loan started"},
+    {"loan.end_date", "Date the loan ends"},
 };
 
 // What each value means, in one short sentence, for the headings and the details. A field with no entry has no
@@ -42,8 +111,8 @@ static const struct {
     {"club_job", "Job at the club, as the game's job number"},
     {"born", "Date of birth"},
     {"date_joined", "Date the person joined the club"},
-    {"contract_end", "Date the contract ends"},
-    {"wage", "Wage a week in pounds"},
+    {"contract_end", "The staff record's copy. The game shows the contract's date."},
+    {"wage", "The staff record's copy. The game shows the contract's wage."},
     {"value", "Transfer value in pounds"},
     {"current_ability", "Ability now, 1 to 200"},
     {"potential_ability", "Highest current ability the player can reach"},
@@ -152,6 +221,9 @@ static std::string words(const std::string &step, bool first) {
 }
 
 std::string column_label(const char *name) {
+    for (const auto &l : PATH_LABELS)
+        if (name && std::strcmp(name, l.name) == 0)
+            return l.label;
     std::string s = name ? name : "", out;
     size_t at = 0;
     bool first = true;
@@ -202,6 +274,9 @@ static bool step_unknown(const std::string &s) {
 }
 
 bool column_unknown(const char *name) {
+    for (int i = 0; name && RAW_FLAGS[i]; i++)
+        if (std::strcmp(name, RAW_FLAGS[i]) == 0)
+            return true;
     std::string s = name ? name : "";
     size_t at = 0;
     while (at <= s.size()) {
@@ -216,7 +291,10 @@ bool column_unknown(const char *name) {
 }
 
 const char *column_tip(const char *name) {
-    // A path such as club.reputation: the last step's meaning would mislead, so no tooltip.
+    for (const auto &t : PATH_TIPS)
+        if (name && std::strcmp(name, t.name) == 0)
+            return t.tip;
+    // Another path, such as club.reputation: the last step's meaning would mislead, so no tooltip.
     if (!name || std::strchr(name, '.'))
         return nullptr;
     for (const auto &t : TIPS)
@@ -269,7 +347,16 @@ bool is_ability(const char *name) {
     return std::strcmp(name, "current_ability") == 0 || std::strcmp(name, "potential_ability") == 0;
 }
 
-bool is_money(const char *name) { return std::strcmp(name, "value") == 0 || std::strcmp(name, "wage") == 0; }
+bool is_money(const char *name) {
+    static const char *const MONEY[] = {"value", "wage", "contract.wage", "loan.wage", "contract.release_clause",
+                                        "contract.release_clause_fee", "contract.signing_on_fee",
+                                        "contract.goal_bonus", "contract.assist_bonus", "contract.clean_sheet_bonus",
+                                        nullptr};
+    for (int i = 0; MONEY[i]; i++)
+        if (std::strcmp(name, MONEY[i]) == 0)
+            return true;
+    return false;
+}
 
 std::string money_text(double pounds) {
     char out[64];

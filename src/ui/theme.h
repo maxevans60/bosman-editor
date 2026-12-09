@@ -38,6 +38,7 @@
 #define ICON_DRIVE "\xEE\x83\xB0"
 #define ICON_CIRCLE_CHECK "\xEE\x88\xA6"
 #define ICON_ROWS "\xEE\x96\x8F"
+#define ICON_LIST_CHECKS "\xEE\x87\x90"
 
 namespace theme {
 

@@ -43,6 +43,7 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     export WINEDEBUG=-all WINEPREFIX=/work/wine
     wine wineboot --init >/dev/null 2>&1 || true
     python3 -I /src/tests/cli_test.py /work/win-cli /src/tests/data/schema-v1.json
+    python3 -I /src/tests/contracts_test.py /work/win-cli /src/tests/data/schema-v1.json
     BOSMAN_TEST_SYSTEM=windows python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
     if [ -f "$TEST_WINDOWS/labels_test.exe" ]; then wine "$TEST_WINDOWS/labels_test.exe"; fi
     if [ -n "${TEST_SAVE:-}" ]; then

@@ -456,6 +456,31 @@ char *settings_folder(char *why, size_t why_size) {
     return place;
 }
 
+char *game_search_folder(void) {
+    char *base, *place = NULL;
+#ifdef _WIN32
+    base = env_text(L"APPDATA");
+    if (base)
+        place = path_join(base, "cm0102\\search");
+#elif defined(__APPLE__)
+    base = env_text("HOME");
+    if (base)
+        place = path_join(base, "Library/Application Support/cm0102/search");
+#else
+    base = env_text("XDG_DATA_HOME");
+    if (base && base[0] == '/') {
+        place = path_join(base, "cm0102/search");
+    } else {
+        free(base);
+        base = env_text("HOME");
+        if (base)
+            place = path_join(base, ".local/share/cm0102/search");
+    }
+#endif
+    free(base);
+    return place;
+}
+
 static int make_one(const char *path) {
 #ifdef _WIN32
     wchar_t *w = wide(path);

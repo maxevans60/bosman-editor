@@ -12,8 +12,15 @@ Checks:
 - each CSV case: the app writes a CSV file, and its header and cells equal the expected ones;
 - the shown attributes: attributes 1 to 31 of every player, as the game's own getter 0x543540 gives them;
 - each compare case: the app's comparison, as CSV, holds the expected column, the two values and the difference of
-  two numbers on each line.
+  two numbers on each line;
+- the wages: every player's and staff member's contract wage and loan wage, against the wage of the contract that
+  the game's get_contract 0x4cf5a0 returns and the game's own loan link;
+- scout lists: each --pls file holds the players found, sorted by row and each once, and the file of the best 20
+  equals pls-argentina20-game.pls (beside the expected file) byte for byte but the owner name. The game wrote that
+  file with its own Save As after it loaded the app's list into the Short List of the save; the game writes the
+  human manager's name as the owner, which the save's name tables do not hold.
 """
+import struct
 import csv
 import hashlib
 import io
@@ -130,6 +137,40 @@ def main(argv):
             check("shown attributes", False, f"{len(lines) - 1} rows against {sh['count']}; sample differences "
                   f"{diff[:2]}")
 
+        # Every person's wage against the game's.
+        for kind, w in expected["wages"].items():
+            code, out, err = run(base, ["--search", kind, "--columns", "row,contract.wage,loan.wage", "--format", "tsv"])
+            lines = out.splitlines()
+            ok = code == 0 and hashlib.md5(out.encode()).hexdigest() == w["md5"] and len(lines) - 1 == w["count"]
+            if not ok:
+                got = {l.split("\t")[0]: l.split("\t")[1:] for l in lines[1:]}
+                diff = [(r, got.get(r), v) for r, v in w["sample"].items() if got.get(r) != v]
+                check(f"{kind} wages", False, f"exit {code} {err.strip()}; {len(lines) - 1} rows against "
+                      f"{w['count']}; sample differences {diff[:2]}")
+
+        # Scout lists.
+        head, owner = 0x16b, (0x6b, 0x6b + 201)
+        for k, c in enumerate(expected["pls"]):
+            path = os.path.join(tmp, f"list {k}.pls")
+            code, out, err = run(base, search_args(c) + ["--pls", path])
+            if code != 0 or not os.path.exists(path):
+                check(c["name"], False, f"exit {code}: {err.strip()}")
+                continue
+            data = open(path, "rb").read()
+            n = struct.unpack_from("<i", data, head + 4)[0]
+            rows = [struct.unpack_from("<i", data, head + 8 + i * 0x2d + 0xc)[0] for i in range(n)]
+            check(c["name"], rows == c["rows"], f"{len(rows)} rows {rows[:6]} against {len(c['rows'])} {c['rows'][:6]}")
+            check(c["name"] + " message", f"{n} players written to {path}" in out, out.strip())
+            if c.get("limit") == 20:
+                game = open(os.path.join(os.path.dirname(expected_path), "pls-argentina20-game.pls"), "rb").read()
+                # The game names a loaded list after its file: write it under the name the game read.
+                named = os.path.join(tmp, "argentina20.pls")
+                run(base, search_args(c) + ["--pls", named])
+                mine = open(named, "rb").read()
+                bad = [i for i in range(min(len(mine), len(game))) if mine[i] != game[i] and not owner[0] <= i < owner[1]]
+                check(c["name"] + " equals the game's file", len(mine) == len(game) and not bad,
+                      f"{len(mine)} bytes against {len(game)}; first differences at {bad[:5]}")
+
         # A text table of the same case prints the same rows as the tsv form.
         c = expected["cases"][0]
         code, out, err = run(base, search_args(c))
@@ -137,13 +178,14 @@ def main(argv):
                                                                     out.rstrip("\n").split(" found of ")[-1]),
               out[-200:])
 
-    total = len(expected["cases"]) + len(expected["csv"]) + len(expected["compare"])
+    total = len(expected["cases"]) + len(expected["csv"]) + len(expected["compare"]) + len(expected["pls"])
     if failures:
         print(f"FAIL  {len(failures)} checks failed ({total} cases)")
         return 1
     print(f"PASS  {len(expected['cases'])} searches, {len(expected['csv'])} CSV files, "
-          f"{len(expected['compare'])} comparisons and the 31 shown attributes of {expected['shown']['count']} "
-          "players equal the game's values")
+          f"{len(expected['compare'])} comparisons, {len(expected['pls'])} scout lists, the wages of "
+          f"{expected['wages']['player']['count']} players and {expected['wages']['staff']['count']} staff and the "
+          f"31 shown attributes of {expected['shown']['count']} players equal the game's values")
     return 0
 
 

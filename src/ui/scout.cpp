@@ -17,6 +17,7 @@
 extern "C" {
 #include "files.h"
 #include "json.h"
+#include "scoutlist.h"
 #include "version.h"
 }
 
@@ -91,6 +92,9 @@ void ScoutApp::load_window_settings() {
     const char *csv = json_string(json_get(root, "csv_folder"));
     if (csv)
         last_csv_folder_ = csv;
+    const char *list = json_string(json_get(root, "list_folder"));
+    if (list)
+        last_list_folder_ = list;
     json_free(root);
 }
 
@@ -108,6 +112,8 @@ void ScoutApp::store_window_settings() {
     text += data_is_save_ ? "1" : "0";
     text += ",\n  \"csv_folder\": ";
     json_text(text, last_csv_folder_);
+    text += ",\n  \"list_folder\": ";
+    json_text(text, last_list_folder_);
     text += "\n}\n";
     char *path = path_join(settings.c_str(), "window.json");
     char *tmp = path_join(settings.c_str(), "window.json.new");
@@ -254,8 +260,26 @@ std::string ScoutApp::columns_text() {
         }
         return list.empty() ? "all" : list;
     }
-    default: return USUAL_COLUMNS[kind_];
+    default: return usual_columns();
     }
+}
+
+// USUAL_COLUMNS of the kind, with the staff record's wage where the file has no contracts.
+std::string ScoutApp::usual_columns() {
+    std::string list = USUAL_COLUMNS[kind_];
+    search s{};
+    char err[512];
+    if (!opened_ || search_open(&s, &opened_->d, (search_kind)kind_, err, sizeof err) != 0)
+        return list;
+    search_column c;
+    if (search_column_parse(&s, "contract.wage", &c, err, sizeof err) == 0) {
+        search_column_free(&c);
+        return list;
+    }
+    size_t at = list.find("contract.wage");
+    if (at != std::string::npos)
+        list.replace(at, 13, "wage");
+    return list;
 }
 
 void ScoutApp::set_kind(int kind) {
@@ -541,7 +565,7 @@ void ScoutApp::run_saved(const std::string &name) {
     // The columns as saved. The window's usual set and "hidden" show as those sets; any other list, "default" and
     // "all" stay as saved, so that the window shows what --run-search prints.
     std::string columns = q.columns ? q.columns : "default";
-    preset_ = columns == USUAL_COLUMNS[kind_] ? PRESET_DEFAULT : columns == "hidden" ? PRESET_HIDDEN : PRESET_SAVED;
+    preset_ = columns == usual_columns() ? PRESET_DEFAULT : columns == "hidden" ? PRESET_HIDDEN : PRESET_SAVED;
     saved_columns_ = preset_ == PRESET_SAVED ? columns : std::string();
     limit_ = q.limit > 0 ? (int)std::min(q.limit, 1000000L) : 0;
     run_sort_ = q.sort ? q.sort : "";
@@ -588,6 +612,7 @@ void ScoutApp::export_csv(const std::string &given, bool replace) {
     if (!replace && path_kind(path.c_str()) != PATH_NONE) {
         csv_path_ = path;
         csv_is_compare_ = false;
+        csv_is_list_ = false;
         confirm_csv_ = true;
         return;
     }
@@ -630,6 +655,7 @@ void ScoutApp::export_compare_csv(const std::string &given, bool replace) {
     if (!replace && path_kind(path.c_str()) != PATH_NONE) {
         csv_path_ = path;
         csv_is_compare_ = true;
+        csv_is_list_ = false;
         confirm_csv_ = true;
         return;
     }
@@ -653,6 +679,37 @@ void ScoutApp::export_compare_csv(const std::string &given, bool replace) {
     last_csv_folder_ = folder_of(path);
     store_window_settings();
     csv_message_ = "Written to " + base_name(path);
+}
+
+// Scout list: the players of the results in a .pls file that the game's Short List loads (Search, Load).
+void ScoutApp::export_list(const std::string &given, bool replace) {
+    csv_message_.clear();
+    csv_error_.clear();
+    std::string path = given;
+    if (!ends_with_nocase(path, ".pls"))
+        path += ".pls";
+    char err[2048];
+    if (scoutlist_path_check(path.c_str(), trim(data_).c_str(), err, sizeof err)) {
+        csv_error_ = err;
+        return;
+    }
+    if (!replace && path_kind(path.c_str()) != PATH_NONE) {
+        csv_path_ = path;
+        csv_is_compare_ = false;
+        csv_is_list_ = true;
+        confirm_csv_ = true;
+        return;
+    }
+    long put = 0;
+    if (!opened_ || scoutlist_write(&opened_->d, result_.rows, result_.row_count, path.c_str(), &put, err, sizeof err)) {
+        csv_error_ = opened_ ? err : "Open a save first.";
+        return;
+    }
+    last_list_folder_ = folder_of(path);
+    store_window_settings();
+    char msg[256];
+    std::snprintf(msg, sizeof msg, "%ld players written to ", put);
+    csv_message_ = msg + base_name(path) + ". In the game: Short List, Search, Load.";
 }
 
 bool ScoutApp::hide_column(const char *name) const { return !show_unknown_ && column_unknown(name); }

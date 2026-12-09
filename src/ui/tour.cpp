@@ -101,7 +101,7 @@ struct Tour {
                      const char *name;
                      std::vector<std::vector<const char *>> where;
                  } more[] = {{"Strikers, potential 170+", {{"attacker", ">=", "15"}, {"potential_ability", ">=", "170"}}},
-                             {"Contract ends 2009", {{"contract_end", "<", "2010-01-01"}}},
+                             {"Contract ends 2009", {{"contract.end_date", "<", "2010-01-01"}}},
                              {"Goalkeepers under 25", {{"goalkeeper", ">=", "15"}, {"age", "<", "25"}}}};
                  for (auto &m : more) {
                      filters(a, m.where);
@@ -175,6 +175,30 @@ struct Tour {
                  theme::forced_tip.clear();
                  filters(a, {{"potential_ability", ">=", "175"}, {"age", "<=", "15"}});
                  a.run_from_panel(true);
+             }},
+            {"18-contract-filters",
+             [=](ScoutApp &a) {
+                 filters(a, {{"contract.release_clause", ">", "0"}, {"contract.end_date", "<", "2011-01-01"},
+                             {"current_ability", ">=", "140"}});
+                 a.preset_ = ScoutApp::PRESET_SAVED;
+                 a.saved_columns_ = "name,age,club,current_ability,value,contract.wage,contract.end_date,"
+                                    "contract.clauses,contract.release_clause";
+                 a.run_sort_ = "-current_ability";
+                 a.column_key_.clear();
+                 a.run_from_panel(true);
+                 a.selected_ = first(a, 0);
+                 a.drawer_tab_ = 0;
+             }},
+            {"19-list-export-dialog",
+             [=](ScoutApp &a) {
+                 a.selected_ = -1;
+                 a.dialog_.show(FileDialog::SAVE_FILE, "Export list for the game", at(dir, "shots"), ".pls", "",
+                                nullptr, "Players list.pls");
+             }},
+            {"20-list-written",
+             [=](ScoutApp &a) {
+                 a.dialog_.close();
+                 a.export_list(at(at(dir, "shots"), "release-clauses.pls"), true);
              }},
         };
     }

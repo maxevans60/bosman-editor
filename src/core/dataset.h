@@ -4,6 +4,7 @@
 #define BOSMAN_DATASET_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "container.h"
 #include "schema.h"
@@ -23,11 +24,28 @@ typedef struct {
     const char *missing_part;
 } dataset_table;
 
+/* A link that the app works out, not a field of the record: a person's contract and loan contract. */
+typedef struct {
+    int table;          /* the table whose rows have it */
+    schema_field field; /* FIELD_LINK, offset -1 */
+    int32_t *rows;      /* the target row of each row, -1 for none */
+} dataset_virtual_link;
+
+#define DATASET_MAX_VIRTUAL 4
+
 typedef struct {
     const schema *schema;
     int is_save;
     save_file save;
-    dataset_table *tables; /* one for each table of the schema, in its order */
+    /* One for each table of the schema, in its order, then one for each record section of a sectioned part of a
+     * save, named "<part>/<section>" or "<part>/<group>/<section>" (for example "contract.dat/contracts"). */
+    dataset_table *tables;
+    int table_count;
+    int extra_count;
+    schema_table *extra_tables;   /* the tables of the sections */
+    schema_record *extra_records; /* the record of each, with the fields the app adds (contract type and more) */
+    int virtual_count;
+    dataset_virtual_link virtual_links[DATASET_MAX_VIRTUAL];
 } dataset;
 
 /* Opens a save. Refuses a save whose parts do not fit the schema. */
@@ -44,6 +62,12 @@ const unsigned char *dataset_row(dataset *d, int table, long row, char *err, siz
 int dataset_has_names(const dataset *d, int table);
 /* Whether a field of a row holds old bytes by the table's old_bytes rule (schema.json), not a value. */
 int dataset_field_is_old(dataset *d, int table, const unsigned char *record, const schema_field *f);
+/* The virtual link of a table with this name, or NULL. */
+const schema_field *dataset_virtual_field(const dataset *d, int table, const char *name);
+/* The virtual links of a table: the count, with the first max of them in out. */
+int dataset_virtual_fields(const dataset *d, int table, const schema_field **out, int max);
+/* The value of a link field of a row: the s32 of the record, or the row of a virtual link. */
+int32_t dataset_link(const dataset *d, int table, long row, const unsigned char *record, const schema_field *f);
 /* A short name for a row (its name, or the names it links to), in UTF-8. Writes "" when it has none. */
 void dataset_label(dataset *d, int table, long row, char *out, size_t out_size);
 

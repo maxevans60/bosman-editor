@@ -404,6 +404,145 @@ static int parse_database(ctx *c, schema *s, const json_value *db) {
     return 1;
 }
 
+/* Sectioned save parts (save.sectioned_parts). A part whose sections this app cannot read is left out, so a later
+ * schema that adds one does not stop the app reading the rest. */
+
+static int count_type(const char *name, field_type *type, int *size) {
+    static const struct {
+        const char *name;
+        field_type type;
+        int size;
+    } COUNTS[] = {{"u8", FIELD_U8, 1}, {"s8", FIELD_S8, 1}, {"u16", FIELD_U16, 2}, {"s16", FIELD_S16, 2},
+                  {"u32", FIELD_U32, 4}, {"s32", FIELD_S32, 4}};
+    for (size_t i = 0; name && i < sizeof COUNTS / sizeof COUNTS[0]; i++)
+        if (strcmp(name, COUNTS[i].name) == 0) {
+            *type = COUNTS[i].type;
+            *size = COUNTS[i].size;
+            return 1;
+        }
+    return 0;
+}
+
+static void free_sections(schema_section *list, int count) {
+    for (int i = 0; i < count; i++) {
+        free(list[i].name);
+        free_sections(list[i].children, list[i].child_count);
+    }
+    free(list);
+}
+
+/* "section.field" of an earlier section of the same group that holds one record: its index and the field. */
+static int sibling_field(const schema_section *list, int before, const char *path, int *section,
+                         const schema_field **field) {
+    const char *dot = path ? strchr(path, '.') : NULL;
+    if (!dot)
+        return 0;
+    for (int i = 0; i < before; i++) {
+        const schema_section *x = &list[i];
+        if (x->kind != SECTION_RECORDS || x->has_count || x->count_field || x->rows != 1 ||
+            strlen(x->name) != (size_t)(dot - path) || strncmp(x->name, path, (size_t)(dot - path)) != 0)
+            continue;
+        const schema_field *f = schema_find_field(x->record, dot + 1);
+        if (!f || f->count != 1 || ((f->type < FIELD_S8 || f->type > FIELD_U32) && f->type != FIELD_LINK))
+            return 0;
+        *section = i;
+        *field = f;
+        return 1;
+    }
+    return 0;
+}
+
+static int parse_sections(const schema *s, const json_value *arr, schema_section **out, int *count, int depth) {
+    *out = NULL;
+    *count = 0;
+    if (!arr || arr->kind != JSON_ARRAY || !arr->count || depth > 2)
+        return 0;
+    schema_section *list = calloc(arr->count, sizeof *list);
+    if (!list)
+        return 0;
+    *out = list;
+    for (size_t i = 0; i < arr->count; i++) {
+        const json_value *j = &arr->items[i];
+        schema_section *x = &list[(*count)++];
+        x->count_section = x->if_section = -1;
+        const char *name = json_string(json_get(j, "name"));
+        if (!name || !*name)
+            return 0;
+        x->name = str_copy(name);
+        const json_value *opt = json_get(j, "optional");
+        x->optional = opt && opt->kind == JSON_BOOL && opt->number != 0;
+        const char *value = json_string(json_get(j, "value")), *record = json_string(json_get(j, "record"));
+        const json_value *group = json_get(j, "group");
+        const char *cnt = json_string(json_get(j, "count")), *cfield = json_string(json_get(j, "count_field"));
+        const json_value *rows = json_get(j, "rows");
+        if ((value != NULL) + (record != NULL) + (group != NULL) != 1)
+            return 0;
+        if (value) {
+            x->kind = SECTION_VALUE;
+            if (!count_type(value, &x->value_type, &x->value_size) || cnt || cfield || rows)
+                return 0;
+        } else {
+            x->kind = record ? SECTION_RECORDS : SECTION_GROUP;
+            if ((cnt != NULL) + (cfield != NULL) + (rows != NULL) != 1)
+                return 0;
+            if (cnt) {
+                if (!count_type(cnt, &x->value_type, &x->value_size))
+                    return 0;
+                x->has_count = 1;
+            } else if (cfield) {
+                if (!sibling_field(list, (int)i, cfield, &x->count_section, &x->count_field))
+                    return 0;
+            } else if (!json_int(rows, &x->rows) || x->rows < 0) {
+                return 0;
+            }
+            if (record) {
+                x->record = schema_find_record(s, record);
+                if (!x->record)
+                    return 0;
+            } else if (!parse_sections(s, group, &x->children, &x->child_count, depth + 1)) {
+                return 0;
+            }
+        }
+        const char *iff = json_string(json_get(j, "if_field"));
+        if (iff) {
+            double least;
+            const json_value *l = json_get(j, "if_at_least");
+            if (!l || l->kind != JSON_NUMBER || !sibling_field(list, (int)i, iff, &x->if_section, &x->if_field))
+                return 0;
+            least = l->number;
+            if (least != (double)(long long)least)
+                return 0;
+            x->if_at_least = (long long)least;
+        }
+    }
+    return 1;
+}
+
+static int parse_sectioned(ctx *c, schema *s, const json_value *sp) {
+    if (!sp)
+        return 1; /* a schema with no sectioned parts */
+    if (sp->kind != JSON_OBJECT) {
+        bad(c, "save.sectioned_parts is not an object");
+        return 0;
+    }
+    s->sectioned = calloc(sp->count ? sp->count : 1, sizeof *s->sectioned);
+    if (!s->sectioned) {
+        bad(c, "out of memory");
+        return 0;
+    }
+    for (size_t i = 0; i < sp->count; i++) {
+        schema_sectioned_part *p = &s->sectioned[s->sectioned_count];
+        if (!parse_sections(s, json_get(&sp->items[i], "sections"), &p->sections, &p->section_count, 0)) {
+            free_sections(p->sections, p->section_count);
+            memset(p, 0, sizeof *p);
+            continue;
+        }
+        p->part = str_copy(sp->keys[i]);
+        s->sectioned_count++;
+    }
+    return 1;
+}
+
 static int parse_save(ctx *c, schema *s, const json_value *sv) {
     if (!sv || sv->kind != JSON_OBJECT) {
         bad(c, "it has no save part");
@@ -466,7 +605,7 @@ static int parse_save(ctx *c, schema *s, const json_value *sv) {
     for (int i = 0; i < count && s->compressed_count < 8; i++)
         s->compressed_versions[s->compressed_count++] = list[i];
     free(list);
-    return 1;
+    return parse_sectioned(c, s, json_get(sv, "sectioned_parts"));
 }
 
 int schema_load(const char *path, schema *out, char *err, size_t err_size) {
@@ -590,6 +729,11 @@ void schema_free(schema *s) {
     free_record(&s->save_entry);
     free(s->index_file);
     free(s->editor_version);
+    for (int i = 0; i < s->sectioned_count; i++) {
+        free(s->sectioned[i].part);
+        free_sections(s->sectioned[i].sections, s->sectioned[i].section_count);
+    }
+    free(s->sectioned);
     memset(s, 0, sizeof *s);
 }
 
@@ -618,6 +762,22 @@ const schema_table_id *schema_find_table_id(const schema *s, int table_id) {
     for (int i = 0; i < s->table_id_count; i++)
         if (s->table_ids[i].table_id == table_id)
             return &s->table_ids[i];
+    return NULL;
+}
+
+static int ascii_equal_nocase(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) {
+        char x = *a >= 'A' && *a <= 'Z' ? (char)(*a + 32) : *a, y = *b >= 'A' && *b <= 'Z' ? (char)(*b + 32) : *b;
+        if (x != y)
+            return 0;
+    }
+    return *a == *b;
+}
+
+const schema_sectioned_part *schema_find_sectioned(const schema *s, const char *part) {
+    for (int i = 0; i < s->sectioned_count; i++)
+        if (ascii_equal_nocase(s->sectioned[i].part, part))
+            return &s->sectioned[i];
     return NULL;
 }
 

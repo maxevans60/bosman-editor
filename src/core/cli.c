@@ -13,6 +13,7 @@
 #include "files.h"
 #include "saved.h"
 #include "schema.h"
+#include "scoutlist.h"
 #include "search.h"
 #include "text.h"
 #include "version.h"
@@ -28,9 +29,10 @@ static const char USAGE[] =
     "                     [--format text|tsv|csv] [--tables] [--parts] [--dump <table> <row>]...\n"
     "       bosman-editor --schema <...> --save <file> --search player|staff|team [--where <filter>]...\n"
     "                     [--columns <list>] [--sort <list>] [--limit <n>] [--csv <file>]\n"
+    "                     [--pls <file.pls>]\n"
     "       bosman-editor --schema <...> --save <file> --search player --compare <row> <row> [--columns <list>]\n"
     "       bosman-editor --schema <...> --save <file> --search ... --save-search <name>\n"
-    "       bosman-editor --schema <...> --save <file> --run-search <name> [--limit <n>] [--csv <file>]\n"
+    "       bosman-editor --schema <...> --save <file> --run-search <name> [--limit <n>] [--csv <file>] [--pls <file>]\n"
     "       bosman-editor --saved-searches | --delete-search <name>\n"
     "       bosman-editor --version\n"
     "\n"
@@ -49,6 +51,8 @@ static const char USAGE[] =
     "  --limit         prints at most this many rows\n"
     "  --compare       prints two rows of the search side by side\n"
     "  --csv           writes the result to a CSV file\n"
+    "  --pls           writes the players of the result to a scout list that the game's Short List loads\n"
+
     "  --list-columns  lists the columns of the search\n"
     "  --format        text (the default), tsv or csv\n"
     "  --save-search   runs the search and keeps it under a name, in place of a search with that name\n"
@@ -77,7 +81,7 @@ typedef struct {
     int kind; /* -1: no search */
     const char **where;
     int where_count;
-    const char *columns, *sort, *csv;
+    const char *columns, *sort, *csv, *pls;
     long limit;
     int compare;
     long compare_rows[2];
@@ -135,6 +139,13 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
         }
         tf = TABLE_CSV;
     }
+    if (q->pls && (q->compare || s.kind == SEARCH_TEAM || q->csv || scoutlist_path_check(q->pls, save_path, err, sizeof err))) {
+        fprintf(stderr, "--pls %s\n", q->compare || s.kind == SEARCH_TEAM || q->csv
+                                          ? "writes the players of a player or staff search, without --compare or --csv."
+                                          : err);
+        search_columns_free(cols, count);
+        return 2;
+    }
     if (q->compare) {
         if (search_compare_check(&s, q->compare_rows[0], q->compare_rows[1], err, sizeof err)) {
             report(q, err);
@@ -169,7 +180,17 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
         if (!code && (code = search_run(&s, cols, count, filters, filter_count, q->sort, q->limit, &r, err,
                                         sizeof err)) != 0)
             report(q, err);
-        if (!code) {
+        if (!code && q->pls) {
+            long put = 0;
+            if (scoutlist_write(d, r.rows, r.row_count, q->pls, &put, err, sizeof err)) {
+                report(q, err);
+                code = 1;
+            } else {
+                printf("%ld players written to %s (%ld found of %ld %s rows%s)\n", put, q->pls, r.found, r.total,
+                       search_kind_name(s.kind), put < r.row_count ? "; the rest are not players" : "");
+            }
+            search_result_free(&r);
+        } else if (!code) {
             if (q->csv && !(csv_file = open_write(q->csv))) {
                 fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
                 code = 1;
@@ -209,7 +230,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
 static void list_tables(dataset *d, dump_format format) {
     printf(format == DUMP_TSV ? "table\trows\trecord\tfrom\n" : "%-20s %9s  %-20s %s\n", "table", "rows", "record",
            "from");
-    for (int i = 0; i < d->schema->table_count; i++) {
+    for (int i = 0; i < d->table_count; i++) {
         const dataset_table *t = &d->tables[i];
         if (!t->record)
             continue;
@@ -224,6 +245,8 @@ static void list_tables(dataset *d, dump_format format) {
                 n += (size_t)snprintf(from + n, n < sizeof from ? sizeof from - n : 0, "%stable id %d",
                                       k ? ", " : "", t->table->database_ids[k]);
         }
+        if (i >= d->schema->table_count)
+            snprintf(from, sizeof from, "a section of %.*s", (int)strcspn(t->table->name, "/"), t->table->name);
         if (t->missing_part) {
             size_t used = strlen(from);
             snprintf(from + used, sizeof from - used, " (this save has no %s)", t->missing_part);
@@ -429,6 +452,8 @@ static int cli_run(int argc, char **argv) {
             q.sort = argv[++i];
         } else if (strcmp(a, "--csv") == 0 && more >= 1) {
             q.csv = argv[++i];
+        } else if (strcmp(a, "--pls") == 0 && more >= 1) {
+            q.pls = argv[++i];
         } else if (strcmp(a, "--list-columns") == 0) {
             q.list_columns = 1;
         } else if (strcmp(a, "--settings") == 0 && more >= 1) {
@@ -488,11 +513,11 @@ static int cli_run(int argc, char **argv) {
         const char *bad = NULL;
         if (save_name && q.kind < 0)
             bad = "--save-search keeps the search that --search and its options give.";
-        else if (save_name && (q.compare || q.list_columns || q.csv))
+        else if (save_name && (q.compare || q.list_columns || q.csv || q.pls))
             bad = "--save-search keeps --search with --where, --columns, --sort and --limit; not --compare, "
-                  "--list-columns or --csv.";
+                  "--list-columns, --csv or --pls.";
         else if (run_name && (q.kind >= 0 || q.where_count || q.columns || q.sort || q.compare || q.list_columns))
-            bad = "--run-search takes the filters, columns and sort of the saved search. Give --limit, --csv or "
+            bad = "--run-search takes the filters, columns and sort of the saved search. Give --limit, --csv, --pls or "
                   "--format with it, or save the search again with --save-search.";
         if (!bad && save_name && saved_name_check(save_name, err, sizeof err))
             bad = err;
@@ -539,10 +564,11 @@ static int cli_run(int argc, char **argv) {
         searching |= actions[i].kind == ACT_SEARCH;
     if (q.kind >= 0 && !searching)
         actions[action_count++].kind = ACT_SEARCH;
-    if (q.kind < 0 && (q.where_count || q.columns || q.sort || q.csv || q.limit >= 0 || q.compare || q.list_columns)) {
+    if (q.kind < 0 && (q.where_count || q.columns || q.sort || q.csv || q.pls || q.limit >= 0 || q.compare ||
+                       q.list_columns)) {
         free(actions);
        free(q.where);
-        return usage("--where, --columns, --sort, --limit, --compare, --csv and --list-columns need --search.");
+        return usage("--where, --columns, --sort, --limit, --compare, --csv, --pls and --list-columns need --search.");
     }
     if (csv_format && q.kind < 0) {
         free(actions);

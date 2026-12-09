@@ -13,6 +13,12 @@ the limit as README.md ("Search") describes them. It does not use the app's code
 The dump's shown.bin holds attributes 1 to 31 of each player as the game's getter 0x543540 gives them, the values
 its profile shows. The output keeps their MD5 in the app's tsv form, so the test checks every rating of the app.
 
+The dump's wages.bin (game branch claude/editor-wage-dump) holds, for each staff row, the game's own links to the
+person's contract and loan contract ([0xae2d0c] + id * 0x4f) and the weekly wage of the contract that the game's
+get_contract 0x4cf5a0 returns. The contract columns (contract.wage, contract.end_date, loan.club and the rest) follow
+those links into the contracts the game loaded (contract.dat:contracts). The app finds the same contracts its own way,
+from each contract's staff link, so the test checks that rule against the game's.
+
 Each case of the output holds the rows found (all of them when there are 300 or fewer, else the first 300), their
 count and the MD5 of all of them, one decimal row a line.
 """
@@ -74,6 +80,28 @@ CASES = [
     case("value", "player", ["value>=12000000"]),
     case("wage", "player", ["wage>=70000"]),
     case("wage equals", "player", ["wage=0", "current_ability>=175"]),
+    # Contracts (contract.dat): the wage the game shows is the contract's
+    case("contract wage", "player", ["contract.wage>=60000"]),
+    case("contract wage of the best", "player", ["current_ability>=175"], "-contract.wage,name", 30),
+    case("contract ends", "player", ["contract.end_date<2009-07-01", "current_ability>=160"]),
+    case("contract type", "player", ["contract.type!=normal", "current_ability>=120"]),
+    case("contract club", "player", ["contract.club=Arsenal"], "-contract.wage,name", None),
+    case("release clause", "player", ["contract.release_clause>0", "current_ability>=150"]),
+    case("release clause names", "player", ["contract.clauses~relegation", "contract.clauses~non-promotion",
+                                             "current_ability>=140"]),
+    case("manager job clause", "staff", ["contract.clauses=manager job"], "-contract.wage,name", 30),
+    case("release clause below", "player", ["contract.release_clause<=500000", "current_ability>=150"],
+         "contract.release_clause,name", 25),
+    case("on loan", "player", ["loan.end_date>=2001-01-01", "current_ability>=140"]),
+    case("loan wage", "player", ["loan.wage>=0", "loan.club~united"]),
+    case("loan ends", "player", ["loan.end_date>=2009-06-01", "current_ability>=140"]),
+    case("transfer listed", "player", ["contract.transfer_listed=1", "current_ability>=100"]),
+    case("loan listed", "player", ["contract.loan_listed=1", "current_ability>=130"]),
+    case("bonuses", "player", ["contract.goal_bonus>=2000"], "-contract.assist_bonus,name", None),
+    case("no clean sheet bonus", "player", ["contract.clean_sheet_bonus!=0", "current_ability>=175"]),
+    case("staff contract wage", "staff", ["contract.wage>=15000"], "-contract.wage", None),
+    case("staff contract ends", "staff", ["contract.end_date<2010-01-01", "current_ability>=150"]),
+    case("staff without a contract", "staff", ["contract.wage!=0", "current_reputation>=8000"]),
     # Sort and limit
     case("best players", "player", [], "-current_ability,name", 40),
     case("cheapest good players", "player", ["current_ability>=160"], "value,-current_ability", 30),
@@ -134,11 +162,36 @@ class Game:
             if table.get("save") and name in self.mem and self.mem[name]["count"] > 0:
                 self.tables[name] = [name]
         self.records = {name: schema["records"][schema["tables"][name]["save"]["record"]] for name in self.tables}
+        # The contracts as the game loaded them, with the game's own links of each person (wages.bin).
+        self.links = {}
+        m = self.mem.get("contract.dat:contracts")
+        wages = os.path.join(dump, "wages.bin")
+        if m and os.path.exists(wages) and "contract" in schema["records"]:
+            data = self.blobs[m["file"]]
+            self.contract_rows = [data[i * m["size"]:(i + 1) * m["size"]] for i in range(m["count"])]
+            w = open(wages, "rb").read()
+            triples = [struct.unpack_from("<iii", w, i * 12) for i in range(len(w) // 12)]
+            assert len(triples) == self.rows("staff"), "wages.bin has a line for each staff row"
+            self.links["contract"] = [t[0] for t in triples]
+            self.links["loan"] = [t[1] for t in triples]
+            rec = schema["records"]["contract"]
+            wage = next(f for f in rec["fields"] if f["name"] == "wage")
+            for r, (main, _, game_wage) in enumerate(triples):
+                # get_contract returns the main contract: its wage is the game's wage of the person.
+                want = struct.unpack_from("<i", self.contract_rows[main], wage["offset"])[0] if main >= 0 else -2 ** 31
+                assert want == game_wage, (r, main, want, game_wage)
+            added = [{"name": n, "type": "added", "count": 1} for n in CONTRACT_ADDED]
+            self.records[CONTRACTS] = {"name": "contract", "fields": rec["fields"] + added}
+            self.tables[CONTRACTS] = []
 
     def rows(self, table):
+        if table == CONTRACTS:
+            return len(self.contract_rows)
         return sum(self.mem[p]["count"] for p in self.tables.get(table, []))
 
     def record(self, table, row):
+        if table == CONTRACTS:
+            return self.contract_rows[row]
         for p in self.tables[table]:
             m = self.mem[p]
             if row < m["count"]:
@@ -164,8 +217,11 @@ class Game:
                 return f
         return None
 
-    def link(self, table, rec, f):
-        if self.mem[self.tables[table][0]]["links"] == "rows":
+    def link(self, table, rec, f, row=None):
+        if f.get("virtual"):
+            v = self.links[f["name"]][row]
+            return v if v >= 0 else None
+        if table == CONTRACTS or self.mem[self.tables[table][0]]["links"] == "rows":
             v = struct.unpack_from("<i", rec, f["offset"])[0]
             return v if 0 <= v < self.rows(f["target"]) else None
         return self.pointer_row(f["target"], struct.unpack_from("<I", rec, f["offset"])[0])
@@ -203,7 +259,48 @@ class Game:
         return common or " ".join(parts)
 
 
+CONTRACTS = "contract.dat/contracts"
+CONTRACT_ADDED = ["type", "release_clause", "clauses", "transfer_listed", "loan_listed"]
+CLAUSES = [("clause_non_promotion", "non-promotion"), ("clause_minimum_fee", "minimum fee"),
+           ("clause_non_playing", "non-playing"), ("clause_relegation", "relegation"),
+           ("clause_manager_job", "manager job")]
+
+
+def clauses_of(rec, f):
+    """The clauses in a contract (byte 1), not of a loan (type 6), as README.md ("Contracts") says."""
+    if rec[f["type_and_flags"]["offset"]] & 0x3f == 6:
+        return []
+    return [name for field, name in CLAUSES if rec[f[field]["offset"]] == 1]
+
+
+def release_clause(rec, f):
+    if not clauses_of(rec, f):
+        return None
+    return float(struct.unpack_from("<i", rec, f["release_clause_fee"]["offset"])[0])
+CONTRACT_TYPES = {1: "rolling", 2: "normal", 3: "expired", 4: "free", 5: "trial", 6: "loan"}
+
+
+def contract_added(schema, name, rec):
+    """The fields the app adds to a contract, written here again from README.md ("Contracts")."""
+    f = {x["name"]: x for x in schema["records"]["contract"]["fields"]}
+    flags = rec[f["type_and_flags"]["offset"]]
+    status = rec[f["transfer_status"]["offset"]]
+    if name == "type":
+        return CONTRACT_TYPES.get(flags & 0x3f, "")
+    if name == "release_clause":
+        return release_clause(rec, f)
+    if name == "clauses":
+        return ", ".join(clauses_of(rec, f))
+    if name == "transfer_listed":
+        return float(status & 1)
+    if name == "loan_listed":
+        return float(status >> 1 & 1)
+    raise KeyError(name)
+
+
 def rating(schema, table, f, rec):
+    if table not in schema["tables"]:
+        return None
     q = schema["tables"][table]["save"].get("ratings")
     if not q:
         return None
@@ -251,6 +348,8 @@ class Search:
         parts = column.split(".")
         for k, part in enumerate(parts):
             f = self.g.field(table, part)
+            if f is None and table == "staff" and part in self.g.links:
+                f = {"name": part, "type": "link", "count": 1, "target": CONTRACTS, "virtual": True}
             if f is None and k == 0 and self.ext:
                 steps.append((table, self.ext))
                 table = self.ext["target"]
@@ -277,16 +376,18 @@ class Search:
         steps, (table, f) = how
         cur = row
         for t, link in steps:
-            cur = self.g.link(t, self.g.record(t, cur), link)
+            cur = self.g.link(t, self.g.record(t, cur), link, cur)
             if cur is None:
                 return None
         rec = self.g.record(table, cur)
+        if f["type"] == "added":
+            return contract_added(self.g.schema, f["name"], rec)
         r = rating(self.g.schema, table, f, rec)
         if r is not None:
             return r
         raw = rec[f["offset"]:f["offset"] + f["size"]]
         if f["type"] == "link":
-            target = self.g.link(table, rec, f)
+            target = self.g.link(table, rec, f, cur)
             if target is None:
                 return None
             # The name of the target ("" for an empty name), or the row (a number) of a record with no name.
@@ -297,7 +398,10 @@ class Search:
             d = sample.date(raw)
             return None if d == "none" else d
         if f["type"] in sample.SIZES:
-            return float(sample.plain(f["type"], 1, raw))
+            v = float(sample.plain(f["type"], 1, raw))
+            if table == CONTRACTS and f["name"] in ("goal_bonus", "assist_bonus", "clean_sheet_bonus") and v == -1:
+                return None  # README "Contracts": a bonus of -1 is none
+            return v
         return sample.plain(f["type"], f["count"], raw)
 
 
@@ -391,10 +495,38 @@ def shown_table(dump, game):
             "sample": sample}
 
 
+def wages_table(game):
+    """Every person's wage as the game gives it (wages.bin: the wage of the contract that get_contract returns) and
+    the wage of the loan contract, in the tsv form of "--search <kind> --columns row,contract.wage,loan.wage --format
+    tsv", for players and for staff."""
+    if not game.links:
+        raise SystemExit("the game dump has no wages.bin: make it with the game branch claude/editor-wage-dump")
+    out = {}
+    for kind in ("player", "staff"):
+        s = Search(game, kind)
+        lines = ["row\tcontract.wage\tloan.wage"]
+        sample = {}
+        for row in range(game.rows("staff")):
+            if not s.is_kind(row):
+                continue
+            vals = [shown(s.value("contract.wage", row)), shown(s.value("loan.wage", row))]
+            lines.append("\t".join([str(row)] + vals))
+            if row % 500 == 0 or row == 70593:
+                sample[str(row)] = vals
+        text = "".join(l + "\n" for l in lines)
+        out[kind] = {"count": len(lines) - 1, "md5": hashlib.md5(text.encode()).hexdigest(), "sample": sample}
+    return out
+
+
+# Scout lists: a search whose players go to a .pls file, sorted by row and each once.
+PLS_CASES = [case("pls argentina", "player", ["nation=Argentina"]),
+             case("pls argentina best 20", "player", ["nation=Argentina"], "-current_ability", 20)]
+
+
 DEFAULT = {"player": ["row", "name", "age", "nation", "club", "current_ability", "potential_ability",
-                      "current_reputation", "value", "wage"],
+                      "current_reputation", "value", "contract.wage"],
            "staff": ["row", "name", "age", "nation", "club", "club_job", "current_ability", "potential_ability",
-                     "current_reputation", "wage"],
+                     "current_reputation", "contract.wage"],
            "team": ["row", "name", "nation", "division", "reputation"]}
 # CSV cases: the cells of the default columns (and the hidden preset for players) of the rows found.
 CSV_CASES = [
@@ -440,6 +572,17 @@ def all_columns(game, s):
         for f in game.records[s.ext["target"]]["fields"]:
             if not left_out(f):
                 out.append(f"{s.ext['name']}.{f['name']}" if f["name"] in names else f["name"])
+    if s.ext and CONTRACTS in game.records:
+        # The person's contract, every field that "all" keeps but the link back to the person, and four of a loan.
+        for link in ("contract", "loan"):
+            for f in game.records[CONTRACTS]["fields"]:
+                if f["type"] == "link" and f["target"] == "staff":
+                    continue
+                if f["type"] != "added" and left_out(f):
+                    continue
+                if link == "loan" and f["name"] not in ("club", "wage", "start_date", "end_date"):
+                    continue
+                out.append(f"{link}.{f['name']}")
     return out
 
 
@@ -483,10 +626,16 @@ def main(argv):
             values.append([k, shown(a), shown(b), diff])
         compare_out.append({"kind": kind, "rows": pair, "values": values})
         print(f"compare {wa} {wb}: rows {pair}, {len(cols)} columns")
+    pls_out = []
+    for c in PLS_CASES:
+        rows = sorted(set(run(game, c)))
+        pls_out.append(dict(c, rows=rows))
+        print(f"{c['name']}: {len(rows)} players")
     with open(argv[3], "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps({"about": "Expected search results from the game's values; tools/make_search_expected.py",
                             "cases": out, "csv": csv_out, "compare": compare_out,
-                            "shown": shown_table(argv[2], game)}, indent=1, ensure_ascii=False)
+                            "shown": shown_table(argv[2], game), "wages": wages_table(game), "pls": pls_out},
+                           indent=1, ensure_ascii=False)
                 + "\n")
     return 0
 

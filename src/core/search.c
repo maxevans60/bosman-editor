@@ -38,9 +38,9 @@ const char *search_kind_name(search_kind kind) { return KIND_NAMES[kind]; }
 
 /* Preset columns. A name the schema does not have is left out of a preset. */
 static const char *const DEFAULT_PLAYER[] = {"row", "name", "age", "nation", "club", "current_ability",
-                                             "potential_ability", "current_reputation", "value", "wage", NULL};
+                                             "potential_ability", "current_reputation", "value", "contract.wage", NULL};
 static const char *const DEFAULT_STAFF[] = {"row", "name", "age", "nation", "club", "club_job", "current_ability",
-                                            "potential_ability", "current_reputation", "wage", NULL};
+                                            "potential_ability", "current_reputation", "contract.wage", NULL};
 static const char *const DEFAULT_TEAM[] = {"row", "name", "nation", "division", "reputation", NULL};
 static const char *const HIDDEN_PLAYER[] = {"row", "name", "current_ability", "potential_ability", "consistency",
                                             "dirtiness", "important_matches", "injury_proneness", "natural_fitness",
@@ -152,6 +152,8 @@ int search_column_parse(search *s, const char *name, search_column *out, char *e
         for (int k = 0; k < segs; k++) {
             const schema_record *r = record_of(s, table);
             const schema_field *f = schema_find_field(r, seg[k]);
+            if (!f)
+                f = dataset_virtual_field(s->d, table, seg[k]);
             if (!f && k == 0 && s->extension) {
                 /* A field of the record a player or a staff member extends to. */
                 out->links[out->steps++] = s->extension;
@@ -213,6 +215,14 @@ static int add_preset(search *s, const char *const *names, search_column **cols,
     for (int i = 0; names[i]; i++) {
         /* A database holds no age (the game works it out when it starts), so its presets show the birth date. */
         const char *name = !s->d->is_save && strcmp(names[i], "age") == 0 ? "born" : names[i];
+        /* The wage the game shows is the contract's. A database, or a save without contract.dat, has only the wage
+         * of the staff record. */
+        search_column probe;
+        char why[64];
+        if (strcmp(name, "contract.wage") == 0 && search_column_parse(s, name, &probe, why, sizeof why))
+            name = "wage";
+        else if (strcmp(name, "contract.wage") == 0)
+            search_column_free(&probe);
         if (add_column(s, name, cols, count, 1, err, err_size))
             return 1;
     }
@@ -251,6 +261,31 @@ int search_columns_all(search *s, search_column **out, int *count, char *err, si
                 snprintf(path, sizeof path, "%s.%s", s->extension->name, f->name);
             else
                 snprintf(path, sizeof path, "%s", f->name);
+            if (add_column(s, path, out, count, 0, err, err_size))
+                return 1;
+        }
+    }
+    /* The fields of the person's contract, and the main ones of a loan contract. */
+    static const char *const LOAN_FIELDS[] = {"club", "wage", "start_date", "end_date", NULL};
+    const schema_field *links[DATASET_MAX_VIRTUAL];
+    int nv = dataset_virtual_fields(s->d, s->table, links, DATASET_MAX_VIRTUAL);
+    for (int v = 0; v < nv && v < DATASET_MAX_VIRTUAL; v++) {
+        int target = dataset_find_table(s->d, links[v]->target);
+        if (!table_rows_ok(s->d, target))
+            continue;
+        const schema_record *c = record_of(s, target);
+        int is_loan = strcmp(links[v]->name, "loan") == 0;
+        for (int i = 0; i < c->field_count; i++) {
+            const schema_field *f = &c->fields[i];
+            if (left_out_of_all(s, f) || (f->type == FIELD_LINK && dataset_find_table(s->d, f->target) == s->table))
+                continue;
+            int keep = !is_loan;
+            for (int k = 0; is_loan && LOAN_FIELDS[k]; k++)
+                keep |= strcmp(f->name, LOAN_FIELDS[k]) == 0;
+            if (!keep)
+                continue;
+            char path[256];
+            snprintf(path, sizeof path, "%s.%s", links[v]->name, f->name);
             if (add_column(s, path, out, count, 0, err, err_size))
                 return 1;
         }
@@ -359,7 +394,7 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
             return;
         if (dataset_field_is_old(s->d, c->tables[k], rec, c->links[k]))
             return;
-        int32_t v = s32_at(rec + c->links[k]->offset);
+        int32_t v = dataset_link(s->d, c->tables[k], cur, rec, c->links[k]);
         if (v < 0 || v >= s->d->tables[c->tables[k + 1]].rows)
             return;
         cur = v;
@@ -379,7 +414,7 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
     }
     char text[4096];
     if (f->count == 1 && f->type == FIELD_LINK) {
-        int32_t v = s32_at(rec + f->offset);
+        int32_t v = dataset_link(s->d, table, cur, rec, f);
         int target = dataset_find_table(s->d, f->target);
         if (v < 0 || target < 0 || v >= s->d->tables[target].rows)
             return;
@@ -400,6 +435,8 @@ void search_value_get(search *s, const search_column *c, long row, search_value 
         return;
     }
     field_value(s->d, f, rec, text, sizeof text);
+    if (f->has_none && strcmp(text, "none") == 0)
+        return;
     if (f->count == 1 && f->type == FIELD_DATE) {
         if (strcmp(text, "none") != 0)
             set_text(out, text);

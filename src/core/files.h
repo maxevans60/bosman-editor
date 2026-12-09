@@ -42,6 +42,12 @@ char *home_folder(void);
  * no place, with a reason in why. The caller frees. */
 char *settings_folder(char *why, size_t why_size);
 
+/* The folder where the game's Short List looks for .pls files: "search" in the game's user folder (macOS
+ * ~/Library/Application Support/cm0102, Windows %APPDATA%\cm0102, Linux $XDG_DATA_HOME/cm0102 or
+ * ~/.local/share/cm0102), as the game's runtime maps the game folder's search folder. It need not exist. NULL when the
+ * system gives no place. The caller frees. */
+char *game_search_folder(void);
+
 /* Makes a folder and the folders above it that are missing. Returns 0, or 1 with a reason in why. */
 int make_folders(const char *path, char *why, size_t why_size);
 

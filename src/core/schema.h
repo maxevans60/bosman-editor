@@ -21,6 +21,9 @@ typedef struct {
     field_type type;
     int offset, size, count;
     char *target; /* FIELD_LINK: the table it points to */
+    /* Fields the app adds (dataset.c), not the schema: has_none set means none_value is "no value". */
+    int has_none;
+    long long none_value;
 } schema_field;
 
 typedef struct {
@@ -77,6 +80,33 @@ typedef struct {
     int *formats;
 } schema_table_id;
 
+/* A section of a sectioned save part (save.sectioned_parts): one value, records, or a group that repeats. */
+enum { SECTION_VALUE = 0, SECTION_RECORDS = 1, SECTION_GROUP = 2 };
+
+typedef struct schema_section {
+    char *name;
+    int kind;
+    field_type value_type;       /* SECTION_VALUE: the value; also the type of a count, when has_count */
+    int value_size;
+    int has_count;               /* a count of value_type comes just before the records or repeats */
+    int rows;                    /* a fixed number of records, when not has_count and count_field < 0 */
+    int count_section;           /* the earlier section of the group whose one record holds count_field, or -1 */
+    const schema_field *count_field;
+    int if_section;              /* if_field: the section is there only when this field is at least if_at_least */
+    const schema_field *if_field;
+    long long if_at_least;
+    int optional;                /* the part may end before this section */
+    const schema_record *record; /* SECTION_RECORDS */
+    int child_count;             /* SECTION_GROUP */
+    struct schema_section *children;
+} schema_section;
+
+typedef struct {
+    char *part;
+    int section_count;
+    schema_section *sections;
+} schema_sectioned_part;
+
 typedef struct {
     int version;
     char *editor_version; /* optional key: the first app version that reads this schema version */
@@ -99,6 +129,9 @@ typedef struct {
     schema_record save_entry;
     int stored_count, compressed_count;
     int stored_versions[8], compressed_versions[8];
+    /* Save parts that are a row of sections. A sectioned part that this app cannot read is left out. */
+    int sectioned_count;
+    schema_sectioned_part *sectioned;
 } schema;
 
 /* Result of schema_load. */
@@ -112,6 +145,8 @@ const schema_table *schema_find_table(const schema *s, const char *name);
 const schema_record *schema_find_record(const schema *s, const char *name);
 const schema_field *schema_find_field(const schema_record *r, const char *name);
 const schema_table_id *schema_find_table_id(const schema *s, int table_id);
+/* The sectioned part of this name (case ignored), or NULL. */
+const schema_sectioned_part *schema_find_sectioned(const schema *s, const char *part);
 /* The rating rule of a field of a table's save record, or NULL. */
 const schema_rating_field *schema_rating_of(const schema_table *t, const schema_field *f);
 

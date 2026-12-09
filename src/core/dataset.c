@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "files.h"
+#include "sections.h"
 #include "text.h"
 
 static int32_t s32_at(const unsigned char *p) {
@@ -24,6 +25,260 @@ static int alloc_tables(dataset *d, const schema *s, char *err, size_t err_size)
     }
     for (int i = 0; i < s->table_count; i++)
         d->tables[i].table = &s->tables[i];
+    d->table_count = s->table_count;
+    return 1;
+}
+
+/* The fields the app adds to a contract, after its bytes (contract.dat research, docs/research/2026-12-09-save-parts.md
+ * of the game, and the clause research of 15 October 2026). */
+static const char *const CONTRACT_TYPES[] = {"", "rolling", "normal", "expired", "free", "trial", "loan"};
+enum { ADD_TYPE, ADD_RELEASE, ADD_CLAUSES, ADD_TRANSFER, ADD_LOAN_LISTED, ADD_COUNT };
+/* The five clause bytes, in the order the game's contract screen lists them, with the names it gives them ("Non
+ * Promotion Release Clause" and so on). Each is 0 none, 1 in the contract, 2 used. */
+static const char *const CLAUSE_FIELDS[] = {"clause_non_promotion", "clause_minimum_fee", "clause_non_playing",
+                                            "clause_relegation", "clause_manager_job"};
+static const char *const CLAUSE_NAMES[] = {"non-promotion", "minimum fee", "non-playing", "relegation", "manager job"};
+static const struct {
+    const char *name, *type_name;
+    field_type type;
+    int size;
+} CONTRACT_ADDS[ADD_COUNT] = {
+    {"type", "text", FIELD_TEXT, 8},
+    {"release_clause", "s32", FIELD_S32, 4},
+    {"clauses", "text", FIELD_TEXT, 64},
+    {"transfer_listed", "u8", FIELD_U8, 1},
+    {"loan_listed", "u8", FIELD_U8, 1},
+};
+
+static int field_is(const schema_record *r, const char *name, field_type type) {
+    const schema_field *f = schema_find_field(r, name);
+    return f && f->type == type && f->count == 1;
+}
+
+/* The contract record with the added fields, when it has the fields they come from: a copy of its fields (the names
+ * stay the schema's), then the added ones. Returns 0 when it does not. */
+static int contract_record(const schema_record *base, schema_record *out) {
+    if (strcmp(base->name, "contract") != 0 || !field_is(base, "type_and_flags", FIELD_U8) ||
+        !field_is(base, "release_clause_fee", FIELD_S32) || !field_is(base, "transfer_status", FIELD_U8))
+        return 0;
+    for (int k = 0; k < 5; k++)
+        if (!field_is(base, CLAUSE_FIELDS[k], FIELD_U8))
+            return 0;
+    for (int k = 0; k < ADD_COUNT; k++)
+        if (schema_find_field(base, CONTRACT_ADDS[k].name))
+            return 0; /* a later schema has a field of the name: no added fields */
+    out->fields = calloc((size_t)(base->field_count + ADD_COUNT), sizeof *out->fields);
+    if (!out->fields)
+        return 0;
+    memcpy(out->fields, base->fields, (size_t)base->field_count * sizeof *out->fields);
+    out->field_count = base->field_count;
+    /* A bonus of -1 is none: the game's contract screen leaves it out (0x85f7d0). */
+    static const char *const BONUSES[] = {"goal_bonus", "assist_bonus", "clean_sheet_bonus", NULL};
+    for (int i = 0; i < out->field_count; i++)
+        for (int k = 0; BONUSES[k]; k++)
+            if (strcmp(out->fields[i].name, BONUSES[k]) == 0 && out->fields[i].type == FIELD_S32 &&
+                out->fields[i].count == 1) {
+                out->fields[i].has_none = 1;
+                out->fields[i].none_value = -1;
+            }
+    int at = base->size;
+    for (int k = 0; k < ADD_COUNT; k++) {
+        schema_field *f = &out->fields[out->field_count++];
+        f->name = (char *)CONTRACT_ADDS[k].name;
+        f->type_name = (char *)CONTRACT_ADDS[k].type_name;
+        f->type = CONTRACT_ADDS[k].type;
+        f->offset = at;
+        f->size = CONTRACT_ADDS[k].size;
+        f->count = 1;
+        if (k == ADD_RELEASE) {
+            f->has_none = 1;
+            f->none_value = INT32_MIN;
+        }
+        at += f->size;
+    }
+    out->name = base->name;
+    out->size = at;
+    return 1;
+}
+
+static void contract_adds(const schema_record *base, const schema_record *ext, const unsigned char *in,
+                          unsigned char *out) {
+    memcpy(out, in, (size_t)base->size);
+    const schema_field *tf = schema_find_field(base, "type_and_flags");
+    const schema_field *ff = schema_find_field(base, "release_clause_fee");
+    const schema_field *sf = schema_find_field(base, "transfer_status");
+    const schema_field *added = &ext->fields[base->field_count];
+    int type = in[tf->offset] & 0x3f;
+    memset(out + added[ADD_TYPE].offset, 0, 8);
+    if (type < (int)(sizeof CONTRACT_TYPES / sizeof CONTRACT_TYPES[0]))
+        memcpy(out + added[ADD_TYPE].offset, CONTRACT_TYPES[type], strlen(CONTRACT_TYPES[type]));
+    /* The clauses in the contract (1; 2 is a clause that was used) and their one fee, as the game's contract screen
+     * shows them: "Relegation Release Clause (£675,000)". A loan holds 1 in two of the bytes for another reason
+     * (0x85e590), so a loan has none. */
+    char names[64] = "";
+    int any = 0;
+    for (int k = 0; k < 5 && type != 6; k++)
+        if (in[schema_find_field(base, CLAUSE_FIELDS[k])->offset] == 1) {
+            size_t n = strlen(names);
+            snprintf(names + n, sizeof names - n, "%s%s", any ? ", " : "", CLAUSE_NAMES[k]);
+            any = 1;
+        }
+    memcpy(out + added[ADD_CLAUSES].offset, names, sizeof names);
+    int32_t fee = any ? s32_at(in + ff->offset) : INT32_MIN;
+    unsigned char *p = out + added[ADD_RELEASE].offset;
+    p[0] = (unsigned char)((uint32_t)fee & 0xff);
+    p[1] = (unsigned char)((uint32_t)fee >> 8 & 0xff);
+    p[2] = (unsigned char)((uint32_t)fee >> 16 & 0xff);
+    p[3] = (unsigned char)((uint32_t)fee >> 24 & 0xff);
+    out[added[ADD_TRANSFER].offset] = in[sf->offset] & 1;
+    out[added[ADD_LOAN_LISTED].offset] = in[sf->offset] >> 1 & 1;
+}
+
+/* A person's contract and loan contract: the contracts whose staff link is the person, a loan (type 6) or not. The
+ * game keeps the same two links in a table of its own ([0xae2d0c], filled at the load from these links). */
+static int add_contract_links(dataset *d, int table, char *err, size_t err_size) {
+    dataset_table *t = &d->tables[table];
+    const schema_field *staff = schema_find_field(t->record, "staff");
+    const schema_field *tf = schema_find_field(t->record, "type_and_flags");
+    if (!staff || staff->type != FIELD_LINK || staff->count != 1 || !tf || tf->type != FIELD_U8)
+        return 1;
+    int people = dataset_find_table(d, staff->target);
+    if (people < 0 || !d->tables[people].record || d->virtual_count + 2 > DATASET_MAX_VIRTUAL)
+        return 1;
+    static const char *const NAMES[2] = {"contract", "loan"};
+    for (int k = 0; k < 2; k++)
+        if (schema_find_field(d->tables[people].record, NAMES[k]))
+            return 1; /* a later schema has a field of the name */
+    long n = d->tables[people].rows;
+    for (int k = 0; k < 2; k++) {
+        dataset_virtual_link *v = &d->virtual_links[d->virtual_count];
+        v->rows = malloc((size_t)(n ? n : 1) * sizeof *v->rows);
+        if (!v->rows) {
+            snprintf(err, err_size, "Out of memory.");
+            return 0;
+        }
+        for (long r = 0; r < n; r++)
+            v->rows[r] = -1;
+        v->table = people;
+        v->field.name = (char *)NAMES[k];
+        v->field.type_name = (char *)"link";
+        v->field.type = FIELD_LINK;
+        v->field.offset = -1;
+        v->field.size = 4;
+        v->field.count = 1;
+        v->field.target = (char *)t->table->name;
+        d->virtual_count++;
+    }
+    int32_t *main_of = d->virtual_links[d->virtual_count - 2].rows, *loan_of = d->virtual_links[d->virtual_count - 1].rows;
+    for (long c = 0; c < t->rows; c++) {
+        const unsigned char *rec = t->data + (size_t)c * (size_t)t->record->size;
+        int32_t who = s32_at(rec + staff->offset);
+        if (who < 0 || who >= n)
+            continue;
+        int32_t *slot = (rec[tf->offset] & 0x3f) == 6 ? &loan_of[who] : &main_of[who];
+        if (*slot < 0)
+            *slot = (int32_t)c;
+    }
+    return 1;
+}
+
+/* A table for each record section of the sectioned parts that the save holds. */
+static int add_section_tables(dataset *d, char *err, size_t err_size) {
+    const schema *s = d->schema;
+    int wanted = 0;
+    for (int i = 0; i < s->sectioned_count; i++)
+        for (int k = 0; k < s->sectioned[i].section_count; k++) {
+            const schema_section *x = &s->sectioned[i].sections[k];
+            wanted += x->kind == SECTION_RECORDS ? 1 : x->kind == SECTION_GROUP ? x->child_count : 0;
+        }
+    if (!wanted)
+        return 1;
+    dataset_table *grown = realloc(d->tables, (size_t)(d->table_count + wanted) * sizeof *grown);
+    if (!grown) {
+        snprintf(err, err_size, "Out of memory.");
+        return 0;
+    }
+    d->tables = grown;
+    memset(d->tables + d->table_count, 0, (size_t)wanted * sizeof *d->tables);
+    d->extra_tables = calloc((size_t)wanted, sizeof *d->extra_tables);
+    d->extra_records = calloc((size_t)wanted, sizeof *d->extra_records);
+    if (!d->extra_tables || !d->extra_records) {
+        snprintf(err, err_size, "Out of memory.");
+        return 0;
+    }
+    for (int i = 0; i < s->sectioned_count; i++) {
+        const schema_sectioned_part *part = &s->sectioned[i];
+        int p = save_find(&d->save, part->part);
+        if (p < 0)
+            continue; /* a save without the part: no tables for it */
+        const unsigned char *data = save_read(&d->save, p, err, err_size);
+        if (!data)
+            return 0;
+        section_list list;
+        if (sections_read(part, data, d->save.parts[p].size, &list, err, err_size))
+            return 0;
+        for (int k = 0; k < part->section_count; k++) {
+            const schema_section *x = &part->sections[k];
+            int subs = x->kind == SECTION_GROUP ? x->child_count : 1;
+            for (int m = 0; m < subs; m++) {
+                const schema_section *y = x->kind == SECTION_GROUP ? &x->children[m] : x;
+                if (y->kind != SECTION_RECORDS)
+                    continue;
+                char path[256], name[512];
+                if (x->kind == SECTION_GROUP)
+                    snprintf(path, sizeof path, "%s/%s", x->name, y->name);
+                else
+                    snprintf(path, sizeof path, "%s", y->name);
+                snprintf(name, sizeof name, "%s/%s", part->part, path);
+                const schema_record *rec;
+                long count;
+                unsigned char *rows;
+                if (sections_records(part, &list, data, path, &rec, &count, &rows)) {
+                    sections_free(&list);
+                    snprintf(err, err_size, "Out of memory.");
+                    return 0;
+                }
+                int e = d->extra_count++;
+                schema_table *st = &d->extra_tables[e];
+                st->name = malloc(strlen(name) + 1);
+                if (!st->name) {
+                    free(rows);
+                    sections_free(&list);
+                    snprintf(err, err_size, "Out of memory.");
+                    return 0;
+                }
+                memcpy(st->name, name, strlen(name) + 1);
+                dataset_table *t = &d->tables[d->table_count++];
+                t->table = st;
+                t->rows = count;
+                t->loaded = 1;
+                t->owns_data = 1;
+                schema_record *ext = &d->extra_records[e];
+                if (contract_record(rec, ext)) {
+                    unsigned char *wide = malloc((size_t)(count ? count : 1) * (size_t)ext->size);
+                    if (!wide) {
+                        free(rows);
+                        sections_free(&list);
+                        snprintf(err, err_size, "Out of memory.");
+                        return 0;
+                    }
+                    for (long r = 0; r < count; r++)
+                        contract_adds(rec, ext, rows + (size_t)r * (size_t)rec->size, wide + (size_t)r * (size_t)ext->size);
+                    free(rows);
+                    rows = wide;
+                    rec = ext;
+                }
+                st->save_record = rec;
+                t->record = rec;
+                t->data = rows;
+                if (rec == ext && !add_contract_links(d, d->table_count - 1, err, err_size)) {
+                    sections_free(&list);
+                    return 0;
+                }
+            }
+        }
+        sections_free(&list);
+    }
     return 1;
 }
 
@@ -74,6 +329,8 @@ int dataset_open_save(dataset *d, const schema *s, const char *path, char *err, 
             t->present_parts = k + 1;
         }
     }
+    if (!add_section_tables(d, err, err_size))
+        goto fail;
     return 0;
 fail:
     dataset_close(d);
@@ -266,22 +523,58 @@ done:
 
 void dataset_close(dataset *d) {
     if (d->tables)
-        for (int i = 0; i < d->schema->table_count; i++)
+        for (int i = 0; i < d->table_count; i++) {
             if (d->tables[i].owns_data)
                 free(d->tables[i].data);
-    if (d->tables)
-        for (int i = 0; i < d->schema->table_count; i++)
             free(d->tables[i].part_rows);
+        }
     free(d->tables);
+    for (int i = 0; i < d->extra_count; i++) {
+        free(d->extra_tables[i].name);
+        free(d->extra_records[i].fields); /* the names are the schema's or the app's own */
+    }
+    free(d->extra_tables);
+    free(d->extra_records);
+    for (int i = 0; i < d->virtual_count; i++)
+        free(d->virtual_links[i].rows);
     if (d->is_save)
         save_close(&d->save);
     memset(d, 0, sizeof *d);
 }
 
 int dataset_find_table(const dataset *d, const char *name) {
-    for (int i = 0; i < d->schema->table_count; i++)
-        if (strcmp(d->schema->tables[i].name, name) == 0)
+    for (int i = 0; i < d->table_count; i++)
+        if (strcmp(d->tables[i].table->name, name) == 0)
             return i;
+    return -1;
+}
+
+const schema_field *dataset_virtual_field(const dataset *d, int table, const char *name) {
+    for (int i = 0; i < d->virtual_count; i++)
+        if (d->virtual_links[i].table == table && strcmp(d->virtual_links[i].field.name, name) == 0)
+            return &d->virtual_links[i].field;
+    return NULL;
+}
+
+int dataset_virtual_fields(const dataset *d, int table, const schema_field **out, int max) {
+    int n = 0;
+    for (int i = 0; i < d->virtual_count; i++)
+        if (d->virtual_links[i].table == table) {
+            if (n < max)
+                out[n] = &d->virtual_links[i].field;
+            n++;
+        }
+    return n;
+}
+
+int32_t dataset_link(const dataset *d, int table, long row, const unsigned char *record, const schema_field *f) {
+    if (f->offset >= 0)
+        return s32_at(record + f->offset);
+    for (int i = 0; i < d->virtual_count; i++)
+        if (&d->virtual_links[i].field == f)
+            return d->virtual_links[i].table == table && row >= 0 && row < d->tables[table].rows
+                       ? d->virtual_links[i].rows[row]
+                       : -1;
     return -1;
 }
 

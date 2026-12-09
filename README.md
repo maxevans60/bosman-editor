@@ -38,6 +38,7 @@ The results table:
 - Click a row to see its details at the right: the key facts, current ability and potential, and the attributes in four groups (technical, mental, physical and hidden), coloured by band. All values lists every value of the row.
 - Tick two rows and click Compare to see them side by side, with the difference of each value. Export CSV in the compare view writes both rows.
 - Export CSV writes the rows and the shown columns, in their order, to a CSV file.
+- Export list writes the players of the rows to a scout list that the game's Short List loads (see Scout lists). It opens in the game's search folder.
 
 The window shows plain labels, such as "Potential" for `potential_ability`. The command line, saved searches and CSV files keep the schema names. Fields with no known meaning, such as `b22` or `unknown_037`, are hidden; the Unknown fields switch shows them.
 
@@ -110,6 +111,7 @@ bosman-editor --schema <game folder> --save Arsenal.sav --search player --compar
 | `--limit <n>` | Prints the first n rows. The last line still gives the number found |
 | `--compare <row> <row>` | Prints two rows side by side, with every column (or the `--columns` you give) and the difference of each number |
 | `--csv <file>` | Writes the result or the comparison to a CSV file, in UTF-8 |
+| `--pls <file.pls>` | Writes the players of the result to a scout list that the game's Short List loads (see Scout lists) |
 | `--list-columns` | Lists the columns of the search with their types |
 | `--format tsv` or `csv` | Prints tab-separated or CSV lines in place of the table |
 | `--save-search <name>` | Runs the search and keeps it under the name, in place of a search with that name. The window app shows it too |
@@ -126,7 +128,7 @@ Columns:
 - A link prints the name of the record it points to, so `club` and `nation` print names. A link to a record that has no name, such as `prefs`, prints its row. A path follows links: `club.reputation`, `club.division`, `club.nation`, `manager.nation` for a team.
 - In a save, the game keeps some attributes relative to the current ability. The schema file says which and how the game turns them into the rating of 1 to 20 that it shows, and the search shows and filters that rating. In a database, the attribute bytes are the ratings themselves, 0 to 20, where 0 means random. The game never shows penalties and throw ins, so for those two the rating is the same rule applied by the app.
 - `all` leaves out unknown fields, fields that hold several values (such as a squad), the id, and the link a person follows to the player or non-player data.
-- `default` for players: row, name, age, nation, club, current and potential ability, current reputation, value and wage. A database holds no age, so there the default columns show `born`. `hidden` for players and staff: current and potential ability, the hidden attributes (consistency, dirtiness, important matches, injury proneness, natural fitness, one on ones and versatility) and the eight personality values.
+- `default` for players: row, name, age, nation, club, current and potential ability, current reputation, value and the contract's wage (see Contracts). A database holds no age, so there the default columns show `born`. `hidden` for players and staff: current and potential ability, the hidden attributes (consistency, dirtiness, important matches, injury proneness, natural fitness, one on ones and versatility) and the eight personality values.
 
 Filters:
 
@@ -137,7 +139,62 @@ Filters:
 
 Sorting: numbers sort by value and texts by their letters with case and accents ignored. A row with no value comes last, whichever way the column sorts. Rows that are equal in every sort column keep the order of their rows.
 
-Contract and release clause filters, and the scout rating, come in a later build, when the schema file describes the parts that hold them. A wage is the one the staff record holds, and many players there hold 0.
+The scout rating comes in a later build: no part of a save that the schema file describes holds it.
+
+## Contracts
+
+A save holds each contract in its part `contract.dat`. The search follows two links from each person:
+
+- `contract`: the person's contract, the one the game uses for the person's wage and contract screen.
+- `loan`: the contract of a loan, when the person is out on loan.
+
+Each field of the contract is a column: `contract.wage`, `contract.end_date`, `contract.start_date`, `contract.club`, `contract.goal_bonus`, `loan.club`, `loan.end_date` and the rest. `--list-columns` lists them. A person with no contract has no value in these columns. The test checks each person's contract against the game's own contract lookup.
+
+The wage that the game shows is `contract.wage`, a week in pounds. The game's contract screen rounds it: Lionel Messi's 49241 in the test save shows as £49,000 per week. The staff record's own `wage` and `contract_end` are copies that the game does not show: it sets `wage` when a person signs a contract and reads it only for the first contracts of a new game, so it is 0 for most people in a played save. The default columns hold `contract.wage`. A database, or a save with no `contract.dat`, has no contracts, and there the default columns hold the staff record's `wage`.
+
+The app adds five columns to each contract:
+
+| Column | What it holds |
+|---|---|
+| `type` | `rolling`, `normal`, `expired`, `free`, `trial` or `loan` |
+| `clauses` | The release clauses in the contract, with commas between them: `non-promotion`, `minimum fee`, `non-playing`, `relegation` and `manager job` |
+| `release_clause` | The fee of those clauses. The game's contract screen shows it after each clause: "Relegation Release Clause (£675,000)". No value when the contract has no clause |
+| `transfer_listed` | 1 when the club lists the player for transfer |
+| `loan_listed` | 1 when the club lists the player for loan |
+
+A clause byte is 0 when the contract does not have the clause, 1 when it has it, and 2 when the clause was used; only 1 counts. A loan has none: two of its clause bytes hold 1 for another reason. `release_clause_fee` keeps the fee after a clause goes, so search on `release_clause`. A bonus of -1 is no bonus.
+
+```
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --where "contract.release_clause<=2000000" --where "current_ability>=150" --columns default,contract.clauses,contract.release_clause
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --where "contract.end_date<2009-07-01" --sort -current_ability
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --where "loan.club=Arsenal"
+```
+
+The other record sections of `contract.dat` and `scout_manager.dat` are tables too, such as `contract.dat/contracts` and `scout_manager.dat/searches/search`. `--tables` lists them and `--dump` prints their rows.
+
+## Scout lists
+
+`--pls <file.pls>` writes the players of a search to a scout list that the game loads into its Short List. It needs a save: the file holds the save's game seed and the settings of the human manager's Short List.
+
+```
+bosman-editor --schema <game folder> --save Arsenal.sav --search player --where "nation=Argentina" --where "age<=21" --pls Argentina.pls
+```
+
+In the window, Export list does the same. To load the list in the game:
+
+1. Put the file in the `search` folder of the game's user folder:
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/cm0102/search` |
+| Windows | `%APPDATA%\cm0102\search` |
+| Linux | `$XDG_DATA_HOME/cm0102/search`, or `~/.local/share/cm0102/search` |
+
+2. In the game, open Player & Staff Search, then Short List. Click Search, then Load, and choose the file.
+
+The Short List then holds the players of the file. The game names the list after the file. The list has no limit on the number of players: a list of all 2398 Argentinian players of the test save loads. The file holds each player once, in the order of their rows, as the game keeps a list. A staff member with no player data is left out. When the game starts from another save, it finds each player by name and birth date.
+
+The file has the layout of the file that the game's own Save As writes. After the game loaded a list from the app, its Save As wrote a file equal to the app's but for the owner name, which the save does not hold.
 
 The search only reads. `--csv` takes only a file name that ends in `.csv`, and never the save itself. In a CSV file, a text that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that a spreadsheet does not run it as a formula.
 
@@ -158,7 +215,7 @@ Homebrew's SDL2 needs the newest macOS, so a build to share uses `tools/mac/buil
 
 `tools/screenshots.py` takes a picture of each Scout screen: it runs the window app with `BOSMAN_UI_TOUR` set, which walks through the screens with a save you give.
 
-The tests need Python 3. Three of them compare the app's output with values that the game itself loaded from a 2008 save and from its Data folder: a sample of records, and the results of 100 searches, 4 CSV files and 4 comparisons. Give those files with `-DBOSMAN_TEST_SAVE=<save>` and `-DBOSMAN_TEST_DATA=<Data folder>`, or the tests skip.
+The tests need Python 3. Three of them compare the app's output with values that the game itself loaded from a 2008 save and from its Data folder: a sample of records, the results of 121 searches, 4 CSV files, 4 comparisons and 2 scout lists, and every person's wage as the game's own contract lookup gives it. Give those files with `-DBOSMAN_TEST_SAVE=<save>` and `-DBOSMAN_TEST_DATA=<Data folder>`, or the tests skip.
 
 ## Licence
 
