@@ -130,7 +130,7 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
         return 2;
     }
     int shown = count;
-    FILE *out = stdout;
+    FILE *out = stdout, *csv_file = NULL;
     char written[1200] = "";
     if (q->csv) {
         if (!ends_with(q->csv, ".csv") || same_file(q->csv, save_path)) {
@@ -147,11 +147,13 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
             search_columns_free(cols, count);
             return 2;
         }
-        if (q->csv && !(out = open_write(q->csv))) {
+        if (q->csv && !(csv_file = open_write(q->csv))) {
             fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
             search_columns_free(cols, count);
             return 1;
         }
+        if (csv_file)
+            out = csv_file;
         code = search_compare(out, &s, cols, count, q->compare_rows[0], q->compare_rows[1], tf, err, sizeof err);
         if (code)
             fprintf(stderr, "%s\n", err);
@@ -174,17 +176,21 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
                                         sizeof err)) != 0)
             fprintf(stderr, "%s\n", err);
         if (!code) {
-            if (q->csv && !(out = open_write(q->csv))) {
+            if (q->csv && !(csv_file = open_write(q->csv))) {
                 fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
                 code = 1;
             } else {
+                if (csv_file)
+                    out = csv_file;
                 search_print(out, &s, cols, shown, &r, tf);
                 if (q->csv)
                     snprintf(written, sizeof written, "%ld rows written to %s (%ld found of %ld %s rows)\n",
                              r.row_count, q->csv, r.found, r.total, search_kind_name(s.kind));
+                else if (tf == TABLE_TEXT && r.row_count < r.found)
+                    printf("%ld found of %ld %s rows, %ld shown\n", r.found, r.total, search_kind_name(s.kind),
+                           r.row_count);
                 else if (tf == TABLE_TEXT)
-                    printf("%ld found of %ld %s rows", r.found, r.total, search_kind_name(s.kind)),
-                        printf(r.row_count < r.found ? ", %ld shown\n" : "\n", r.row_count);
+                    printf("%ld found of %ld %s rows\n", r.found, r.total, search_kind_name(s.kind));
             }
             search_result_free(&r);
         }
@@ -192,8 +198,8 @@ static int run_search(dataset *d, const search_request *q, int format, const cha
             search_filter_free(&filters[i]);
         free(filters);
     }
-    if (out != stdout) {
-        if (fclose(out) != 0 && !code) {
+    if (csv_file) {
+        if (fclose(csv_file) != 0 && !code) {
             fprintf(stderr, "%s cannot be written: %s.\n", q->csv, strerror(errno));
             code = 1;
         }
