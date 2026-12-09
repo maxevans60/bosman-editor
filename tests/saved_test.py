@@ -190,10 +190,11 @@ def tests(app, schema_path, schema, work):
     procs = [subprocess.Popen([app, *base, "--settings", together, "--search", "team", "--save-search", f"S{k}"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for k in range(12)]
     codes = [p.wait() for p in procs]
+    errors = [p.stderr.read().decode("utf-8", "replace") for p in procs]
     names = sorted(x["name"] for x in kept(os.path.join(together, FILE))["searches"])
     left = sorted(f for f in os.listdir(together) if f != FILE) if os.path.isdir(together) else ["no folder"]
     check("saved: twelve saves at one time", codes == [0] * 12 and names == sorted(f"S{k}" for k in range(12))
-          and left == [], repr((codes, names, left)))
+          and left == [], repr((codes, names, left, [x for x in errors if x])))
 
     # BOSMAN_SETTINGS names the settings folder when --settings is not given.
     own = os.path.join(work, "own")

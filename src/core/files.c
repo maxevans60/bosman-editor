@@ -524,7 +524,8 @@ int create_new_file(const char *path) {
     DWORD e = GetLastError();
     free(w);
     if (h == INVALID_HANDLE_VALUE)
-        return e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS ? 1 : 2;
+        /* A file that another program is deleting gives "access denied" until it is gone. */
+        return e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS || e == ERROR_ACCESS_DENIED ? 1 : 2;
     CloseHandle(h);
     return 0;
 #else
@@ -556,7 +557,13 @@ long process_id(void) {
 int replace_file(const char *from, const char *to) {
 #ifdef _WIN32
     wchar_t *a = wide(from), *b = wide(to);
-    int ok = a && b && MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    /* A program that reads the file at this moment stops the replace: wait for it, up to two seconds. */
+    int ok = 0;
+    for (int tries = 0; a && b && !ok && tries < 40; tries++) {
+        ok = MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        if (!ok)
+            Sleep(50);
+    }
     free(a);
     free(b);
     if (!ok)
