@@ -1,0 +1,2 @@
+Lucide icon font, lucide-static 0.460.0 (https://lucide.dev, npm package lucide-static, font/lucide.ttf), unchanged.
+ISC License (LICENSE). src/ui/theme.h names the code points the app uses.

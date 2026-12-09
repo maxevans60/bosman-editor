@@ -16,7 +16,8 @@ cmake -S "$REPO" -B "$REPO/build/windows" -DCMAKE_BUILD_TYPE=Release \
     -DSDL2_DIR="$SDL/x86_64-w64-mingw32/lib/cmake/SDL2" >/dev/null
 cmake --build "$REPO/build/windows" -j4
 mkdir -p "$OUT"
-cp "$REPO/build/windows/bosman-editor.exe" "$REPO/build/windows/bosman-editor-cli.exe" "$OUT/"
+cp "$REPO/build/windows/bosman-editor.exe" "$REPO/build/windows/bosman-editor-cli.exe" \
+    "$REPO/build/windows/labels_test.exe" "$OUT/"
 cp "$SDL/x86_64-w64-mingw32/bin/SDL2.dll" "$OUT/"
 x86_64-w64-mingw32-strip "$OUT/bosman-editor.exe" "$OUT/bosman-editor-cli.exe"
 echo "== $OUT"

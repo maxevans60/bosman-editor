@@ -1,0 +1,2 @@
+JetBrains Mono 2.304 (https://github.com/JetBrains/JetBrainsMono, release v2.304, fonts/ttf): Regular, unchanged.
+SIL Open Font License 1.1 (OFL.txt).

@@ -1,0 +1,109 @@
+// The labels of the window (src/ui/labels.cpp): plain names for schema fields, fields with no known meaning, and the
+// attribute groups of a player. Exit 0 when every check holds.
+// Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "labels.h"
+
+static int failed = 0, checks = 0;
+
+static void same(const std::string &got, const char *want, const char *what) {
+    checks++;
+    if (got != want) {
+        std::printf("FAIL %s: got \"%s\", want \"%s\"\n", what, got.c_str(), want);
+        failed++;
+    }
+}
+
+static void is(bool got, bool want, const char *what) {
+    checks++;
+    if (got != want) {
+        std::printf("FAIL %s: got %d, want %d\n", what, got, want);
+        failed++;
+    }
+}
+
+int main() {
+    // The labels the task names.
+    same(column_label("potential_ability"), "Potential", "potential");
+    same(column_label("current_ability"), "Current ability", "current ability");
+    same(column_label("age"), "Age", "age");
+    same(column_label("nation"), "Nation", "nation");
+    same(column_label("club"), "Club", "club");
+    same(column_label("value"), "Value", "value");
+    same(column_label("wage"), "Wage", "wage");
+    // The game's own names for four attributes (cm0102-mac docs/research/2026-10-21-goalkeeper-attributes.md).
+    same(column_label("vision"), "Creativity", "vision");
+    same(column_label("movement"), "Off the ball", "movement");
+    same(column_label("leadership"), "Influence", "leadership");
+    same(column_label("free_kicks"), "Set pieces", "free kicks");
+    // Any other name: words with a capital first letter.
+    same(column_label("long_shots"), "Long shots", "long shots");
+    same(column_label("work_rate"), "Work rate", "work rate");
+    same(column_label("injury_proneness"), "Injury proneness", "injury proneness");
+    same(column_label("this_month_tv_revenue"), "This month TV revenue", "TV");
+    // A path: the first step's label, then the rest in small letters.
+    same(column_label("club.reputation"), "Club reputation", "path");
+    same(column_label("club.nation.name"), "Club nation name", "long path");
+    same(column_label("row"), "Row", "row");
+    same(column_label(""), "", "empty");
+
+    // Fields with no known meaning.
+    const char *unknown[] = {"b22", "d29", "b5e", "b6d", "unknown_037", "unknown_0", "comp_060", "stadium_06e",
+                             "stadium_48", "clubs_0b3", "staff_09b", "club.b22", "b22.name"};
+    for (const char *n : unknown)
+        is(column_unknown(n), true, n);
+    const char *known[] = {"age", "nation2", "potential_ability", "nation_id", "b", "bed", "club.reputation", "row",
+                           "name", "magic", "this_month_tv_revenue", "first_name", "free_kicks", "one_on_ones"};
+    for (const char *n : known)
+        is(column_unknown(n), false, n);
+
+    // The four groups of a player's attributes: every attribute in one group only.
+    is(ATTR_GROUP_COUNT == 4, true, "four groups");
+    same(ATTR_GROUPS[0].title, "Technical", "group 1");
+    same(ATTR_GROUPS[1].title, "Mental", "group 2");
+    same(ATTR_GROUPS[2].title, "Physical", "group 3");
+    same(ATTR_GROUPS[3].title, "Hidden", "group 4");
+    is(ATTR_GROUPS[3].hidden, true, "group 4 hidden");
+    int seen = 0;
+    for (int g = 0; g < ATTR_GROUP_COUNT; g++)
+        for (int i = 0; ATTR_GROUPS[g].fields[i]; i++) {
+            seen++;
+            for (int h = 0; h < ATTR_GROUP_COUNT; h++)
+                for (int j = 0; ATTR_GROUPS[h].fields[j]; j++)
+                    if ((h != g || j != i) && std::strcmp(ATTR_GROUPS[g].fields[i], ATTR_GROUPS[h].fields[j]) == 0)
+                        is(false, true, ATTR_GROUPS[g].fields[i]);
+        }
+    is(seen == 50, true, "50 attributes");
+    is(attr_group_of("dirtiness") == 3, true, "dirtiness hidden");
+    is(attr_group_of("vision") == 1, true, "vision mental");
+    is(attr_group_of("pace") == 2, true, "pace physical");
+    is(attr_group_of("corners") == 0, true, "corners technical");
+    is(attr_group_of("age") == -1, true, "age no group");
+    is(lower_is_better("dirtiness"), true, "dirtiness lower");
+    is(lower_is_better("injury_proneness"), true, "injury lower");
+    is(lower_is_better("pace"), false, "pace higher");
+
+    // The bands of an attribute (1 to 20) and of an ability (1 to 200).
+    is(attr_band(1) == 0 && attr_band(5) == 0 && attr_band(6) == 1 && attr_band(10) == 1, true, "bands low");
+    is(attr_band(11) == 2 && attr_band(15) == 2 && attr_band(16) == 3 && attr_band(20) == 3, true, "bands high");
+    is(ability_band(119) == 0 && ability_band(120) == 1 && ability_band(149) == 1, true, "ability low");
+    is(ability_band(150) == 2 && ability_band(174) == 2 && ability_band(175) == 3, true, "ability high");
+
+    // Money as the screens show it.
+    same(money_text(25988471), "£26.0M", "millions");
+    same(money_text(80000), "£80K", "thousands");
+    same(money_text(2257919), "£2.3M", "small millions");
+    same(money_text(950), "£950", "pounds");
+    same(money_text(0), "£0", "nothing");
+    same(money_text(-1500000), "-£1.5M", "below nothing");
+    same(date_text("1985-02-05"), "5 Feb 1985", "date");
+    same(date_text("2014-07-01"), "1 Jul 2014", "date 2");
+    same(date_text("not a date"), "not a date", "not a date");
+    same(date_text(""), "", "empty date");
+
+    std::printf("%d of %d checks pass\n", checks - failed, checks);
+    return failed ? 1 : 0;
+}

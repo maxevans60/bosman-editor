@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #include <SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include "imgui_impl_sdlrenderer2.h"
 
 #include "scout.h"
+#include "theme.h"
 #include "tour.h"
 
 extern "C" {
@@ -46,58 +48,6 @@ static bool has_options(int argc, char **argv) {
     return false;
 }
 
-// A font with the letters of the names in a save (Latin, with accents, and the letters of Central Europe). The
-// system's own font where there is one, else Dear ImGui's built-in font, which lacks some of those letters.
-static void load_font(ImGuiIO &io, float scale) {
-    static const ImWchar RANGES[] = {0x0020, 0x024F, 0x2000, 0x20CF, 0x2190, 0x2193, 0};
-    static const char *const FONTS[] = {
-#if defined(_WIN32)
-        "C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf",
-#elif defined(__APPLE__)
-        "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf",
-        "/System/Library/Fonts/Helvetica.ttc",
-#else
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
-        "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-#endif
-        nullptr};
-    io.Fonts->Clear();
-    ImFont *font = nullptr;
-    for (int i = 0; FONTS[i] && !font; i++) {
-        if (path_kind(FONTS[i]) != PATH_FILE)
-            continue;
-        ImFontConfig cfg;
-        cfg.OversampleH = 2;
-        font = io.Fonts->AddFontFromFileTTF(FONTS[i], 16.0f * scale, &cfg, RANGES);
-    }
-    if (!font) {
-        ImFontConfig cfg;
-        cfg.SizePixels = 15.0f * scale;
-        io.Fonts->AddFontDefault(&cfg);
-    }
-    io.FontGlobalScale = 1.0f / scale;
-}
-
-static void style() {
-    ImGui::StyleColorsDark();
-    ImGuiStyle &st = ImGui::GetStyle();
-    st.WindowPadding = ImVec2(12, 10);
-    st.FramePadding = ImVec2(8, 4);
-    st.ItemSpacing = ImVec2(8, 6);
-    st.CellPadding = ImVec2(6, 3);
-    st.FrameRounding = 4.0f;
-    st.ChildRounding = 4.0f;
-    st.PopupRounding = 4.0f;
-    st.WindowRounding = 6.0f;
-    st.GrabRounding = 4.0f;
-    st.SeparatorTextBorderSize = 2.0f;
-    // Windows over the results are solid, so that the table does not show through their text.
-    st.Colors[ImGuiCol_WindowBg].w = 1.0f;
-    st.Colors[ImGuiCol_PopupBg].w = 1.0f;
-    st.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
-}
-
 // Writes the picture the renderer holds now to a BMP file (the screenshot tour).
 static void take_shot(SDL_Renderer *renderer, const std::string &path) {
     int w = 0, h = 0;
@@ -125,14 +75,23 @@ static int run_window() {
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
     const char *tour_env = std::getenv("BOSMAN_UI_TOUR");
     std::string tour = tour_env && *tour_env ? tour_env : "";
+    // The size of the mockup (1440 by 900), smaller on a smaller screen. The tour always uses the mockup's size,
+    // so that its pictures sit beside the mockup's.
+    int win_w = 1440, win_h = 900;
+    SDL_Rect usable;
+    if (tour.empty() && SDL_GetDisplayUsableBounds(0, &usable) == 0) {
+        win_w = std::min(win_w, usable.w - 40);
+        win_h = std::min(win_h, usable.h - 60);
+    }
     SDL_Window *window = SDL_CreateWindow("Bosman Editor", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                          1280, 800,
+                                          std::max(win_w, 960), std::max(win_h, 600),
                                           SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (!window) {
         std::fprintf(stderr, "The window cannot open: %s\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
+    SDL_SetWindowMinimumSize(window, 960, 600);
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
     if (!renderer)
         renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -147,7 +106,7 @@ static int run_window() {
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = nullptr; // no imgui.ini beside the program
-    style();
+    theme::apply_style();
     ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer2_Init(renderer);
     float scale = 0.0f;
@@ -191,7 +150,7 @@ static int run_window() {
         if (now != scale) {
             scale = now;
             SDL_RenderSetScale(renderer, scale, scale);
-            load_font(io, scale);
+            theme::load_fonts(scale);
             ImGui_ImplSDLRenderer2_DestroyFontsTexture();
             ImGui_ImplSDLRenderer2_CreateFontsTexture();
         }
@@ -203,7 +162,7 @@ static int run_window() {
         ImGui::NewFrame();
         app->draw();
         ImGui::Render();
-        SDL_SetRenderDrawColor(renderer, 24, 26, 30, 255);
+        SDL_SetRenderDrawColor(renderer, 0xf5, 0xf6, 0xf8, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
         if (!shot.empty())

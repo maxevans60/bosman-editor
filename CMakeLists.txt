@@ -63,8 +63,31 @@ if(BOSMAN_UI)
         target_link_libraries(imgui PUBLIC SDL2::SDL2-static)
     endif()
 
-    add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/file_dialog.cpp src/ui/tour.cpp)
+    # The fonts and icons of look A, built into the program: Inter, JetBrains Mono (OFL) and Lucide (ISC).
+    set(FONT_NAMES font_inter_regular font_inter_medium font_inter_semibold font_mono font_lucide)
+    set(FONT_FILES ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-SemiBold.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/jetbrains-mono/JetBrainsMono-Regular.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/lucide/lucide.ttf)
+    set(FONTS_C ${CMAKE_BINARY_DIR}/fonts.c)
+    string(REPLACE ";" "|" FONT_NAMES_ARG "${FONT_NAMES}")
+    string(REPLACE ";" "|" FONT_FILES_ARG "${FONT_FILES}")
+    add_custom_command(OUTPUT ${FONTS_C}
+        COMMAND ${CMAKE_COMMAND} "-DOUT=${FONTS_C}" "-DNAMES=${FONT_NAMES_ARG}" "-DFILES=${FONT_FILES_ARG}"
+                -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+        VERBATIM
+        DEPENDS ${FONT_FILES} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+        COMMENT "Building the fonts into the program")
+    add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/scout_draw.cpp src/ui/file_dialog.cpp
+                   src/ui/tour.cpp src/ui/theme.cpp src/ui/labels.cpp ${FONTS_C})
     target_link_libraries(bosman-editor PRIVATE bosman_core imgui)
+    # The labels of the window, tested on their own (no window).
+    add_executable(labels_test tests/labels_test.cpp src/ui/labels.cpp)
+    target_include_directories(labels_test PRIVATE src/ui)
+    if(MINGW)
+        target_link_options(labels_test PRIVATE -static-libgcc -static-libstdc++ -static)
+    endif()
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(bosman-editor PRIVATE -Wall -Wextra -Wshadow)
     endif()
@@ -125,6 +148,7 @@ if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME ui_opens COMMAND bosman-editor)
     set_tests_properties(ui_opens PROPERTIES ENVIRONMENT "BOSMAN_UI_FRAMES=30;SDL_VIDEODRIVER=dummy")
     # With options, the window app runs the command line.
+    add_test(NAME labels COMMAND labels_test)
     add_test(NAME ui_runs_cli COMMAND bosman-editor --version)
     set_tests_properties(ui_runs_cli PROPERTIES PASS_REGULAR_EXPRESSION "^Bosman Editor ")
 endif()

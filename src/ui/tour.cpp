@@ -67,65 +67,97 @@ struct Tour {
                  filters(a, {{"potential_ability", ">=", "175"}, {"age", "<=", "23"}});
                  a.run_sort_ = "-potential_ability,-current_ability";
                  a.column_key_.clear();
-                 a.run_from_panel();
+                 a.run_from_panel(true);
              }},
-            {"05-hidden-values",
+            {"05-player-details",
              [=](ScoutApp &a) {
-                 a.preset_ = ScoutApp::PRESET_HIDDEN;
-                 a.column_key_.clear();
-                 a.run_from_panel();
                  a.ticked_ = {first(a, 0), first(a, 1)};
                  a.selected_ = first(a, 0);
+                 a.drawer_tab_ = 0;
              }},
-            {"06-player-details",
+            {"06-all-values", [=](ScoutApp &a) { a.drawer_tab_ = 1; }},
+            {"07-hidden-values",
+             [=](ScoutApp &a) {
+                 a.drawer_tab_ = 0;
+                 a.selected_ = -1;
+                 a.preset_ = ScoutApp::PRESET_HIDDEN;
+                 a.column_key_.clear();
+                 a.run_from_panel(true);
+             }},
+            {"08-compare",
              [=](ScoutApp &a) {
                  a.preset_ = ScoutApp::PRESET_DEFAULT;
                  a.column_key_.clear();
-                 a.run_sort_ = "-potential_ability,-current_ability";
                  a.run_from_panel(true);
-                 a.details_ = {first(a, 0)};
-             }},
-            {"07-compare",
-             [=](ScoutApp &a) {
-                 a.details_.clear();
                  a.compare_[0] = first(a, 0);
                  a.compare_[1] = first(a, 1);
                  a.compare_open_ = true;
              }},
-            {"08-saved-searches",
+            {"09-saved-searches",
              [=](ScoutApp &a) {
                  a.compare_open_ = false;
+                 // Three more searches first, so that the list holds four, as a player's might.
+                 struct {
+                     const char *name;
+                     std::vector<std::vector<const char *>> where;
+                 } more[] = {{"Strikers, potential 170+", {{"attacker", ">=", "15"}, {"potential_ability", ">=", "170"}}},
+                             {"Contract ends 2009", {{"contract_end", "<", "2010-01-01"}}},
+                             {"Goalkeepers under 25", {{"goalkeeper", ">=", "15"}, {"age", "<", "25"}}}};
+                 for (auto &m : more) {
+                     filters(a, m.where);
+                     a.run_sort_.clear();
+                     a.run_from_panel();
+                     std::snprintf(a.save_name_, sizeof a.save_name_, "%s", m.name);
+                     a.save_search(true);
+                 }
+                 filters(a, {{"potential_ability", ">=", "175"}, {"age", "<=", "23"}});
+                 a.run_sort_ = "-potential_ability,-current_ability";
+                 a.column_key_.clear();
+                 a.run_from_panel(true);
                  std::snprintf(a.save_name_, sizeof a.save_name_, "Young players, high potential");
                  a.save_search(true);
                  a.run_saved("Young players, high potential");
              }},
-            {"09-csv-export-dialog",
+            {"10-csv-export-dialog",
              [=](ScoutApp &a) {
-                 a.dialog_.show(FileDialog::SAVE_FILE, "Export the results to a CSV file", at(dir, "shots"), ".csv",
-                                "", nullptr, "Players search.csv");
+                 a.dialog_.show(FileDialog::SAVE_FILE, "Export CSV", at(dir, "shots"), ".csv", "", nullptr,
+                                "Players search.csv");
              }},
-            {"10-csv-written",
+            {"11-csv-written",
              [=](ScoutApp &a) {
                  a.dialog_.close();
                  a.export_csv(at(at(dir, "shots"), "players-search.csv"), true);
              }},
-            {"11-staff-search",
+            {"12-staff-search",
              [=](ScoutApp &a) {
                  a.set_kind(SEARCH_STAFF);
                  filters(a, {{"current_ability", ">=", "150"}});
                  a.run_sort_ = "-current_ability";
                  a.column_key_.clear();
-                 a.run_from_panel();
+                 a.run_from_panel(true);
              }},
-            {"12-team-search",
+            {"13-team-search",
              [=](ScoutApp &a) {
                  a.set_kind(SEARCH_TEAM);
                  filters(a, {{"reputation", ">=", "8000"}});
                  a.run_sort_ = "-reputation";
                  a.column_key_.clear();
-                 a.run_from_panel();
+                 a.run_from_panel(true);
+                 a.selected_ = first(a, 0);
              }},
-            {"13-column-menu", [=](ScoutApp &a) { a.tour_menu_ = true; }},
+            {"14-column-menu",
+             [=](ScoutApp &a) {
+                 a.selected_ = -1;
+                 a.columns_menu_ = true;
+             }},
+            {"15-unknown-fields",
+             [=](ScoutApp &a) {
+                 a.set_kind(SEARCH_PLAYER);
+                 a.selected_ = first(a, 0);
+                 a.drawer_tab_ = 1;
+                 a.show_unknown_ = true;
+                 std::snprintf(a.drawer_find_, sizeof a.drawer_find_, "b");
+             }},
         };
     }
 };

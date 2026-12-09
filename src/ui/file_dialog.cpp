@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "imgui.h"
+#include "theme.h"
 
 extern "C" {
 #include "files.h"
@@ -152,7 +153,10 @@ void FileDialog::draw() {
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f),
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     bool keep = true;
-    if (!ImGui::BeginPopupModal("##file dialog", &keep, ImGuiWindowFlags_NoTitleBar)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18, 16));
+    bool shown = ImGui::BeginPopupModal("##file dialog", &keep, ImGuiWindowFlags_NoTitleBar);
+    ImGui::PopStyleVar();
+    if (!shown) {
         open_ = close_ = false;
         return;
     }
@@ -162,32 +166,36 @@ void FileDialog::draw() {
         ImGui::EndPopup();
         return;
     }
-    ImGui::TextUnformatted(title_.c_str());
-    ImGui::Separator();
+    theme::text(theme::fonts.count, theme::INK, title_.c_str());
+    ImGui::Spacing();
 
     // The folder: Up, Home, the drives on Windows, and a path to type.
-    if (ImGui::Button("Up")) {
+    if (theme::icon_button("##up", ICON_ARROW_UP)) {
         std::string up = parent_of(folder_);
         if (!up.empty())
             go(up);
     }
-    ImGui::SetItemTooltip("Go to the folder above this one.");
-    ImGui::SameLine();
-    if (ImGui::Button("Home")) {
+    theme::tip("Folder above");
+    ImGui::SameLine(0, 6);
+    if (theme::icon_button("##home", ICON_HOUSE)) {
         char *home = home_folder();
         if (home)
             go(home);
         std::free(home);
     }
-    ImGui::SetItemTooltip("Go to your home folder.");
+    theme::tip("Home folder");
     for (const std::string &drive : drives_) {
-        ImGui::SameLine();
-        if (ImGui::Button(drive.c_str()))
+        ImGui::SameLine(0, 6);
+        if (theme::button(ICON_DRIVE, drive.c_str()))
             go(drive);
     }
-    ImGui::SameLine();
+    ImGui::SameLine(0, 8);
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputText("##path", path_, sizeof path_, ImGuiInputTextFlags_EnterReturnsTrue)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9, 6));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    bool typed = ImGui::InputText("##path", path_, sizeof path_, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::PopStyleVar(2);
+    if (typed) {
         int kind = path_kind(path_);
         if (kind == PATH_FOLDER) {
             go(path_);
@@ -201,24 +209,28 @@ void FileDialog::draw() {
             error_ = std::string("There is no folder ") + path_ + ".";
         }
     }
-    ImGui::SetItemTooltip("Type a folder and press Enter to go to it.");
+    theme::tip("Type a folder, then Enter");
+    ImGui::Spacing();
 
-    float bottom = ImGui::GetFrameHeightWithSpacing() * (mode_ == SAVE_FILE ? 3.2f : 2.2f);
-    ImGui::BeginChild("##entries", ImVec2(0, -bottom), ImGuiChildFlags_Borders);
+    float bottom = mode_ == SAVE_FILE ? 92.0f : 56.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 6));
+    ImGui::BeginChild("##entries", ImVec2(0, -bottom), ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar(2);
     if (!error_.empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.45f, 1.0f), "%s", error_.c_str());
+        theme::text(nullptr, theme::RED, error_.c_str());
     std::string enter;
     for (const Entry &e : entries_) {
         bool listed = e.folder || mode_ == CHOOSE_FOLDER || extension_.empty() || ends_with_nocase(e.name, extension_);
         if (!listed)
             continue;
-        std::string label = (e.folder ? "[folder]  " : "          ") + e.name;
+        std::string label = std::string(e.folder ? ICON_FOLDER : ICON_FILE) + "   " + e.name;
         if (!e.folder && mode_ == CHOOSE_FOLDER) {
-            ImGui::TextDisabled("%s", label.c_str());
+            theme::text(nullptr, theme::FAINT, label.c_str());
             continue;
         }
         bool sel = !e.folder && e.name == selected_;
-        if (ImGui::Selectable(label.c_str(), sel, ImGuiSelectableFlags_AllowDoubleClick)) {
+        if (ImGui::Selectable(label.c_str(), sel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, 22))) {
             if (e.folder) {
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || mode_ != CHOOSE_FOLDER)
                     enter = e.name;
@@ -239,35 +251,37 @@ void FileDialog::draw() {
     if (!enter.empty())
         go(join(folder_, enter));
 
-    // What the folder holds, and the buttons.
-    if (mode_ == CHOOSE_FOLDER && !marker_.empty()) {
-        if (marker_here_)
-            ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.55f, 1.0f), "This folder holds %s.", marker_.c_str());
-        else
-            ImGui::TextDisabled("This folder has no %s. Double-click a folder to go into it.", marker_.c_str());
-    } else if (mode_ == OPEN_FILE) {
-        ImGui::TextDisabled("Click a file, then Open. A double-click opens it at once.");
-    }
+    // The file name, what the folder holds, and the buttons.
+    ImGui::Spacing();
     if (mode_ == SAVE_FILE) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("File name");
-        ImGui::SameLine();
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9, 6));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputText("##name", name_, sizeof name_);
+        ImGui::InputTextWithHint("##name", "File name", name_, sizeof name_);
+        ImGui::PopStyleVar(2);
+        ImGui::Spacing();
+    }
+    ImGui::Dummy(ImVec2(0, 4));
+    float y = ImGui::GetCursorPosY();
+    if (mode_ == CHOOSE_FOLDER && !marker_.empty()) {
+        ImGui::SetCursorPosY(y + 6.0f);
+        std::string holds = (marker_here_ ? "Holds " : "No ") + marker_;
+        theme::icon_text(marker_here_ ? ICON_CIRCLE_CHECK : ICON_ALERT, marker_here_ ? theme::GREEN : theme::FAINT,
+                         theme::fonts.small, marker_here_ ? theme::GREEN : theme::MUTE, holds.c_str());
     }
     const char *ok = mode_ == CHOOSE_FOLDER ? "Use this folder" : mode_ == OPEN_FILE ? "Open" : "Save";
     bool can = mode_ == CHOOSE_FOLDER || (mode_ == OPEN_FILE ? !selected_.empty() : name_[0] != 0);
-    ImGui::BeginDisabled(!can);
-    if (ImGui::Button(ok, ImVec2(150, 0))) {
+    float right = ImGui::GetWindowContentRegionMax().x;
+    ImGui::SetCursorPos(ImVec2(right - 150.0f - 8.0f - 90.0f, y));
+    bool cancel = theme::button(nullptr, "Cancel", true, false, 90.0f);
+    ImGui::SameLine(0, 8);
+    if (theme::button(nullptr, ok, can, true, 150.0f)) {
         std::string path = mode_ == CHOOSE_FOLDER ? folder_ : join(folder_, mode_ == OPEN_FILE ? selected_ : name_);
-        ImGui::EndDisabled();
         choose(path);
         ImGui::EndPopup();
         return;
     }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(110, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || !keep) {
+    if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape) || !keep) {
         open_ = false;
         ImGui::CloseCurrentPopup();
     }

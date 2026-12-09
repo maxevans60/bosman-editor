@@ -51,27 +51,47 @@ class ScoutApp {
     void open_files();
     void load_window_settings();
     void store_window_settings();
-    // Scout screen
+    // Scout screen (scout_draw.cpp), in look A (theme.h)
+    void draw_topbar();
     void draw_scout();
-    void draw_search_panel();
-    void draw_saved_panel();
+    void draw_sidebar();
+    void draw_filter_row(int i);
+    void draw_column_chooser(int i);
+    void draw_saved_list();
+    void draw_columns_menu();
+    void draw_toolbar();
     void draw_results();
-    void draw_details();
+    void draw_statusbar();
+    void draw_drawer();
+    void draw_drawer_values(long row);
     void draw_compare();
+    void draw_compare_groups();
+    void draw_compare_values();
+    void draw_modals();
+    // Values of a row by schema name, from the columns of "all" (all_index_). False: no such column.
+    bool value_of(const char *name, long row, std::string &text, double &number, bool &is_number);
+    std::string value_text(const char *name, long row);
+    std::string sort_words() const;
+    // The column is one the window hides: a field with no known meaning while show_unknown_ is off.
+    bool hide_column(const char *name) const;
     // Searches
     void set_kind(int kind);
     void run_from_panel(bool keep_sort = false);
     void execute();
     void free_results();
-    std::string columns_text() const;
+    std::string columns_text();
     std::string shown_columns_list() const;
     std::vector<int> shown_order() const;
+    std::vector<int> shown_order_all() const;
     // Saved searches and CSV
     void save_search(bool replace);
     void run_saved(const std::string &name);
     void delete_saved(const std::string &name);
     void refresh_saved();
     void export_csv(const std::string &path, bool replace);
+    void export_compare_csv(const std::string &path, bool replace);
+    long count_saved(const saved_search &q);
+    void count_kinds();
     std::string row_label(long row);
 
     FileDialog dialog_;
@@ -116,15 +136,24 @@ class ScoutApp {
     std::vector<bool> enabled_;
     long selected_ = -1;
     std::vector<long> ticked_;
-    std::vector<long> details_;
-    std::map<long, std::string> detail_find_; // the text in the find box of each details window
+    int drawer_tab_ = 0; // 0 the attributes, 1 every value
+    char drawer_find_[128] = "";
     long compare_[2] = {-1, -1};
     bool compare_open_ = false;
     bool compare_only_different_ = false;
+    int compare_tab_ = 0; // players: 0 the attributes, 1 every value
     char compare_filter_[128] = "";
+    bool show_unknown_ = false;  // fields with no known meaning (b22, unknown_037): hidden until switched on
+    char find_[128] = "";        // the name box of the toolbar: a "name~" filter
+    long kind_total_[3] = {-1, -1, -1};
+    std::map<std::string, int> all_index_; // a schema name to its place in all_cols_
+    std::vector<std::string> labels_;      // the heading of each column of the results
 
     // Saved searches
     saved_list saved_{};
+    std::vector<long> saved_found_; // the rows each saved search finds now, -1 when it does not run
+    std::string active_saved_;      // the saved search the filters show, until they change
+    bool ask_save_ = false;
     std::string saved_error_, saved_message_;
     char save_name_[128] = "";
     std::string confirm_delete_;
@@ -132,11 +161,12 @@ class ScoutApp {
 
     // CSV
     std::string csv_path_, csv_message_, csv_error_;
-    bool confirm_csv_ = false;
+    bool confirm_csv_ = false, csv_is_compare_ = false;
     std::string last_csv_folder_;
 
     // The column chooser of a filter row
     int choosing_filter_ = -1;
     char choose_text_[128] = "";
-    bool tour_menu_ = false; // the tour opens the heading menu of the results
+    bool columns_menu_ = false; // the Columns button (and the tour) opens the Columns menu
+    std::vector<std::pair<int, bool>> pending_enable_; // columns the Columns menu shows or hides, for the table
 };

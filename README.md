@@ -29,17 +29,19 @@ Start `bosman-editor` with no options and the window opens.
 
 1. Choose the game folder, the folder that holds `schema.json`. The app remembers it.
 2. Choose a saved game (`.sav`) or a database folder (the folder that holds `index.dat`), then click Open. You can also drop the folder or the file on the window.
-3. Choose Players, Staff or Teams. Add filters: a column, a test such as "is at least", and a value. Click Search.
+3. Choose Players, Staff or Teams in the sidebar. Add filters: a field, a test such as "≥", and a value. The results change as you type.
 
 The results table:
 
 - Click a heading to sort by it: a number column sorts highest first, a text column from A. Click it again to turn the order round, and a third time to stop sorting by it. Hold Shift and click a second heading to sort by both.
-- Drag a heading to move its column. Right-click a heading to hide or show columns.
-- Double-click a row, or select it and click Show details, to see every value of the row. The hidden values (current and potential ability, the hidden attributes and the personality values) are at the top.
-- Tick two rows and click Compare the two ticked to see them side by side, with the difference of each number.
-- Export to CSV writes the rows and the shown columns, in their order, to a CSV file.
+- Drag a heading to move its column. The Columns button, or a right-click on a heading, hides or shows columns. The menu at the foot of the sidebar chooses the set: the usual columns, the hidden values or every value.
+- Click a row to see its details at the right: the key facts, current ability and potential, and the attributes in four groups (technical, mental, physical and hidden), coloured by band. All values lists every value of the row.
+- Tick two rows and click Compare to see them side by side, with the difference of each value. Export CSV in the compare view writes both rows.
+- Export CSV writes the rows and the shown columns, in their order, to a CSV file.
 
-Saved searches keep what the results show: the kind, the filters, the columns in their order, the sort and the row limit. Type a name and click Save this search. Run runs it again, and Delete removes it. The app keeps them in `saved-searches.json` in its settings folder:
+The window shows plain labels, such as "Potential" for `potential_ability`. The command line, saved searches and CSV files keep the schema names. Fields with no known meaning, such as `b22` or `unknown_037`, are hidden; the Unknown fields switch shows them.
+
+Saved searches keep what the results show: the kind, the filters, the columns in their order, the sort and the row limit. Click + beside Saved searches to save the search, click a saved search to run it, and click its bin to delete it. The app keeps them in `saved-searches.json` in its settings folder:
 
 | System | Settings folder |
 |---|---|
@@ -162,6 +164,6 @@ The tests need Python 3. Three of them compare the app's output with values that
 
 Bosman Editor is free software under the GNU General Public License, version 3 or later. See `LICENSE`.
 
-It uses [SDL2](https://www.libsdl.org/) (zlib licence) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT licence, in `third_party/imgui`).
+It uses [SDL2](https://www.libsdl.org/) (zlib licence) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT licence, in `third_party/imgui`). The window's fonts and icons are built into the program: [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License 1.1, in `third_party/inter` and `third_party/jetbrains-mono`) and [Lucide](https://lucide.dev) icons (ISC licence, in `third_party/lucide`).
 
 Bosman Editor is new work. It holds no code from the game's original editor or from any other CM 01/02 tool.
