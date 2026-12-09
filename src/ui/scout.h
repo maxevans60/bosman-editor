@@ -43,6 +43,7 @@ class ScoutApp {
         char column[128] = "";
         int op = 0;
         char value[256] = "";
+        bool saved = false; // from a saved search, as saved: runs even with an empty value
     };
     enum Preset { PRESET_DEFAULT, PRESET_HIDDEN, PRESET_ALL, PRESET_SAVED };
 
@@ -87,7 +88,9 @@ class ScoutApp {
     void save_search(bool replace);
     void run_saved(const std::string &name);
     void delete_saved(const std::string &name);
-    void refresh_saved();
+    // Reads the saved searches again. counts: run each one again for its count (after a file opens, a save or a
+    // delete); else the counts of the last run stay.
+    void refresh_saved(bool counts = true);
     void export_csv(const std::string &path, bool replace);
     void export_compare_csv(const std::string &path, bool replace);
     long count_saved(const saved_search &q);
@@ -152,6 +155,7 @@ class ScoutApp {
     // Saved searches
     saved_list saved_{};
     std::vector<long> saved_found_; // the rows each saved search finds now, -1 when it does not run
+    std::map<std::string, long> saved_counts_; // the last counts, by name
     std::string active_saved_;      // the saved search the filters show, until they change
     bool ask_save_ = false;
     std::string saved_error_, saved_message_;
@@ -167,6 +171,7 @@ class ScoutApp {
     // The column chooser of a filter row
     int choosing_filter_ = -1;
     char choose_text_[128] = "";
+    bool close_popups_ = false; // the tour closes the menus it opened
     bool columns_menu_ = false; // the Columns button (and the tour) opens the Columns menu
     std::vector<std::pair<int, bool>> pending_enable_; // columns the Columns menu shows or hides, for the table
 };

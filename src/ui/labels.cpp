@@ -30,22 +30,94 @@ static const struct {
     {"prefs", "Preferences"},
 };
 
+// What each value means, in one short sentence, for the headings and the details. A field with no entry has no
+// tooltip: its label says enough, or its meaning is not known.
 static const struct {
     const char *name, *tip;
 } TIPS[] = {
-    {"potential_ability", "Highest current ability the player can reach"},
-    {"current_ability", "Ability now, 1 to 200"},
-    {"current_reputation", "Reputation now, 0 to 10,000"},
-    {"value", "Transfer value in pounds"},
+    {"age", "Age in years"},
+    {"nation", "Main nationality"},
+    {"nation2", "Second nationality"},
+    {"club", "Club the person is contracted to"},
+    {"club_job", "Job at the club, as the game's job number"},
+    {"born", "Date of birth"},
+    {"date_joined", "Date the person joined the club"},
+    {"contract_end", "Date the contract ends"},
     {"wage", "Wage a week in pounds"},
-    {"dirtiness", "Lower is better"},
-    {"injury_proneness", "Lower is better"},
+    {"value", "Transfer value in pounds"},
+    {"current_ability", "Ability now, 1 to 200"},
+    {"potential_ability", "Highest current ability the player can reach"},
+    {"current_reputation", "Reputation now, 0 to 10,000"},
+    {"home_reputation", "Reputation in the home nation"},
+    {"world_reputation", "Reputation around the world"},
+    {"reputation", "Club reputation, 0 to 10,000"},
+    {"division", "League the team plays in"},
+    {"last_division", "League the team played in last season"},
+    {"stadium", "Home ground"},
+    // Technical, 1 to 20
+    {"corners", "Quality of corner kicks"},
+    {"crossing", "Quality of crosses from wide"},
+    {"dribbling", "Skill at running with the ball"},
+    {"finishing", "Skill at scoring from chances"},
+    {"handling", "Goalkeeper: skill at holding the ball"},
+    {"heading", "Skill at heading the ball"},
+    {"left_foot", "Skill with the left foot"},
+    {"right_foot", "Skill with the right foot"},
+    {"long_shots", "Skill at shooting from distance"},
+    {"marking", "Skill at marking an opponent"},
+    {"passing", "Quality of passing"},
+    {"penalties", "Skill at taking penalties"},
+    {"reflexes", "Goalkeeper: speed of reaction saves"},
+    {"free_kicks", "Quality of free kicks"},
+    {"tackling", "Skill at winning the ball in a tackle"},
+    {"technique", "Quality of touch and control"},
+    {"throw_ins", "Skill at taking throw-ins"},
+    // Mental
+    {"aggression", "How hard the player goes into challenges"},
+    {"anticipation", "How well the player reads the play"},
+    {"bravery", "Readiness to risk injury for the ball"},
+    {"vision", "Skill at seeing and making chances for others"},
+    {"decisions", "Quality of choices on the ball"},
+    {"flair", "Readiness to try the unexpected"},
+    {"leadership", "Effect on team-mates on the pitch"},
+    {"movement", "Movement into space without the ball"},
+    {"positioning", "Position when the team defends"},
+    {"teamwork", "Readiness to play for the team"},
+    {"work_rate", "Effort in each match"},
+    // Physical
+    {"acceleration", "Speed from a standing start"},
+    {"agility", "Skill at turning and changing direction"},
+    {"balance", "Skill at staying upright in a challenge"},
+    {"jumping", "Height of a jump"},
+    {"pace", "Top speed"},
+    {"stamina", "How long the player keeps going in a match"},
+    {"strength", "Strength in a challenge"},
+    // Hidden: the game never shows these
+    {"adaptability", "How fast the player settles in another country. The game never shows it."},
+    {"ambition", "Wish to play at a higher level. The game never shows it."},
+    {"consistency", "How often the player plays at full ability. The game never shows it."},
+    {"determination", "Will to succeed. The game never shows it."},
+    {"dirtiness", "Readiness to foul. Lower is better. The game never shows it."},
+    {"important_matches", "Form in big matches. The game never shows it."},
+    {"injury_proneness", "Chance of injury. Lower is better. The game never shows it."},
+    {"loyalty", "Attachment to the club. The game never shows it."},
+    {"natural_fitness", "Fitness kept without training. The game never shows it."},
+    {"one_on_ones", "Skill in one-on-one chances. The game never shows it."},
+    {"pressure", "How well the player handles pressure. The game never shows it."},
+    {"professionalism", "Attitude in training and off the pitch. The game never shows it."},
+    {"sportsmanship", "Fair play. The game never shows it."},
+    {"temperament", "Self-control when provoked. The game never shows it."},
+    {"versatility", "Skill at playing in other positions. The game never shows it."},
 };
 
 // Words that keep capitals.
 static const char *const UPPER[] = {"tv", "id", nullptr};
 
+static bool step_unknown(const std::string &s);
+
 static std::string words(const std::string &step, bool first) {
+    if (step_unknown(step))
+        return step; // a name with no known meaning stays as the schema has it
     for (const auto &l : LABELS)
         if (step == l.name) {
             std::string out = l.label;
@@ -144,6 +216,9 @@ bool column_unknown(const char *name) {
 }
 
 const char *column_tip(const char *name) {
+    // A path such as club.reputation: the last step's meaning would mislead, so no tooltip.
+    if (!name || std::strchr(name, '.'))
+        return nullptr;
     for (const auto &t : TIPS)
         if (std::strcmp(name, t.name) == 0)
             return t.tip;
@@ -197,10 +272,12 @@ std::string money_text(double pounds) {
     char out[64];
     const char *sign = pounds < 0 ? "-" : "";
     double p = std::fabs(pounds);
-    if (p >= 1000000.0)
+    if (p >= 999500.0) // from here "£1000K" would show
         std::snprintf(out, sizeof out, "%s\xC2\xA3%.1fM", sign, p / 1000000.0);
-    else if (p >= 1000.0)
+    else if (p >= 9950.0)
         std::snprintf(out, sizeof out, "%s\xC2\xA3%.0fK", sign, std::floor(p / 1000.0 + 0.5));
+    else if (p >= 1000.0) // a wage of 1,500 is "£1.5K", not "£2K"
+        std::snprintf(out, sizeof out, "%s\xC2\xA3%.1fK", sign, p / 1000.0);
     else
         std::snprintf(out, sizeof out, "%s\xC2\xA3%.0f", sign, p);
     return out;

@@ -3,6 +3,7 @@
 #include "theme.h"
 
 #include "labels.h"
+#include "imgui_internal.h" // BeginTooltipEx: one tooltip, placed under its item
 
 #include <algorithm>
 #include <cfloat>
@@ -47,7 +48,29 @@ static const ImWchar ICON_RANGES[] = {0xE046, 0xE046, 0xE04E, 0xE04E, 0xE064, 0x
                                       0xE0D5, 0xE0D5, 0xE0DC, 0xE0DC, 0xE0F0, 0xE0F0, 0xE0F8, 0xE0F8, 0xE10F, 0xE10F,
                                       0xE141, 0xE141, 0xE155, 0xE155, 0xE15C, 0xE15C, 0xE181, 0xE181, 0xE18E, 0xE18E,
                                       0xE19F, 0xE19F, 0xE1B2, 0xE1B2, 0xE1F9, 0xE1F9, 0xE226, 0xE226, 0xE247, 0xE247,
-                                      0xE24A, 0xE24A, 0xE58F, 0xE58F, 0};
+                                      0xE24A, 0xE24A, 0xE465, 0xE465, 0xE58F, 0xE58F, 0};
+
+// Dear ImGui sizes a font by its ascent less its descent; CSS sizes it by its em. This is ascent less descent in ems,
+// from the font's head and hhea tables (Inter 1.21, JetBrains Mono 1.32, Lucide 1.0), so that 13 means 13 px as in
+// the mockup.
+static float em_height(const unsigned char *d, unsigned size) {
+    if (size < 12)
+        return 1.0f;
+    unsigned tables = (unsigned)(d[4] << 8 | d[5]), head = 0, hhea = 0;
+    for (unsigned i = 0; i < tables && 12 + 16 * (i + 1) <= size; i++) {
+        const unsigned char *t = d + 12 + 16 * i;
+        unsigned off = (unsigned)t[8] << 24 | (unsigned)t[9] << 16 | (unsigned)t[10] << 8 | t[11];
+        if (std::memcmp(t, "head", 4) == 0)
+            head = off;
+        if (std::memcmp(t, "hhea", 4) == 0)
+            hhea = off;
+    }
+    if (!head || !hhea || head + 20 > size || hhea + 8 > size)
+        return 1.0f;
+    int upm = d[head + 18] << 8 | d[head + 19];
+    int ascent = (short)(d[hhea + 4] << 8 | d[hhea + 5]), descent = (short)(d[hhea + 6] << 8 | d[hhea + 7]);
+    return upm > 0 && ascent > descent ? (float)(ascent - descent) / (float)upm : 1.0f;
+}
 
 static ImFont *add(const unsigned char *data, unsigned size, float points, float scale, bool icons) {
     ImGuiIO &io = ImGui::GetIO();
@@ -55,15 +78,17 @@ static ImFont *add(const unsigned char *data, unsigned size, float points, float
     cfg.FontDataOwnedByAtlas = false;
     cfg.OversampleH = 2;
     cfg.OversampleV = 1;
-    ImFont *font = io.Fonts->AddFontFromMemoryTTF((void *)data, (int)size, points * scale, &cfg, TEXT_RANGES);
+    float text_px = points * em_height(data, size) * scale;
+    ImFont *font = io.Fonts->AddFontFromMemoryTTF((void *)data, (int)size, text_px, &cfg, TEXT_RANGES);
     if (icons) {
+        // Icons 2.5 px larger than the text, as the mockup's (15 px beside 13 px text).
         ImFontConfig ic;
         ic.FontDataOwnedByAtlas = false;
         ic.MergeMode = true;
         ic.PixelSnapH = true;
-        float px = (points + 2.0f) * scale;
+        float px = (points + 2.5f) * em_height(font_lucide, font_lucide_size) * scale;
         ic.GlyphMinAdvanceX = px;
-        ic.GlyphOffset = ImVec2(0.0f, px * 0.12f);
+        ic.GlyphOffset = ImVec2(0.0f, px * 0.18f);
         io.Fonts->AddFontFromMemoryTTF((void *)font_lucide, (int)font_lucide_size, px, &ic, ICON_RANGES);
     }
     return font;
@@ -97,7 +122,7 @@ void apply_style() {
     st.ItemInnerSpacing = ImVec2(6, 4);
     st.CellPadding = ImVec2(8, 7);
     st.IndentSpacing = 14;
-    st.ScrollbarSize = 10;
+    st.ScrollbarSize = 8;
     st.WindowRounding = 10;
     st.ChildRounding = 0;
     st.FrameRounding = 6;
@@ -112,6 +137,11 @@ void apply_style() {
     st.SeparatorTextBorderSize = 1;
     st.WindowTitleAlign = ImVec2(0.0f, 0.5f);
     st.SelectableTextAlign = ImVec2(0.0f, 0.5f);
+    // Tooltips after the mouse rests for a short time.
+    st.HoverDelayNormal = 0.35f;
+    st.HoverStationaryDelay = 0.12f;
+    st.HoverFlagsForTooltipMouse = ImGuiHoveredFlags_Stationary | ImGuiHoveredFlags_DelayNormal |
+                                   ImGuiHoveredFlags_AllowWhenDisabled;
 
     ImVec4 *c = st.Colors;
     c[ImGuiCol_Text] = v4(INK);
@@ -129,7 +159,7 @@ void apply_style() {
     c[ImGuiCol_TitleBgCollapsed] = v4(PANE);
     c[ImGuiCol_MenuBarBg] = v4(PANE);
     c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_ScrollbarGrab] = v4(hex(0xd5d8df));
+    c[ImGuiCol_ScrollbarGrab] = v4(hex(0xdfe1e6));
     c[ImGuiCol_ScrollbarGrabHovered] = v4(CHECK_LINE);
     c[ImGuiCol_ScrollbarGrabActive] = v4(FAINT);
     c[ImGuiCol_CheckMark] = v4(ACC);
@@ -254,22 +284,45 @@ bool tick(const char *id, bool *on) {
     return pressed;
 }
 
+std::string forced_tip;
+
+// The mockup's tooltip: dark, 12 px text, under the item with a small pointer to it, after a short rest of the mouse.
+// A second line, after a line break, is a hint in grey.
 void tip(const char *s) {
-    if (!s || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+    if (!s || !*s)
         return;
+    bool forced = !forced_tip.empty() && std::strncmp(s, forced_tip.c_str(), forced_tip.size()) == 0;
+    if (!forced && !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        return;
+    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    float cx = (a.x + b.x) * 0.5f;
+    ImGui::SetNextWindowPos(ImVec2(cx, b.y + 8.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, v4(TIP_BG));
     ImGui::PushStyleColor(ImGuiCol_Border, v4(TIP_BG));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(TIP_INK));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9, 6));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 6.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
-    if (ImGui::BeginTooltip()) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2));
+    if (ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_None)) {
         ImGui::PushFont(fonts.small);
-        ImGui::TextUnformatted(s);
+        const char *nl = std::strchr(s, '\n');
+        ImGui::TextUnformatted(s, nl);
+        if (nl) {
+            ImGui::PushStyleColor(ImGuiCol_Text, v4(hex(0xa9aeb8)));
+            ImGui::TextUnformatted(nl + 1);
+            ImGui::PopStyleColor();
+        }
         ImGui::PopFont();
+        // The pointer: a small square turned on its corner, at the item's middle, over the top edge.
+        ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+        float px = std::max(wp.x + 10.0f, std::min(wp.x + ws.x - 10.0f, cx));
+        ImDrawList *fg = ImGui::GetForegroundDrawList();
+        fg->AddTriangleFilled(ImVec2(px - 5.0f, wp.y + 0.5f), ImVec2(px + 5.0f, wp.y + 0.5f), ImVec2(px, wp.y - 4.5f),
+                              TIP_BG);
         ImGui::EndTooltip();
     }
-    ImGui::PopStyleVar(3);
+    ImGui::PopStyleVar(4);
     ImGui::PopStyleColor(3);
 }
 

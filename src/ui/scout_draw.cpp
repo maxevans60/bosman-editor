@@ -76,9 +76,10 @@ static bool field_box(const char *id, const char *s, float w, bool chevron, bool
     float room = w - 14.0f - (chevron ? 16.0f : 0.0f);
     ImVec2 m = measure(fonts.body, s);
     float x = centre ? at.x + (w - m.x) * 0.5f : at.x + 7.0f;
-    dl->PushClipRect(ImVec2(at.x + 4.0f, at.y), ImVec2(at.x + 7.0f + room, at.y + 26.0f), true);
-    put(fonts.body, ImVec2(x, at.y + (26.0f - fsize(fonts.body)) * 0.5f), ink, s);
-    dl->PopClipRect();
+    ImGui::SetCursorScreenPos(ImVec2(x, at.y + (26.0f - fsize(fonts.body)) * 0.5f));
+    clipped(fonts.body, ink, s, at.x + 7.0f + room);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::Dummy(ImVec2(w, 26.0f));
     if (chevron)
         put(fonts.small, ImVec2(at.x + w - 20.0f, at.y + (26.0f - fsize(fonts.small)) * 0.5f), FAINT,
             ICON_CHEVRON_DOWN);
@@ -293,6 +294,10 @@ void ScoutApp::draw() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(3);
+    if (close_popups_) {
+        close_popups_ = false;
+        ImGui::ClosePopupsOverWindow(ImGui::GetCurrentWindow(), false);
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     draw_topbar();
     ImGui::PopStyleVar();
@@ -343,7 +348,8 @@ void ScoutApp::draw_topbar() {
         put(fonts.small_medium, ImVec2(r0.x + 23.0f, sy), MUTE, "Read only");
         ImGui::SetCursorScreenPos(f0);
         ImGui::Dummy(ImVec2(fw, 28.0f));
-        tip(trim(data_).c_str());
+        std::string t = "The app never writes to this file\n" + trim(data_);
+        tip(t.c_str());
         ImGui::SetCursorScreenPos(ImVec2(right - bw, at.y));
         if (button(ICON_FOLDER_OPEN, open_label)) {
             free_results();
@@ -413,13 +419,6 @@ void ScoutApp::draw_open() {
     ImGui::Dummy(ImVec2(0, 14));
     if (button(nullptr, "Open", true, true, ImGui::GetContentRegionAvail().x))
         open_files();
-    ImGui::Dummy(ImVec2(0, 2));
-    {
-        const char *drop = "Or drop a folder or a save on the window";
-        float tw = measure(fonts.small, drop).x;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - tw) * 0.5f);
-        text(fonts.small, FAINT, drop);
-    }
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::PopStyleColor(2);
@@ -463,7 +462,9 @@ void ScoutApp::draw_scout() {
         compare_open_ = false;
     }
     bool drawer = selected_ >= 0 && has_result_;
-    float main_w = drawer ? std::max(320.0f, avail.x - SIDE - DRAWER) : 0.0f;
+    // The drawer is 384 wide as in the mockup, narrower on a small window so that the results keep 480.
+    float drawer_w = std::max(300.0f, std::min(DRAWER, avail.x - SIDE - 480.0f));
+    float main_w = drawer ? std::max(300.0f, avail.x - SIDE - drawer_w) : 0.0f;
     begin_pane("##main", ImVec2(main_w, avail.y), ImVec2(0, 0), PANE,
                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     draw_toolbar();
@@ -525,7 +526,7 @@ void ScoutApp::draw_sidebar() {
         ImGui::SetCursorScreenPos(ImVec2(row.x + w - 22.0f, row.y + 8.0f));
         if (bare_icon("##remove", ICON_X, FAINT))
             remove = i;
-        tip("Remove");
+        tip("Remove filter");
         ImGui::SetCursorScreenPos(ImVec2(row.x, row.y + 36.0f));
         ImGui::Dummy(ImVec2(0, 0));
         ImGui::PopID();
@@ -594,14 +595,19 @@ void ScoutApp::draw_filter_row(int i) {
         choose_text_[0] = 0;
         ImGui::OpenPopup("##choose column");
     }
-    if (f.column[0])
-        tip(f.column);
+    {
+        std::string t = f.column[0] ? std::string("Field to filter on\n") + f.column : std::string("Field to filter on");
+        tip(t.c_str());
+    }
     ImGui::SetNextWindowPos(ImVec2(at.x + 8.0f, at.y + 33.0f));
     draw_column_chooser(i);
     ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f + field_w + gap, at.y + 5.0f));
     if (field_box("##op", OPS[f.op].shown, op_w, false, true))
         ImGui::OpenPopup("##op menu");
-    tip(OPS[f.op].words);
+    {
+        std::string t = std::string("Test: ") + OPS[f.op].words;
+        tip(t.c_str());
+    }
     ImGui::SetNextWindowPos(ImVec2(at.x + 8.0f + field_w + gap, at.y + 33.0f));
     if (ImGui::BeginPopup("##op menu")) {
         for (int k = 0; k < OP_COUNT; k++) {
@@ -609,6 +615,7 @@ void ScoutApp::draw_filter_row(int i) {
             std::snprintf(item, sizeof item, "%s##%d", OPS[k].words, k);
             if (ImGui::Selectable(item, f.op == k)) {
                 f.op = k;
+                f.saved = false;
                 run_from_panel();
             }
         }
@@ -617,11 +624,13 @@ void ScoutApp::draw_filter_row(int i) {
     ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f + field_w + op_w + gap * 2.0f, at.y + 5.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 5));
     ImGui::SetNextItemWidth(value_w);
-    if (ImGui::InputTextWithHint("##value", "Any", f.value, sizeof f.value))
+    if (ImGui::InputTextWithHint("##value", "Any", f.value, sizeof f.value)) {
+        f.saved = false;
         run_from_panel();
+    }
     ImGui::PopStyleVar();
-    if (ImGui::IsItemHovered() && f.op == 0)
-        tip("Several texts: Italy|Spain");
+    tip(f.op <= 1 ? "Value to match\nSeveral texts: Italy|Spain" : f.op == 6 ? "Text to find in the value"
+                                                                                : "Value to compare with");
 }
 
 void ScoutApp::draw_column_chooser(int i) {
@@ -683,6 +692,7 @@ void ScoutApp::draw_column_chooser(int i) {
     }
     ImGui::EndChild();
     if (chosen) {
+        filters_[i].saved = false;
         ImGui::CloseCurrentPopup();
         run_from_panel();
     }
@@ -707,15 +717,14 @@ void ScoutApp::draw_saved_list() {
             std::string t = std::string(KIND_TITLES[q.kind]);
             for (int k = 0; k < q.where_count; k++)
                 t += std::string(k ? ", " : ": ") + q.where[k];
-            if (found < 0)
-                t += "\nDoes not run on this file";
+            t += found < 0 ? "\nDoes not run on this file" : "\nClick to run";
             tip(t.c_str());
         }
         if (hovered_now) {
             ImGui::SetCursorScreenPos(ImVec2(at.x + w - 24.0f, at.y + 4.0f));
             if (bare_icon("##delete", ICON_TRASH, FAINT))
                 ask_delete = q.name;
-            tip("Delete");
+            tip("Delete saved search");
         }
         ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + 28.0f));
         ImGui::Dummy(ImVec2(0, 0));
@@ -781,26 +790,36 @@ void ScoutApp::draw_toolbar() {
     x += measure(fonts.count, found.c_str()).x;
     put(fonts.body, ImVec2(x, at.y + (BAR - fsize(fonts.body)) * 0.5f + 1.0f), MUTE, of.c_str());
     x += measure(fonts.body, of.c_str()).x + 12.0f;
-    ImGui::SetCursorScreenPos(ImVec2(x, y));
-    if (search_box("##find name", "Find by name", find_, sizeof find_, 160.0f))
-        run_from_panel(true);
 
-    // From the right: Export CSV, Compare, Rows, Columns.
+    // From the right: Export CSV, Compare, Rows, Columns. Where the pane is narrow (the drawer open on a small
+    // window), the buttons keep their icons only, and the name box gets smaller.
     const char *rows = limit_ > 0 ? nullptr : "All";
     std::string limit_text = limit_ > 0 ? thousands(limit_) : rows;
-    float export_w = 10.0f + measure(fonts.medium, ICON_DOWNLOAD).x + 6.0f + measure(fonts.medium, "Export CSV").x +
-                     10.0f;
-    std::string cmp = "Compare " + std::to_string(ticked_.size());
-    float cmp_w = 10.0f + measure(fonts.medium, ICON_COMPARE).x + 6.0f + measure(fonts.medium, cmp.c_str()).x + 10.0f;
+    std::string cmp_full = "Compare " + std::to_string(ticked_.size()), cmp_short = std::to_string(ticked_.size());
+    auto bw = [](const char *icon, const char *label) {
+        return 10.0f + measure(fonts.medium, icon).x + (label ? 6.0f + measure(fonts.medium, label).x : 0.0f) + 10.0f;
+    };
     float rows_w = 16.0f + measure(fonts.medium, "Rows").x + 18.0f + measure(fonts.body, limit_text.c_str()).x;
-    float col_w = 10.0f + measure(fonts.medium, ICON_COLUMNS).x + 6.0f + measure(fonts.medium, "Columns").x + 10.0f;
     float right = at.x + w - 12.0f;
+    bool compact = right - (bw(ICON_DOWNLOAD, "Export CSV") + bw(ICON_COMPARE, cmp_full.c_str()) + rows_w +
+                            bw(ICON_COLUMNS, "Columns") + 24.0f) < x + 160.0f;
+    const char *export_label = compact ? "##export" : "Export CSV", *col_label = compact ? "##columns" : "Columns";
+    std::string cmp = compact ? cmp_short + "##compare" : cmp_full;
+    float export_w = compact ? 28.0f : bw(ICON_DOWNLOAD, "Export CSV");
+    float cmp_w = bw(ICON_COMPARE, compact ? cmp_short.c_str() : cmp_full.c_str());
+    float col_w = compact ? 28.0f : bw(ICON_COLUMNS, "Columns");
     float ex = right - export_w, cx = ex - 8.0f - cmp_w, rx = cx - 8.0f - rows_w, kx = rx - 8.0f - col_w;
-    if (kx > x + 170.0f) {
+    float find_w = std::min(160.0f, kx - 12.0f - x);
+    if (find_w >= 60.0f) {
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
+        if (search_box("##find name", "Find by name", find_, sizeof find_, find_w))
+            run_from_panel(true);
+    }
+    {
         ImGui::SetCursorScreenPos(ImVec2(kx, y));
-        if (button(ICON_COLUMNS, "Columns", has_result_))
+        if (button(ICON_COLUMNS, col_label, has_result_, false, col_w))
             columns_menu_ = true;
-        tip("Show or hide columns. Drag a heading to move one.");
+        tip("Show or hide columns\nDrag a heading to move it");
         if (columns_menu_) {
             columns_menu_ = false;
             ImGui::OpenPopup("##columns popup");
@@ -869,7 +888,7 @@ void ScoutApp::draw_toolbar() {
             ImGui::EndPopup();
         }
         ImGui::SetCursorScreenPos(ImVec2(cx, y));
-        if (button(ICON_COMPARE, cmp.c_str(), ticked_.size() == 2)) {
+        if (button(ICON_COMPARE, cmp.c_str(), ticked_.size() == 2, false, cmp_w)) {
             compare_[0] = ticked_[0];
             compare_[1] = ticked_[1];
             compare_open_ = true;
@@ -877,13 +896,13 @@ void ScoutApp::draw_toolbar() {
         tip(ticked_.size() == 2 ? "Compare the two ticked rows" : "Tick two rows to compare them");
     }
     ImGui::SetCursorScreenPos(ImVec2(ex, y));
-    if (button(ICON_DOWNLOAD, "Export CSV", has_result_)) {
+    if (button(ICON_DOWNLOAD, export_label, has_result_, false, export_w)) {
         std::string start = !last_csv_folder_.empty() ? last_csv_folder_ : folder_of(trim(data_));
         std::string name = std::string(KIND_TITLES[kind_]) + " search.csv";
         dialog_.show(FileDialog::SAVE_FILE, "Export CSV", start, ".csv", "",
                      [this](const std::string &p) { export_csv(p, false); }, name);
     }
-    tip("The rows and the shown columns, in their order");
+    tip(compact ? "Export CSV" : "The rows and the shown columns, in their order");
     ImGui::EndChild();
     ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y + BAR - 0.5f), ImVec2(at.x + w, at.y + BAR - 0.5f), LINE);
 }
@@ -940,13 +959,43 @@ void ScoutApp::draw_results() {
     ImGuiTableFlags flags = ImGuiTableFlags_Sortable | ImGuiTableFlags_SortMulti | ImGuiTableFlags_SortTristate |
                             ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH |
                             ImGuiTableFlags_SizingFixedFit;
+    // The widths: the mockup's, less the padding of the cell (8 each side). One column (club, division or name)
+    // takes the room that is left, as the mockup's table fills its width.
+    auto width_of = [this](int c) {
+        const char *name = cols_[c].name;
+        return cols_[c].special == COLUMN_NAME               ? 140.0f
+               : cols_[c].special == COLUMN_ROW              ? 44.0f
+               : std::strcmp(name, "current_ability") == 0   ? 116.0f
+               : is_ability(name)                            ? 86.0f
+               : std::strcmp(name, "age") == 0               ? 24.0f
+               : is_money(name)                              ? 60.0f
+               : std::strcmp(name, "club") == 0              ? 176.0f
+               : std::strcmp(name, "nation") == 0            ? 74.0f
+               : std::strcmp(name, "division") == 0          ? 190.0f
+               : attr_group_of(name) >= 0                    ? 84.0f
+               : number_[c]                                  ? 74.0f
+                                                             : 120.0f;
+    };
+    int stretch = -1;
+    for (int c = 0; c < shown_ && stretch < 0; c++)
+        if (std::strcmp(cols_[c].name, kind_ == SEARCH_TEAM ? "division" : "club") == 0)
+            stretch = c;
+    for (int c = 0; c < shown_ && stretch < 0; c++)
+        if (cols_[c].special == COLUMN_NAME)
+            stretch = c;
+    float fixed = 16.0f + 16.0f;
+    for (int c = 0; c < shown_; c++)
+        if (c < (int)enabled_.size() ? enabled_[c] : true)
+            fixed += width_of(c) + 16.0f;
+    // The room inside the table's own scroll bar, or the sum of the widths where that is more (it scrolls across).
+    float inner = std::max(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - 1.0f, fixed + 40.0f);
     char id[32];
     std::snprintf(id, sizeof id, "##results%d", generation_);
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8, 7));
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
-    bool open = ImGui::BeginTable(id, columns, flags);
+    bool open = ImGui::BeginTable(id, columns, flags, ImVec2(0, 0), inner);
     if (!open) {
         ImGui::PopStyleColor(3);
         ImGui::PopStyleVar();
@@ -958,24 +1007,17 @@ void ScoutApp::draw_results() {
                                         ImGuiTableColumnFlags_WidthFixed,
                             16.0f);
     for (int c = 0; c < shown_; c++) {
-        const char *name = cols_[c].name;
         ImGuiTableColumnFlags cf = number_[c] ? ImGuiTableColumnFlags_PreferSortDescending : 0;
         if (cols_[c].special == COLUMN_NAME)
             cf |= ImGuiTableColumnFlags_NoHide;
-        // The mockup's widths less the padding of the cell (8 each side).
-        float width = cols_[c].special == COLUMN_NAME      ? 140.0f
-                      : cols_[c].special == COLUMN_ROW     ? 44.0f
-                      : std::strcmp(name, "current_ability") == 0 ? 106.0f
-                      : is_ability(name)                   ? 66.0f
-                      : std::strcmp(name, "age") == 0      ? 24.0f
-                      : is_money(name)                     ? 60.0f
-                      : std::strcmp(name, "club") == 0     ? 176.0f
-                      : std::strcmp(name, "nation") == 0   ? 74.0f
-                      : std::strcmp(name, "division") == 0 ? 190.0f
-                      : attr_group_of(name) >= 0           ? 84.0f
-                      : number_[c]                         ? 74.0f
-                                                           : 120.0f;
-        ImGui::TableSetupColumn(labels_[c].c_str(), cf | ImGuiTableColumnFlags_WidthFixed, width, (ImGuiID)c);
+        float width = width_of(c);
+        if (c == stretch) {
+            cf |= ImGuiTableColumnFlags_WidthStretch;
+            width = 1.0f;
+        } else {
+            cf |= ImGuiTableColumnFlags_WidthFixed;
+        }
+        ImGui::TableSetupColumn(labels_[c].c_str(), cf, width, (ImGuiID)c);
     }
 
     // The headings: Dear ImGui's own (sort, move, the menu), with the label drawn in the look.
@@ -987,22 +1029,37 @@ void ScoutApp::draw_results() {
         ImGui::PushID(col);
         ImVec2 at = ImGui::GetCursorScreenPos();
         bool sorted = col > 0 && table->Columns[col].SortOrder != -1;
-        ImGui::PushStyleColor(ImGuiCol_Text, v4(ACC));
+        // Dear ImGui's own heading (sort, move, the menu) with its arrow hidden: the look draws an arrow before the
+        // label and the sort's order after it, as the mockup does.
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
         ImGui::TableHeader("##h");
         ImGui::PopStyleColor();
-        if (col > 0)
-            tip(column_tip(cols_[col - 1].name));
+        if (col > 0) {
+            const char *meaning = column_tip(cols_[col - 1].name);
+            std::string t = std::string(meaning ? meaning : labels_[col - 1].c_str()) +
+                            "\nClick to sort. Shift-click to sort by two.";
+            tip(t.c_str());
+        }
         if (col > 0) {
             int c = col - 1;
             const char *label = labels_[c].c_str();
-            float right = table->Columns[col].MaxX - 8.0f;
-            if (sorted) {
-                right -= std::floor(ImGui::GetFontSize() * 0.65f + ImGui::GetStyle().FramePadding.x);
-                if (table->Columns[col].SortOrder > 0)
-                    right -= ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("2").x;
-            }
-            ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + 1.0f));
-            clipped(fonts.small_medium, sorted ? INK : MUTE, label, right, number_[c]);
+            float left = at.x, right = table->Columns[col].MaxX - 8.0f;
+            ImFont *f = fonts.small_medium;
+            float y = at.y + 1.0f;
+            const char *arrow = table->Columns[col].SortDirection == ImGuiSortDirection_Ascending ? ICON_ARROW_UP
+                                                                                                 : ICON_ARROW_DOWN;
+            std::string order = sorted && table->SortSpecsCount > 1
+                                    ? std::to_string(table->Columns[col].SortOrder + 1) : std::string();
+            float aw = sorted ? measure(f, arrow).x + 3.0f : 0.0f;
+            float ow = order.empty() ? 0.0f : measure(fonts.label, order.c_str()).x + 3.0f;
+            float lw = std::min(measure(f, label).x, std::max(0.0f, right - left - aw - ow));
+            float x = number_[c] ? std::max(left, right - aw - lw - ow) : left;
+            if (sorted)
+                put(f, ImVec2(x, y), ACC, arrow);
+            ImGui::SetCursorScreenPos(ImVec2(x + aw, y));
+            clipped(f, sorted ? INK : MUTE, label, x + aw + lw);
+            if (!order.empty())
+                put(fonts.label, ImVec2(x + aw + lw + 3.0f, y + 1.0f), ACC, order.c_str());
         }
         ImGui::PopID();
     }
@@ -1086,9 +1143,12 @@ void ScoutApp::draw_results() {
             if (row == selected_ || hover)
                 ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, row == selected_ ? SEL : HOVER);
             if (row == selected_) {
-                float x0 = table->Columns[0].MinX;
-                ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x0, table->RowPosY1),
-                                                          ImVec2(x0 + 2.0f, table->RowPosY2), ACC);
+                // The blue edge of the selected row, over the cell's own clipping.
+                float x0 = table->OuterRect.Min.x;
+                ImDrawList *rl = ImGui::GetWindowDrawList();
+                rl->PushClipRect(ImVec2(x0, table->RowPosY1), ImVec2(x0 + 2.0f, table->RowPosY2), false);
+                rl->AddRectFilled(ImVec2(x0, table->RowPosY1), ImVec2(x0 + 2.0f, table->RowPosY2), ACC);
+                rl->PopClipRect();
             }
             ImGui::SetCursorPos(ImVec2(at.x, at.y + 1.0f));
             bool ticked = std::find(ticked_.begin(), ticked_.end(), row) != ticked_.end();
@@ -1196,6 +1256,11 @@ void ScoutApp::draw_drawer() {
         put(fonts.small, ImVec2(x, yy), FAINT, label.c_str());
         ImGui::SetCursorScreenPos(ImVec2(x, yy + 16.0f));
         clipped(fonts.small_medium, INK, v.empty() ? "-" : v.c_str(), x + cw);
+        ImGui::SetCursorScreenPos(ImVec2(x, yy));
+        ImGui::PushID(keys[i]);
+        ImGui::Dummy(ImVec2(cw, 34.0f));
+        ImGui::PopID();
+        tip(column_tip(keys[i]));
         k++;
     }
     y += (float)((k + 3) / 4) * 38.0f + 4.0f;
@@ -1219,6 +1284,11 @@ void ScoutApp::draw_drawer() {
             dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + track, y + 54.0f), TRACK, 2.0f);
             float fill = (float)std::min(1.0, std::max(0.0, n / 200.0)) * track;
             dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + fill, y + 54.0f), ACC, 2.0f);
+            ImGui::SetCursorScreenPos(ImVec2(x, y));
+            ImGui::PushID(i);
+            ImGui::Dummy(ImVec2(bw, 62.0f));
+            ImGui::PopID();
+            tip(column_tip(ab[i]));
         }
         y += 72.0f;
         dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
@@ -1253,6 +1323,7 @@ void ScoutApp::draw_drawer() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 4));
     ImGui::BeginChild("##attributes", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     float gw = ImGui::GetContentRegionAvail().x, half = (gw - 20.0f) * 0.5f;
     for (int g = 0; g < ATTR_GROUP_COUNT; g++) {
         std::vector<const char *> present;
@@ -1265,7 +1336,7 @@ void ScoutApp::draw_drawer() {
         heading(ATTR_GROUPS[g].title, ATTR_GROUPS[g].hidden ? ICON_EYE_OFF : nullptr);
         if (ATTR_GROUPS[g].hidden)
             tip("The game uses these but never shows them");
-        ImGui::Dummy(ImVec2(0, 2));
+        ImGui::Dummy(ImVec2(0, 3));
         // Across, then down, as the mockup reads.
         int rows = (int)(present.size() + 1) / 2;
         ImVec2 g0 = ImGui::GetCursorScreenPos();
@@ -1285,16 +1356,17 @@ void ScoutApp::draw_drawer() {
             else
                 text(fonts.small, FAINT, v.c_str());
             ImGui::PopID();
-            if (lower_is_better(present[i])) {
-                ImGui::SetCursorScreenPos(ImVec2(x, yy));
-                ImGui::Dummy(ImVec2(half, 18.0f));
-                tip("Lower is better");
-            }
+            ImGui::SetCursorScreenPos(ImVec2(x, yy));
+            ImGui::PushID(i);
+            ImGui::Dummy(ImVec2(half, 18.0f));
+            ImGui::PopID();
+            tip(column_tip(present[i]));
         }
         ImGui::SetCursorScreenPos(ImVec2(g0.x, g0.y + (float)rows * 19.0f));
         ImGui::Dummy(ImVec2(0, 0));
     }
     ImGui::Dummy(ImVec2(0, 12));
+    ImGui::PopStyleVar();
     ImGui::EndChild();
 }
 
@@ -1349,8 +1421,11 @@ void ScoutApp::draw_drawer_values(long row) {
             clipped(fonts.body, INK, v.c_str(), p.x + lw);
             ImGui::SetCursorScreenPos(p);
             ImGui::Dummy(ImVec2(lw, 24.0f));
-            if (column_unknown(name) || label != name)
-                tip(name);
+            if (!column_unknown(name)) {
+                const char *meaning = column_tip(name);
+                std::string t = meaning ? std::string(meaning) + "\n" + name : std::string(name);
+                tip(t.c_str());
+            }
             ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + 23.5f), ImVec2(p.x + lw, p.y + 23.5f), LINE2);
         }
     ImGui::EndChild();
@@ -1384,7 +1459,7 @@ void ScoutApp::draw_compare() {
     }
     float export_w = 10.0f + measure(fonts.medium, ICON_DOWNLOAD).x + 6.0f + measure(fonts.medium, "Export CSV").x +
                      10.0f;
-    float only_w = 10.0f + measure(fonts.medium, ICON_FILTER).x + 6.0f + measure(fonts.medium, "Only differences").x +
+    float only_w = 10.0f + measure(fonts.medium, ICON_LIST_FILTER).x + 6.0f + measure(fonts.medium, "Only differences").x +
                    8.0f + 26.0f + 10.0f;
     float ex = at.x + w - 12.0f - export_w, ox = ex - 8.0f - only_w;
     {
@@ -1396,8 +1471,8 @@ void ScoutApp::draw_compare() {
         dl->AddRectFilled(o, ImVec2(o.x + only_w, o.y + 28.0f), hover ? HOVER : PANE, 7.0f);
         dl->AddRect(o, ImVec2(o.x + only_w, o.y + 28.0f), LINE, 7.0f);
         float ty = o.y + (28.0f - fsize(fonts.medium)) * 0.5f;
-        put(fonts.medium, ImVec2(o.x + 10.0f, ty), MUTE, ICON_FILTER);
-        float tx = o.x + 10.0f + measure(fonts.medium, ICON_FILTER).x + 6.0f;
+        put(fonts.medium, ImVec2(o.x + 10.0f, ty), MUTE, ICON_LIST_FILTER);
+        float tx = o.x + 10.0f + measure(fonts.medium, ICON_LIST_FILTER).x + 6.0f;
         put(fonts.medium, ImVec2(tx, ty), INK2, "Only differences");
         float sx = o.x + only_w - 10.0f - 26.0f;
         dl->AddRectFilled(ImVec2(sx, o.y + 6.0f), ImVec2(sx + 26.0f, o.y + 22.0f),
@@ -1497,21 +1572,23 @@ static void compare_row(const char *label, const char *a, const char *b, double 
     ImFont *vf = same ? fonts.body : fonts.chip;
     ImU32 vc = same ? FAINT : INK;
     if (attribute) {
+        // Each side: the number, then its bar. The left bar grows from the Diff column outwards, as the mockup's
+        // row-reverse does; the right bar grows from its number.
+        const ImU32 grey = IM_COL32(0xc8, 0xcc, 0xd4, 255);
         float track = side - 20.0f - 8.0f;
-        float by = y + 10.0f;
-        // Left: the bar grows from the right, the number at the right end.
-        dl->AddRectFilled(ImVec2(ax, by), ImVec2(ax + track, by + 5.0f), SEG_BG, 3.0f);
-        float fa = (float)std::min(1.0, std::max(0.0, na / 20.0)) * track;
-        dl->AddRectFilled(ImVec2(ax + track - fa, by), ImVec2(ax + track, by + 5.0f), left_wins ? ACC : IM_COL32(0xc8, 0xcc, 0xd4, 255), 3.0f);
+        float by = y + fsize(fonts.body) * 0.5f;
         ImVec2 m = measure(vf, a);
-        put(vf, ImVec2(ax + side - 10.0f - m.x * 0.5f, y + 4.0f), vc, a);
-        // Right: the number, then the bar from the left.
+        put(vf, ImVec2(ax + 10.0f - m.x * 0.5f, y + 4.0f), vc, a);
+        float lx = ax + 28.0f;
+        dl->AddRectFilled(ImVec2(lx, by), ImVec2(lx + track, by + 5.0f), SEG_BG, 3.0f);
+        float fa = (float)std::min(1.0, std::max(0.0, na / 20.0)) * track;
+        dl->AddRectFilled(ImVec2(lx + track - fa, by), ImVec2(lx + track, by + 5.0f), left_wins ? ACC : grey, 3.0f);
         m = measure(vf, b);
         put(vf, ImVec2(bx + 10.0f - m.x * 0.5f, y + 4.0f), vc, b);
         float rx = bx + 28.0f;
         dl->AddRectFilled(ImVec2(rx, by), ImVec2(rx + track, by + 5.0f), SEG_BG, 3.0f);
         float fb = (float)std::min(1.0, std::max(0.0, nb / 20.0)) * track;
-        dl->AddRectFilled(ImVec2(rx, by), ImVec2(rx + fb, by + 5.0f), right_wins ? ACC : IM_COL32(0xc8, 0xcc, 0xd4, 255), 3.0f);
+        dl->AddRectFilled(ImVec2(rx, by), ImVec2(rx + fb, by + 5.0f), right_wins ? ACC : grey, 3.0f);
     } else {
         ImGui::SetCursorScreenPos(ImVec2(ax, y + 4.0f));
         clipped(vf, vc, a, ax + side, true);
@@ -1600,13 +1677,11 @@ void ScoutApp::draw_compare_groups() {
             value_of(f, compare_[1], b, nb, numb);
             compare_row(label.c_str(), a.c_str(), b.c_str(), na, nb, numa && numb, true, lower_is_better(f), x, y,
                         half);
-            if (lower_is_better(f)) {
-                ImGui::SetCursorScreenPos(ImVec2(x, y));
-                ImGui::PushID(f);
-                ImGui::Dummy(ImVec2(130.0f, 23.0f));
-                ImGui::PopID();
-                tip("Lower is better");
-            }
+            ImGui::SetCursorScreenPos(ImVec2(x, y));
+            ImGui::PushID(f);
+            ImGui::Dummy(ImVec2(130.0f, 23.0f));
+            ImGui::PopID();
+            tip(column_tip(f));
             y += 23.0f;
         }
         col_y[side] = y;
@@ -1650,7 +1725,9 @@ void ScoutApp::draw_compare_values() {
             ImGui::PushID(list[i]);
             ImGui::Dummy(ImVec2(130.0f, 23.0f));
             ImGui::PopID();
-            tip(name);
+            const char *meaning = column_tip(name);
+            std::string t = meaning ? std::string(meaning) + "\n" + name : std::string(name);
+            tip(t.c_str());
         }
     ImGui::EndChild();
 }

@@ -19,5 +19,5 @@ mkdir -p "$OUT"
 cp "$REPO/build/windows/bosman-editor.exe" "$REPO/build/windows/bosman-editor-cli.exe" \
     "$REPO/build/windows/labels_test.exe" "$OUT/"
 cp "$SDL/x86_64-w64-mingw32/bin/SDL2.dll" "$OUT/"
-x86_64-w64-mingw32-strip "$OUT/bosman-editor.exe" "$OUT/bosman-editor-cli.exe"
+x86_64-w64-mingw32-strip "$OUT/bosman-editor.exe" "$OUT/bosman-editor-cli.exe" "$OUT/labels_test.exe"
 echo "== $OUT"

@@ -285,7 +285,7 @@ void ScoutApp::run_from_panel(bool keep_sort) {
     run_where_.clear();
     for (const FilterRow &f : filters_) {
         std::string column = trim(f.column), value = trim(f.value);
-        if (column.empty() || value.empty()) // a row still being filled in
+        if (column.empty() || (value.empty() && !f.saved)) // a row still being filled in
             continue;
         run_where_.push_back(column + OPS[f.op].sign + value);
     }
@@ -422,7 +422,7 @@ std::string ScoutApp::row_label(long row) {
 
 // Saved searches
 
-void ScoutApp::refresh_saved() {
+void ScoutApp::refresh_saved(bool counts) {
     saved_list_free(&saved_);
     saved_error_.clear();
     if (settings.empty()) {
@@ -432,9 +432,15 @@ void ScoutApp::refresh_saved() {
     char err[2048];
     if (saved_load(settings.c_str(), &saved_, err, sizeof err))
         saved_error_ = err;
+    if (counts)
+        saved_counts_.clear();
     saved_found_.assign(saved_.count, -1);
-    for (int i = 0; opened_ && i < saved_.count; i++)
-        saved_found_[i] = count_saved(saved_.items[i]);
+    for (int i = 0; opened_ && i < saved_.count; i++) {
+        auto it = saved_counts_.find(saved_.items[i].name);
+        if (it == saved_counts_.end())
+            it = saved_counts_.emplace(saved_.items[i].name, count_saved(saved_.items[i])).first;
+        saved_found_[i] = it->second;
+    }
 }
 
 // The rows a saved search finds in the open file now, or -1 when it does not run.
@@ -510,7 +516,7 @@ void ScoutApp::save_search(bool replace) {
 }
 
 void ScoutApp::run_saved(const std::string &name) {
-    refresh_saved();
+    refresh_saved(false);
     int at = saved_find(&saved_, name.c_str());
     if (at < 0) {
         saved_error_ = "No saved search is called \"" + name + "\" now.";
@@ -528,6 +534,7 @@ void ScoutApp::run_saved(const std::string &name) {
         }
         std::snprintf(f.column, sizeof f.column, "%s", column.c_str());
         std::snprintf(f.value, sizeof f.value, "%s", value.c_str());
+        f.saved = true;
         filters_.push_back(f);
     }
     // The columns as saved. The window's usual set and "hidden" show as those sets; any other list, "default" and
@@ -601,11 +608,12 @@ void ScoutApp::export_csv(const std::string &given, bool replace) {
     store_window_settings();
     char msg[256];
     std::snprintf(msg, sizeof msg, "%ld rows written to ", result_.row_count);
-    csv_message_ = msg + path;
+    csv_message_ = msg + base_name(path);
 }
 
 
-// The two rows of the compare view, with every value the window shows, as --compare --format csv writes them.
+// The two rows of the compare view in the CSV format of --compare --format csv, with the values the window lists
+// (without the fields of no known meaning while they are hidden).
 void ScoutApp::export_compare_csv(const std::string &given, bool replace) {
     csv_message_.clear();
     csv_error_.clear();
@@ -642,7 +650,7 @@ void ScoutApp::export_compare_csv(const std::string &given, bool replace) {
     }
     last_csv_folder_ = folder_of(path);
     store_window_settings();
-    csv_message_ = "Written to " + path;
+    csv_message_ = "Written to " + base_name(path);
 }
 
 bool ScoutApp::hide_column(const char *name) const { return !show_unknown_ && column_unknown(name); }

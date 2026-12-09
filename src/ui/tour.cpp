@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "scout.h"
+#include "theme.h"
 
 extern "C" {
 #include "files.h"
@@ -52,8 +53,7 @@ struct Tour {
             {"01-open-file-dialog",
              [=](ScoutApp &a) {
                  std::snprintf(a.data_, sizeof a.data_, "%s", save.c_str());
-                 a.dialog_.show(FileDialog::CHOOSE_FOLDER, "Choose the game folder (it holds schema.json)", game, "",
-                                "schema.json", nullptr);
+                 a.dialog_.show(FileDialog::CHOOSE_FOLDER, "Game folder", game, "", "schema.json", nullptr);
              }},
             {"02-refused-no-schema",
              [=](ScoutApp &a) {
@@ -152,11 +152,23 @@ struct Tour {
              }},
             {"15-unknown-fields",
              [=](ScoutApp &a) {
+                 a.close_popups_ = true;
                  a.set_kind(SEARCH_PLAYER);
                  a.selected_ = first(a, 0);
                  a.drawer_tab_ = 1;
                  a.show_unknown_ = true;
                  std::snprintf(a.drawer_find_, sizeof a.drawer_find_, "b");
+             }},
+            {"16-tooltip",
+             [=](ScoutApp &a) {
+                 a.show_unknown_ = false;
+                 a.drawer_find_[0] = 0;
+                 filters(a, {{"potential_ability", ">=", "175"}, {"age", "<=", "23"}});
+                 a.run_sort_ = "-potential_ability,-current_ability";
+                 a.column_key_.clear();
+                 a.run_from_panel(true);
+                 a.selected_ = -1;
+                 theme::forced_tip = "Highest current ability"; // the Potential heading, as the mockup shows it
              }},
         };
     }

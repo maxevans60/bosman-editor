@@ -48,6 +48,10 @@ int main() {
     same(column_label("club.reputation"), "Club reputation", "path");
     same(column_label("club.nation.name"), "Club nation name", "long path");
     same(column_label("row"), "Row", "row");
+    // A field with no known meaning keeps its schema name.
+    same(column_label("b22"), "b22", "unknown label");
+    same(column_label("unknown_037"), "unknown_037", "unknown label 2");
+    same(column_label("club.comp_060"), "Club comp_060", "unknown in a path");
     same(column_label(""), "", "empty");
 
     // Fields with no known meaning.
@@ -97,12 +101,29 @@ int main() {
     same(money_text(80000), "£80K", "thousands");
     same(money_text(2257919), "£2.3M", "small millions");
     same(money_text(950), "£950", "pounds");
+    same(money_text(999600), "£1.0M", "just below a million");
+    same(money_text(999400), "£999K", "below a million");
+    same(money_text(1500), "£1.5K", "small wage");
+    same(money_text(9960), "£10K", "ten thousand");
     same(money_text(0), "£0", "nothing");
     same(money_text(-1500000), "-£1.5M", "below nothing");
     same(date_text("1985-02-05"), "5 Feb 1985", "date");
     same(date_text("2014-07-01"), "1 Jul 2014", "date 2");
     same(date_text("not a date"), "not a date", "not a date");
     same(date_text(""), "", "empty date");
+
+    // Tooltips: every attribute has one sentence; the hidden ones say the game never shows them.
+    same(column_tip("potential_ability"), "Highest current ability the player can reach", "potential tip");
+    for (int g = 0; g < ATTR_GROUP_COUNT; g++)
+        for (int i = 0; ATTR_GROUPS[g].fields[i]; i++) {
+            const char *t = column_tip(ATTR_GROUPS[g].fields[i]);
+            is(t != nullptr, true, ATTR_GROUPS[g].fields[i]);
+            if (t)
+                is(std::strstr(t, "never shows") != nullptr, ATTR_GROUPS[g].hidden, ATTR_GROUPS[g].fields[i]);
+        }
+    is(std::strstr(column_tip("dirtiness"), "Lower is better") != nullptr, true, "dirtiness tip");
+    is(column_tip("b22") == nullptr, true, "unknown has no tip");
+    is(column_tip("club.reputation") == nullptr, true, "path has no tip");
 
     std::printf("%d of %d checks pass\n", checks - failed, checks);
     return failed ? 1 : 0;

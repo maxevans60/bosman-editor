@@ -3,6 +3,8 @@
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #pragma once
 
+#include <string>
+
 #include "imgui.h"
 
 // Lucide icons (third_party/lucide), as UTF-8 text in the private use area of the font.
@@ -28,6 +30,8 @@
 #define ICON_CHECK "\xEE\x81\xB0"
 #define ICON_EYE_OFF "\xEE\x82\xBF"
 #define ICON_FILTER "\xEE\x83\x95"
+#define ICON_LIST_FILTER "\xEE\x91\xA5"
+#define ICON_ARROW_DOWN "\xEE\x81\x86"
 #define ICON_TRASH "\xEE\x86\x8E"
 #define ICON_ALERT "\xEE\x81\xBB"
 #define ICON_HOUSE "\xEE\x83\xB8"
@@ -75,8 +79,10 @@ bool bare_icon(const char *id, const char *icon, ImU32 colour, float size = 20.0
 bool toggle(const char *id, bool *on);
 // A tick box, 14 by 14.
 bool tick(const char *id, bool *on);
-// A dark tooltip for the last item.
+// A dark tooltip for the last item, after a short rest of the mouse. A line break starts a grey hint line.
 void tip(const char *text);
+// The screenshot tour: a tooltip whose text starts with this shows without the mouse.
+extern std::string forced_tip;
 // An attribute value in a coloured chip, min 24 by 17.
 void band_chip(double value, const char *text);
 // A small bar and the number at its right, as the results show an ability. width: the bar.

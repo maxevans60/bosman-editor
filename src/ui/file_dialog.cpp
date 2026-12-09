@@ -220,10 +220,12 @@ void FileDialog::draw() {
     if (!error_.empty())
         theme::text(nullptr, theme::RED, error_.c_str());
     std::string enter;
+    int listed_count = 0;
     for (const Entry &e : entries_) {
         bool listed = e.folder || mode_ == CHOOSE_FOLDER || extension_.empty() || ends_with_nocase(e.name, extension_);
         if (!listed)
             continue;
+        listed_count++;
         std::string label = std::string(e.folder ? ICON_FOLDER : ICON_FILE) + "   " + e.name;
         if (!e.folder && mode_ == CHOOSE_FOLDER) {
             theme::text(nullptr, theme::FAINT, label.c_str());
@@ -246,6 +248,12 @@ void FileDialog::draw() {
                 }
             }
         }
+    }
+    if (listed_count == 0 && error_.empty()) {
+        const char *none = "No folders or files here";
+        ImVec2 m = ImGui::CalcTextSize(none), room = ImGui::GetContentRegionAvail();
+        ImGui::SetCursorPos(ImVec2((room.x - m.x) * 0.5f, ImGui::GetCursorPosY() + room.y * 0.4f));
+        theme::text(nullptr, theme::FAINT, none);
     }
     ImGui::EndChild();
     if (!enter.empty())
