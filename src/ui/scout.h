@@ -56,7 +56,7 @@ class ScoutApp {
     void draw_topbar();
     void draw_scout();
     void draw_sidebar();
-    void draw_filter_row(int i);
+    float draw_filter_row(int i);
     void draw_column_chooser(int i);
     void draw_saved_list();
     void draw_columns_menu();

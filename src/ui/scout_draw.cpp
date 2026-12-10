@@ -624,12 +624,12 @@ void ScoutApp::draw_sidebar() {
     for (int i = 0; i < (int)filters_.size(); i++) {
         ImGui::PushID(i);
         ImVec2 row = ImGui::GetCursorScreenPos();
-        draw_filter_row(i);
+        float row_h = draw_filter_row(i);
         ImGui::SetCursorScreenPos(ImVec2(row.x + w - 22.0f, row.y + 8.0f));
         if (bare_icon("##remove", ICON_X, FAINT))
             remove = i;
         tip("Remove filter");
-        ImGui::SetCursorScreenPos(ImVec2(row.x, row.y + 36.0f));
+        ImGui::SetCursorScreenPos(ImVec2(row.x, row.y + row_h));
         ImGui::Dummy(ImVec2(0, 0));
         ImGui::PopID();
     }
@@ -684,14 +684,25 @@ void ScoutApp::draw_sidebar() {
     draw_columns_menu();
 }
 
-void ScoutApp::draw_filter_row(int i) {
+// A filter row: the field, the test and the value on one line. A field name that does not fit there, such as
+// "Contract release clause", gets the whole first line, and the test and the value go on a second line, where the
+// value also has the room of the remove button's column. Returns the height of the row.
+float ScoutApp::draw_filter_row(int i) {
     FilterRow &f = filters_[i];
     float w = ImGui::GetContentRegionAvail().x;
     float op_w = 46.0f, value_w = 64.0f, x_w = 22.0f, gap = 4.0f;
     float field_w = w - 8.0f - op_w - value_w - x_w - gap * 3.0f;
     ImVec2 at = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f, at.y + 5.0f));
     std::string label = f.column[0] ? column_label(f.column) : std::string("Field");
+    bool two_lines = measure(fonts.body, label.c_str()).x > field_w - 14.0f - 16.0f;
+    float line2 = 0.0f; // the y offset of the test and the value
+    float op_x = at.x + 8.0f + field_w + gap; // the same column in each row
+    if (two_lines) {
+        field_w = w - 8.0f - x_w - gap;
+        line2 = 31.0f;
+        value_w += x_w + gap;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f, at.y + 5.0f));
     if (field_box("##field", label.c_str(), field_w, true, false, f.column[0] ? INK : FAINT)) {
         choosing_filter_ = i;
         choose_text_[0] = 0;
@@ -701,16 +712,16 @@ void ScoutApp::draw_filter_row(int i) {
         std::string t = f.column[0] ? std::string("Field to filter on\n") + f.column : std::string("Field to filter on");
         tip(t.c_str());
     }
-    ImGui::SetNextWindowPos(ImVec2(at.x + 8.0f, at.y + 33.0f));
+    ImGui::SetNextWindowPos(ImVec2(at.x + 8.0f, at.y + 33.0f + line2));
     draw_column_chooser(i);
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f + field_w + gap, at.y + 5.0f));
+    ImGui::SetCursorScreenPos(ImVec2(op_x, at.y + 5.0f + line2));
     if (field_box("##op", OPS[f.op].shown, op_w, false, true))
         ImGui::OpenPopup("##op menu");
     {
         std::string t = std::string("Test: ") + OPS[f.op].words;
         tip(t.c_str());
     }
-    ImGui::SetNextWindowPos(ImVec2(at.x + 8.0f + field_w + gap, at.y + 33.0f));
+    ImGui::SetNextWindowPos(ImVec2(op_x, at.y + 33.0f + line2));
     if (begin_popup("##op menu")) {
         for (int k = 0; k < OP_COUNT; k++) {
             char item[64];
@@ -723,7 +734,7 @@ void ScoutApp::draw_filter_row(int i) {
         }
         ImGui::EndPopup();
     }
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f + field_w + op_w + gap * 2.0f, at.y + 5.0f));
+    ImGui::SetCursorScreenPos(ImVec2(op_x + op_w + gap, at.y + 5.0f + line2));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 5));
     ImGui::SetNextItemWidth(value_w);
     if (ImGui::InputTextWithHint("##value", "Any", f.value, sizeof f.value)) {
@@ -733,6 +744,7 @@ void ScoutApp::draw_filter_row(int i) {
     ImGui::PopStyleVar();
     tip(f.op <= 1 ? "Value to match\nSeveral texts: Italy|Spain" : f.op == 6 ? "Text to find in the value"
                                                                                 : "Value to compare with");
+    return 36.0f + line2;
 }
 
 void ScoutApp::draw_column_chooser(int i) {
