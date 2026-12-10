@@ -42,7 +42,10 @@ check_program() {
     grep -E "^staff +[0-9]+" /tmp/tables.txt && grep -E "^club +[0-9]+" /tmp/tables.txt ||
         { cat /tmp/tables.txt; echo "check: the command line does not read the test save" >&2; exit 1; }
     run "$@" --schema /check/schema.json --save /check/save.sav --search player --where "nation=Argentina" \
-        --sort -current_ability --limit 3 | tr -d "\r"
+        --sort -current_ability --limit 3 | tr -d "\r" > /tmp/search.txt
+    cat /tmp/search.txt
+    grep -q "Lionel Messi" /tmp/search.txt && grep -q "^2398 found of 59377 player rows" /tmp/search.txt ||
+        { echo "check: the search on the test save is wrong" >&2; exit 1; }
 }
 '
 VERSION="$(sed -n 's/^project([^)]*VERSION \([0-9][0-9.]*\).*/\1/p' "$REPO/CMakeLists.txt" | head -n 1)"

@@ -37,7 +37,7 @@ cp "$OUT/programs/bosman-editor.exe" "$OUT/programs/bosman-editor-cli.exe" "$OUT
 "$REPO/tools/release/licences.sh" "$DIR/licences" "$SDL/LICENSE.txt"
 sed -e "s/@VERSION@/$VERSION/g" "$REPO/tools/release/README.txt.in" | sed 's/$/\r/' > "$DIR/README.txt"
 rm -f "$OUT/$NAME.zip"
-# -X: no extra file attributes, so that the zip holds the same bytes on each build of the same programs.
+# -X: no extra file attributes (Mac owners and extended attributes).
 ( cd "$OUT/stage" && zip -q -r -X "$OUT/$NAME.zip" "Bosman Editor $VERSION" )
 unzip -l "$OUT/$NAME.zip"
 echo "== $OUT/$NAME.zip"

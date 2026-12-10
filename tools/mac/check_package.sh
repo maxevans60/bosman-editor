@@ -52,9 +52,11 @@ done
 bad="$(otool -L "$BIN" "$APP/Contents/Frameworks/libSDL2-2.0.0.dylib" | grep -v ':$' | awk '{print $1}' |
        grep -v -E '^(/usr/lib/|/System/Library/|@rpath/libSDL2-2\.0\.0\.dylib$)' || true)"
 [ -z "$bad" ] || fail "the program needs libraries outside the app: $bad"
-RPATHS="$(otool -l "$BIN" | grep -A2 LC_RPATH)"
-grep -q "path @executable_path/../Frameworks" <<< "$RPATHS" || fail "no rpath to Frameworks."
-[ "$(otool -l "$BIN" | grep -c LC_RPATH)" -le 2 ] || fail "the program has an rpath of the build machine."
+# Each architecture has one rpath, to Frameworks, and none of the build machine.
+for a in arm64 x86_64; do
+    RPATHS="$(otool -arch "$a" -l "$BIN" | grep -A2 LC_RPATH | sed -n 's/^ *path \(.*\) (offset.*/\1/p')"
+    [ "$RPATHS" = "@executable_path/../Frameworks" ] || fail "the $a program has the rpaths: $RPATHS"
+done
 for l in GPL-3.0 SDL2-zlib Dear-ImGui-MIT Inter-OFL-1.1 JetBrains-Mono-OFL-1.1 Lucide-ISC; do
     ls "$APP/Contents/Resources/licences/"*"$l"* >/dev/null 2>&1 || fail "the app has no $l licence file."
 done

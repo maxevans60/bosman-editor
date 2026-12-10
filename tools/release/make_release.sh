@@ -16,8 +16,9 @@
 #   --schema      the schema.json of the game release the tests read. Default tests/data/schema-v1.json, the
 #                 schema of game 0.8.3.
 #   --publish     tag v<version>, push the tag and upload the release, as a pre-release below 1.0.0. It needs
-#                 Max's yes, and the game release that first ships schema.json (BOSMAN_FIRST_GAME_RELEASE in
-#                 src/core/version.h) must be published: before it, no player has a game this app reads.
+#                 Max's yes, a checkout at origin/main, and the game release that first ships schema.json
+#                 (BOSMAN_FIRST_GAME_RELEASE in src/core/version.h) published: before it, no player has a game
+#                 this app reads.
 #
 # Signing: MAC_SIGN_ID and MAC_NOTARY_PROFILE, as tools/mac/make_app.sh describes. MAC_NOTARY_PROFILE is required.
 # Needs: Xcode command line tools, CMake, mingw-w64 (brew install mingw-w64), Docker with linux/amd64 containers
@@ -68,8 +69,12 @@ COMMIT="$(git -C "$REPO" rev-parse HEAD)"
 if [ "$PUBLISH" = 1 ]; then
     command -v gh >/dev/null || { echo "make_release.sh: gh is not installed." >&2; exit 2; }
     # Before the game release that first ships schema.json is out, no player has a game this app reads.
-    gh release view "v$FIRST_GAME" --repo "$GAME_REPO" >/dev/null 2>&1 ||
+    [ "$(gh release view "v$FIRST_GAME" --repo "$GAME_REPO" --json isDraft -q .isDraft 2>/dev/null)" = false ] ||
         { echo "make_release.sh: game release $FIRST_GAME is not published on $GAME_REPO yet. Publish it first." >&2; exit 2; }
+    # The release names a commit of main that is on GitHub, not a commit of a branch in review.
+    git -C "$REPO" fetch -q origin main
+    [ "$COMMIT" = "$(git -C "$REPO" rev-parse origin/main)" ] ||
+        { echo "make_release.sh: HEAD $COMMIT is not origin/main. Merge and push first, then run from main." >&2; exit 2; }
     if git -C "$REPO" rev-parse -q --verify "refs/tags/$TAG" >/dev/null || gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
         echo "make_release.sh: $TAG exists already." >&2; exit 2
     fi
@@ -118,13 +123,17 @@ PRE=()
 case "$VERSION" in 0.*) PRE=(--prerelease) ;; esac
 if [ "$PUBLISH" != 1 ]; then
     echo "Dry run. With --publish the script runs:"
-    echo "  git tag -a $TAG -m \"Bosman Editor $VERSION\" $COMMIT && git push origin $TAG"
-    echo "  gh release create $TAG --repo $GH_REPO ${PRE[*]-} --title \"Bosman Editor $VERSION\" --notes-file $OUT/notes.md ${FILES[*]} SHA256SUMS"
+    echo "  git tag -a $TAG -m \"Bosman Editor $VERSION\" $COMMIT"
+    echo "  gh release create $TAG --repo $GH_REPO --draft ${PRE[*]-} --title \"Bosman Editor $VERSION\" --notes-file notes.md ${FILES[*]} SHA256SUMS"
+    echo "  git push origin $TAG && gh release edit $TAG --repo $GH_REPO --draft=false --verify-tag"
     exit 0
 fi
 
+# A draft first: it holds every file before anything is public. The tag goes up only when the upload worked, and
+# the draft becomes the release last. If a step fails, delete the draft (gh release delete) and run again.
 git -C "$REPO" tag -a "$TAG" -m "Bosman Editor $VERSION" "$COMMIT"
-git -C "$REPO" push origin "$TAG"
-( cd "$OUT" && gh release create "$TAG" --repo "$GH_REPO" ${PRE[@]+"${PRE[@]}"} --title "Bosman Editor $VERSION" \
+( cd "$OUT" && gh release create "$TAG" --repo "$GH_REPO" --draft ${PRE[@]+"${PRE[@]}"} --title "Bosman Editor $VERSION" \
     --notes-file notes.md "${FILES[@]}" SHA256SUMS )
+git -C "$REPO" push origin "$TAG"
+gh release edit "$TAG" --repo "$GH_REPO" --draft=false --verify-tag
 echo "Published $TAG."
