@@ -561,7 +561,12 @@ int make_folders(const char *path, char *why, size_t why_size) {
             continue;
         char keep = p[i];
         p[i] = 0;
-        if (path_kind(p) != PATH_FOLDER && (path_kind(p) != PATH_NONE || make_one(p))) {
+        /* One look, then make it: another program may make the same folder at the same moment (make_one takes
+         * "it is there already" as done), so what counts is that a folder is there afterwards. */
+        int kind = path_kind(p);
+        if (kind == PATH_NONE && make_one(p) == 0)
+            kind = path_kind(p);
+        if (kind != PATH_FOLDER) {
             failed = 1;
             size_t m = strlen(p) + 1;
             bad = malloc(m);
