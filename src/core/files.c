@@ -14,6 +14,8 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#include <fcntl.h>
+#include <io.h>
 #include <sys/stat.h>
 #include <wchar.h>
 #else
@@ -108,9 +110,43 @@ int path_kind(const char *path) {
 
 FILE *open_read(const char *path) {
 #ifdef _WIN32
+    /* Another program may replace the file at this moment (saved-searches.json: replace_file under the lock, while
+     * readers take no lock). Windows refuses an open while the old file is going away (sharing violation, or access
+     * denied while its delete is pending), so wait for the replace, up to two seconds, as replace_file waits for
+     * readers. Full sharing, delete included, so that this reader never stops a replace. */
     wchar_t *w = wide(path);
-    FILE *f = w ? _wfopen(w, L"rb") : NULL;
+    if (!w) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    HANDLE h = INVALID_HANDLE_VALUE;
+    DWORD e = 0;
+    for (int tries = 0; tries < 40; tries++) {
+        h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h != INVALID_HANDLE_VALUE)
+            break;
+        e = GetLastError();
+        if (e != ERROR_SHARING_VIOLATION && e != ERROR_ACCESS_DENIED && e != ERROR_LOCK_VIOLATION)
+            break;
+        Sleep(50);
+    }
     free(w);
+    if (h == INVALID_HANDLE_VALUE) {
+        errno = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? ENOENT
+                : e == ERROR_NOT_ENOUGH_MEMORY                         ? ENOMEM
+                                                                       : EACCES;
+        return NULL;
+    }
+    int fd = _open_osfhandle((intptr_t)h, _O_RDONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        errno = EMFILE;
+        return NULL;
+    }
+    FILE *f = _fdopen(fd, "rb");
+    if (!f)
+        _close(fd);
     return f;
 #else
     return fopen(path, "rb");
