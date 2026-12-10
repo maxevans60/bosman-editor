@@ -7,7 +7,10 @@
 #   --windows   unpacked and run under Wine in a new Ubuntu 22.04 container (a new Wine prefix: no mingw runtime,
 #               no SDL2 but the one in the zip)
 #   --appimage  run in new Debian 12 and Arch Linux containers that hold only an X server and the X and GL
-#               libraries of a desktop. Containers have no FUSE, so the AppImage runs with APPIMAGE_EXTRACT_AND_RUN.
+#               libraries of a desktop. The AppImage runtime does not start under the amd64 emulation of Colima
+#               ("Exec format error"), so, as the game's tools/linux/arch_check.sh, the check unpacks the squashfs
+#               part and starts its AppRun, the launcher the runtime starts. The runtime itself is the pinned
+#               type 2 runtime that tools/linux/in_container.sh checks by hash.
 #   --out       gets windows/, debian/ and arch/ with the pictures and a log of each check
 # Needs Docker (on a Mac, Colima with --vz-rosetta: the containers are linux/amd64).
 set -euo pipefail
@@ -83,6 +86,15 @@ if [ -n "$ZIP" ]; then
 fi
 
 if [ -n "$APPIMAGE" ]; then
+    # The squashfs part starts after the runtime's ELF section headers.
+    OFFSET="$(python3 -I - "$APPIMAGE" <<'PY2'
+import struct, sys
+d = open(sys.argv[1], "rb").read(64)
+shoff, = struct.unpack_from("<Q", d, 0x28)
+shentsize, shnum = struct.unpack_from("<HH", d, 0x3A)
+print(shoff + shentsize * shnum)
+PY2
+)"
     # Each image: the packages of a desktop's X and GL libraries, an X server, and Python for the tour script.
     for sys in debian arch; do
         case "$sys" in
@@ -91,21 +103,22 @@ if [ -n "$APPIMAGE" ]; then
                            for i in 1 2 3 4 5; do apt-get update -qq && break; sleep 20; done
                            apt-get install -y -qq --no-install-recommends xvfb xauth python3 libx11-6 libxext6 \
                                libxcursor1 libxi6 libxrandr2 libxss1 libxkbcommon0 libgl1 libegl1 libgl1-mesa-dri \
-                               >/dev/null' ;;
+                               squashfs-tools >/dev/null' ;;
             arch)   IMAGE=archlinux:latest
-                    SETUP='pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth python libx11 libxext \
-                               libxcursor libxi libxrandr libxss libxkbcommon mesa which >/dev/null' ;;
+                    # pacman's sandbox user does not start under the amd64 emulation of Colima.
+                    SETUP='sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+                           pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xauth python libx11 libxext \
+                               libxcursor libxi libxrandr libxss libxkbcommon mesa which squashfs-tools >/dev/null' ;;
         esac
         echo "== AppImage on $IMAGE: $(basename "$APPIMAGE")"
         rm -rf "$OUT/$sys"; mkdir -p "$OUT/$sys"
         docker run --rm --platform linux/amd64 "${MOUNTS[@]}" -v "$(abs "$APPIMAGE"):/check/download.AppImage:ro" \
-            -v "$OUT/$sys:/out" -e VERSION="$VERSION" "$IMAGE" bash -c "$COMMON
+            -v "$OUT/$sys:/out" -e VERSION="$VERSION" -e OFFSET="$OFFSET" "$IMAGE" bash -c "$COMMON
             $SETUP"'
             # xvfb-run is a Debian script; Arch has it in xorg-server-xvfb as well.
-            export APPIMAGE_EXTRACT_AND_RUN=1
-            cp /check/download.AppImage /tmp/app.AppImage && chmod +x /tmp/app.AppImage
-            check_program timeout 600 /tmp/app.AppImage
-            timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /check/screenshots.py /tmp/app.AppImage \
+            unsquashfs -q -d /tmp/app -o "$OFFSET" /check/download.AppImage >/dev/null
+            check_program timeout 600 /tmp/app/AppRun
+            timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /check/screenshots.py /tmp/app/AppRun \
                 /check/schema.json /check/save.sav /out
             cp /out/tour/shots/*.bmp /out/ && rm -rf /out/tour
             echo "check: AppImage passes"
