@@ -16,8 +16,10 @@
 
 extern "C" {
 #include "files.h"
+#include "gamefind.h"
 #include "json.h"
 #include "scoutlist.h"
+#include "squash.h"
 #include "version.h"
 }
 
@@ -98,6 +100,43 @@ void ScoutApp::load_window_settings() {
     json_free(root);
 }
 
+void ScoutApp::find_game() {
+    game_looked_ = true;
+    char *found = game_find();
+    found_game_ = found ? found : "";
+    std::free(found);
+    // A game in the field that still holds a schema stays: the player chose it. Else the game found takes its place.
+    if (!game_[0] || !schema_game_has(game_))
+        std::snprintf(game_, sizeof game_, "%s", found_game_.c_str());
+    game_noted_ = "\x01"; // note_game looks again
+}
+
+void ScoutApp::note_game() {
+    std::string game = trim(game_);
+    if (game == game_noted_)
+        return;
+    game_noted_ = game;
+    game_note_more_.clear();
+    if (game.empty()) {
+        game_note_kind_ = 1;
+        game_note_ = "Using the built-in schema of Bosman Edition " BOSMAN_BUILTIN_GAME_RELEASE;
+        if (found_game_.empty())
+            game_note_more_ = "The app found no game on this computer. Choose the game to read its own schema.";
+    } else if (schema_game_has(game.c_str())) {
+        game_note_kind_ = 0;
+        if (game == found_game_) {
+            game_note_ = "Found the game: " + base_name(game);
+            game_note_more_ = folder_of(game);
+        } else {
+            game_note_ = "The app reads the schema of this game";
+        }
+    } else {
+        game_note_kind_ = 2;
+        game_note_ = "No schema.json here";
+        game_note_more_ = "Clear the field to use the built-in schema of Bosman Edition " BOSMAN_BUILTIN_GAME_RELEASE ".";
+    }
+}
+
 void ScoutApp::store_window_settings() {
     if (settings.empty())
         return;
@@ -139,8 +178,8 @@ void ScoutApp::dropped(const std::string &path) {
     char *marker;
     open_error_.clear();
     open_title_.clear();
-    if (kind == PATH_FOLDER && (marker = find_in_folder(path.c_str(), "schema.json")) != nullptr) {
-        std::free(marker);
+    if ((kind == PATH_FOLDER && ends_with_nocase(path, ".app")) || (kind == PATH_FILE && is_appimage(path.c_str())) ||
+        (kind == PATH_FOLDER && schema_game_has(path.c_str()))) {
         std::snprintf(game_, sizeof game_, "%s", path.c_str());
     } else if (kind == PATH_FOLDER && (marker = find_in_folder(path.c_str(), "index.dat")) != nullptr) {
         std::free(marker);
@@ -150,10 +189,10 @@ void ScoutApp::dropped(const std::string &path) {
         std::snprintf(data_, sizeof data_, "%s", path.c_str());
         data_is_save_ = 1;
     } else if (kind == PATH_FILE && ends_with_nocase(path, "schema.json")) {
-        std::snprintf(game_, sizeof game_, "%s", folder_of(path).c_str());
+        std::snprintf(game_, sizeof game_, "%s", path.c_str());
     } else {
         open_title_ = "This is not a file the app opens";
-        open_error_ = "Drop a game folder, a .sav file or a database folder.";
+        open_error_ = "Drop the game (its app, AppImage or folder), a .sav file or a database folder.";
     }
 }
 
@@ -161,11 +200,6 @@ void ScoutApp::open_files() {
     open_title_.clear();
     open_error_.clear();
     std::string game = trim(game_), data = trim(data_);
-    if (game.empty()) {
-        open_title_ = "Choose the game folder";
-        open_error_ = "It holds schema.json, which says where each value is.";
-        return;
-    }
     if (data.empty()) {
         open_title_ = data_is_save_ ? "Choose a saved game" : "Choose a database folder";
         open_error_.clear();
@@ -175,9 +209,10 @@ void ScoutApp::open_files() {
     opened_.reset();
     std::unique_ptr<Opened> o(new Opened());
     char err[2048];
-    int code = schema_load(game.c_str(), &o->s, err, sizeof err);
+    // No game: the schema built into the app. A game's own schema always comes first.
+    int code = game.empty() ? schema_load_builtin(&o->s, err, sizeof err) : schema_load(game.c_str(), &o->s, err, sizeof err);
     if (code != SCHEMA_OK) {
-        open_title_ = code == SCHEMA_MISSING ? "There is no schema.json in this folder"
+        open_title_ = code == SCHEMA_MISSING ? "There is no schema.json in this game"
                       : code == SCHEMA_NEWER ? "This game needs a later Bosman Editor"
                                              : "The schema file cannot be read";
         open_error_ = err;
@@ -192,6 +227,7 @@ void ScoutApp::open_files() {
         return;
     }
     o->data_open = true;
+    builtin_open_ = game.empty();
     opened_ = std::move(o);
     opened_name_ = base_name(data);
     store_window_settings();

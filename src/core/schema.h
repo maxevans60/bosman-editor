@@ -108,6 +108,7 @@ typedef struct {
 } schema_sectioned_part;
 
 typedef struct {
+    int builtin; /* 1 when schema_load_builtin made it */
     int version;
     char *editor_version; /* optional key: the first app version that reads this schema version */
     int record_count;
@@ -137,8 +138,19 @@ typedef struct {
 /* Result of schema_load. */
 enum { SCHEMA_OK = 0, SCHEMA_MISSING = 1, SCHEMA_NEWER = 2, SCHEMA_BAD = 3 };
 
-/* Reads path, a schema.json or a game folder that holds one. On an error, err gets a message for the player. */
+/* Reads the schema of path: a schema.json, a game folder that holds one, the game's Mac app (Contents/Resources/game),
+ * the game's Windows install folder (game), or the game's Linux AppImage (usr/share/game, read out of it). On an
+ * error, err gets a message for the player. */
 int schema_load(const char *path, schema *out, char *err, size_t err_size);
+/* Reads the schema built into the app: the schema.json of game release BOSMAN_BUILTIN_GAME_RELEASE, byte for byte.
+ * For a player whose game the app cannot find. A game's own schema.json always comes first. */
+int schema_load_builtin(schema *out, char *err, size_t err_size);
+/* The bytes of the schema of path, as schema_load finds them, or NULL with a message in err and a SCHEMA_ code in code.
+ * where gets the file that was read. The caller frees. */
+unsigned char *schema_read_game(const char *path, size_t *size, char *where, size_t where_size, char *err,
+                                size_t err_size, int *code);
+/* 1 when path is a game (or schema file) whose schema.json can be read. */
+int schema_game_has(const char *path);
 void schema_free(schema *s);
 
 const schema_table *schema_find_table(const schema *s, const char *name);

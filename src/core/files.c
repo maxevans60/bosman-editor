@@ -106,7 +106,7 @@ int path_kind(const char *path) {
     return kind;
 }
 
-static FILE *open_read(const char *path) {
+FILE *open_read(const char *path) {
 #ifdef _WIN32
     wchar_t *w = wide(path);
     FILE *f = w ? _wfopen(w, L"rb") : NULL;

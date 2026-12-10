@@ -10,9 +10,16 @@
 
 #include "files.h"
 #include "json.h"
+#include "squash.h"
 #include "version.h"
 
 #define MAX_FILE (64u << 20) /* a schema file is about 30 KB */
+#define GAME_APPIMAGE_SCHEMA "usr/share/game/schema.json"
+
+/* The schema.json of game release BOSMAN_BUILTIN_GAME_RELEASE, byte for byte (src/core/builtin, built in by
+ * cmake/embed.cmake). */
+extern const unsigned char builtin_schema[];
+extern const unsigned int builtin_schema_size;
 
 typedef struct {
     char *err;
@@ -608,45 +615,81 @@ static int parse_save(ctx *c, schema *s, const json_value *sv) {
     return parse_sectioned(c, s, json_get(sv, "sectioned_parts"));
 }
 
-int schema_load(const char *path, schema *out, char *err, size_t err_size) {
-    memset(out, 0, sizeof *out);
-    char file[4096];
+/* The schema file of a game folder: schema.json in it, in Contents/Resources/game (the game's Mac app), or in game
+ * (the folder that the game's Windows installer fills). NULL when there is none. The caller frees. */
+static char *folder_schema(const char *folder) {
+    char *found = find_in_folder(folder, "schema.json");
+    static const char *const below[] = {"Contents/Resources/game", "game"};
+    for (size_t i = 0; !found && i < sizeof below / sizeof below[0]; i++) {
+        char *inner = path_join(folder, below[i]);
+        if (inner && path_kind(inner) == PATH_FOLDER)
+            found = find_in_folder(inner, "schema.json");
+        free(inner);
+    }
+    return found;
+}
+
+unsigned char *schema_read_game(const char *path, size_t *size, char *where, size_t where_size, char *err,
+                                size_t err_size, int *code) {
+    char why[256];
+    *code = SCHEMA_BAD;
     int kind = path_kind(path);
     if (kind == PATH_FOLDER) {
-        char *found = find_in_folder(path, "schema.json");
+        char *found = folder_schema(path);
         if (!found) {
             snprintf(err, err_size,
                      "The game folder %s has no schema.json. Bosman Editor reads games from release %s onward. "
                      "Update the game to %s or later.",
                      path, BOSMAN_FIRST_GAME_RELEASE, BOSMAN_FIRST_GAME_RELEASE);
-            return SCHEMA_MISSING;
+            *code = SCHEMA_MISSING;
+            return NULL;
         }
-        snprintf(file, sizeof file, "%s", found);
+        snprintf(where, where_size, "%s", found);
         free(found);
     } else if (kind == PATH_NONE) {
         snprintf(err, err_size,
-                 "There is no schema file at %s. Each game release from %s puts schema.json in its game folder. "
-                 "Update the game to %s or later.",
+                 "There is no game or schema file at %s. Each game release from %s puts schema.json in its game "
+                 "folder. Update the game to %s or later.",
                  path, BOSMAN_FIRST_GAME_RELEASE, BOSMAN_FIRST_GAME_RELEASE);
-        return SCHEMA_MISSING;
+        *code = SCHEMA_MISSING;
+        return NULL;
+    } else if (is_appimage(path)) {
+        snprintf(where, where_size, "%s (in the AppImage)", path);
+        unsigned char *text = appimage_read(path, GAME_APPIMAGE_SCHEMA, size, why, sizeof why);
+        if (!text) {
+            snprintf(err, err_size,
+                     "The AppImage %s has no schema.json that Bosman Editor can read: %s. Bosman Editor reads games "
+                     "from release %s onward.",
+                     path, why, BOSMAN_FIRST_GAME_RELEASE);
+            *code = SCHEMA_MISSING;
+        }
+        return text;
     } else {
-        snprintf(file, sizeof file, "%s", path);
+        snprintf(where, where_size, "%s", path);
     }
+    unsigned char *text = read_file(where, size, why, sizeof why);
+    if (!text)
+        snprintf(err, err_size, "The schema file %s cannot be read: %s.", where, why);
+    return text;
+}
+
+int schema_game_has(const char *path) {
+    char where[4200], err[8400];
     size_t size = 0;
-    char why[256];
-    unsigned char *text = read_file(file, &size, why, sizeof why);
-    if (!text) {
-        snprintf(err, err_size, "The schema file %s cannot be read: %s.", file, why);
-        return SCHEMA_BAD;
-    }
+    int code = 0;
+    unsigned char *text = schema_read_game(path, &size, where, sizeof where, err, sizeof err, &code);
+    free(text);
+    return text != NULL;
+}
+
+static int parse_text(const unsigned char *text, size_t size, const char *file, schema *out, char *err,
+                      size_t err_size) {
     if (size > MAX_FILE) {
-        free(text);
         snprintf(err, err_size, "The schema file %s is too big to be a schema file.", file);
         return SCHEMA_BAD;
     }
     char jerr[256] = "";
     json_value *root = json_parse((const char *)text, size, jerr, sizeof jerr);
-    free(text);
     if (!root) {
         snprintf(err, err_size, "The schema file %s is not valid JSON (%s).", file, jerr);
         return SCHEMA_BAD;
@@ -699,6 +742,29 @@ int schema_load(const char *path, schema *out, char *err, size_t err_size) {
         return SCHEMA_BAD;
     }
     return SCHEMA_OK;
+}
+
+
+int schema_load(const char *path, schema *out, char *err, size_t err_size) {
+    memset(out, 0, sizeof *out);
+    char file[4200];
+    size_t size = 0;
+    int code = 0;
+    unsigned char *text = schema_read_game(path, &size, file, sizeof file, err, err_size, &code);
+    if (!text)
+        return code;
+    int result = parse_text(text, size, file, out, err, err_size);
+    free(text);
+    return result;
+}
+
+int schema_load_builtin(schema *out, char *err, size_t err_size) {
+    memset(out, 0, sizeof *out);
+    int result = parse_text(builtin_schema, builtin_schema_size, "The built-in schema of Bosman Edition "
+                            BOSMAN_BUILTIN_GAME_RELEASE, out, err, err_size);
+    if (result == SCHEMA_OK)
+        out->builtin = 1;
+    return result;
 }
 
 void schema_free(schema *s) {

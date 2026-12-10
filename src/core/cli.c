@@ -12,6 +12,7 @@
 #include "dump.h"
 #include "files.h"
 #include "saved.h"
+#include "gamefind.h"
 #include "schema.h"
 #include "scoutlist.h"
 #include "search.h"
@@ -25,7 +26,7 @@
 #endif
 
 static const char USAGE[] =
-    "Usage: bosman-editor --schema <schema.json or game folder> [--save <file> | --database <folder>]\n"
+    "Usage: bosman-editor [--schema <game or schema.json>] [--save <file> | --database <folder>]\n"
     "                     [--format text|tsv|csv] [--tables] [--parts] [--dump <table> <row>]...\n"
     "       bosman-editor --schema <...> --save <file> --search player|staff|team [--where <filter>]...\n"
     "                     [--columns <list>] [--sort <list>] [--limit <n>] [--csv <file>]\n"
@@ -34,9 +35,12 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --save <file> --search ... --save-search <name>\n"
     "       bosman-editor --schema <...> --save <file> --run-search <name> [--limit <n>] [--csv <file>] [--pls <file>]\n"
     "       bosman-editor --saved-searches | --delete-search <name>\n"
-    "       bosman-editor --version\n"
+    "       bosman-editor --find-game | --version\n"
     "\n"
-    "  --schema        the schema.json of the game release, or the game folder that holds it\n"
+    "  --schema        the game (its folder, its Mac app or its Linux AppImage) or its schema.json, or built-in.\n"
+    "                  Without it, the app finds the game by itself. When it finds no game, it uses the schema\n"
+    "                  built into it, the one of game release " BOSMAN_BUILTIN_GAME_RELEASE ".\n"
+    "  --find-game     prints the game that the app finds by itself\n"
     "  --save          a saved game (.sav)\n"
     "  --database      a database folder (the folder that holds index.dat)\n"
     "  --tables        lists each table with its rows\n"
@@ -403,6 +407,17 @@ static int cli_run(int argc, char **argv) {
             free(actions);
             free(q.where);
             return 0;
+        } else if (strcmp(a, "--find-game") == 0) {
+            char *game = game_find();
+            if (game)
+                printf("Game: %s\n", game);
+            else
+                printf("No game found. The app uses the built-in schema of Bosman Edition %s.\n",
+                       BOSMAN_BUILTIN_GAME_RELEASE);
+            free(game);
+            free(actions);
+            free(q.where);
+            return 0;
         } else if (strcmp(a, "--schema") == 0 && more >= 1) {
             schema_path = argv[++i];
         } else if (strcmp(a, "--save") == 0 && more >= 1) {
@@ -577,11 +592,6 @@ static int cli_run(int argc, char **argv) {
        free(q.where);
         return usage("--format csv is for --search.");
     }
-    if (!schema_path) {
-        free(actions);
-        free(q.where);
-        return usage("--schema is needed.");
-    }
     if (save_path && db_path) {
         free(actions);
         free(q.where);
@@ -594,7 +604,24 @@ static int cli_run(int argc, char **argv) {
     }
     char err[1024];
     schema s;
-    if (schema_load(schema_path, &s, err, sizeof err) != SCHEMA_OK) {
+    char *found = NULL;
+    int builtin = schema_path && strcmp(schema_path, "built-in") == 0;
+    if (!schema_path) {
+        found = game_find();
+        schema_path = found;
+        if (found)
+            fprintf(stderr, "Game: %s\n", found);
+        else
+            builtin = 1;
+    }
+    if (builtin) {
+        if (!found)
+            fprintf(stderr, "Using the built-in schema of Bosman Edition %s.\n", BOSMAN_BUILTIN_GAME_RELEASE);
+        schema_path = "built-in";
+    }
+    int loaded = builtin ? schema_load_builtin(&s, err, sizeof err) : schema_load(schema_path, &s, err, sizeof err);
+    if (loaded != SCHEMA_OK) {
+        free(found);
         fprintf(stderr, "%s\n", err);
         free(actions);
         free(q.where);
@@ -604,6 +631,7 @@ static int cli_run(int argc, char **argv) {
         printf("%s: schema version %d, %d records, %d tables\n", schema_path, s.version, s.record_count,
                s.table_count);
         schema_free(&s);
+        free(found);
         free(actions);
         free(q.where);
         return 0;
@@ -614,6 +642,7 @@ static int cli_run(int argc, char **argv) {
     if (failed) {
         fprintf(stderr, "%s\n", err);
         schema_free(&s);
+        free(found);
         free(actions);
         free(q.where);
         return 1;
@@ -674,6 +703,7 @@ static int cli_run(int argc, char **argv) {
         code = 1;
     dataset_close(&d);
     schema_free(&s);
+    free(found);
     free(actions);
    free(q.where);
     return code;

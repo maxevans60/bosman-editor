@@ -4,7 +4,10 @@
 
 The Scout beta, the first download of Bosman Editor. It searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database, and only reads: it never changes a save.
 
-It needs Bosman Edition 0.8.3 or later. Those game releases put `schema.json` in the game folder, and the app reads every save through it. A game folder without it is refused with a message.
+It needs Bosman Edition 0.8.3 or later. Those game releases put `schema.json` in the game folder, and the app reads every save through it. A game without it is refused with a message.
+
+- The app finds the game by itself and shows what it found: the game app on a Mac, the install folder on Windows, the game's AppImage on Linux. You can also choose the game app, the AppImage or the game folder.
+- When the app finds no game, it uses the `schema.json` of game release 0.8.3 that it holds, and says so in the window. A game's own `schema.json` always comes first.
 
 - Search players, staff or teams with filters on any value, including the hidden ones such as consistency, important matches and the personality values.
 - Sort by one or more columns, and choose and move the columns.

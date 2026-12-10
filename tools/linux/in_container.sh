@@ -49,6 +49,7 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     timeout 900 python3 -I /src/tests/cli_test.py /work/win-cli /src/tests/data/schema-v1.json
     timeout 900 python3 -I /src/tests/contracts_test.py /work/win-cli /src/tests/data/schema-v1.json
     BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
+    BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/game_test.py /work/win-cli /src/tests/data/schema-v1.json
     if [ -f "$TEST_WINDOWS/labels_test.exe" ]; then timeout 300 wine "$TEST_WINDOWS/labels_test.exe"; fi
     if [ -n "${TEST_SAVE:-}" ]; then
         timeout 1800 python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
@@ -88,7 +89,7 @@ if [ -n "${APPIMAGE_VERSION:-}" ]; then
     cp /out/bosman-editor /out/bosman-editor-cli "$A/usr/bin/"
     cp /out/libSDL2-2.0.so.0 "$A/usr/lib/"
     for l in LICENSE third_party/imgui/LICENSE.txt third_party/inter/OFL.txt third_party/jetbrains-mono/OFL.txt \
-             third_party/lucide/LICENSE; do test -f "/src/$l"; done
+             third_party/lucide/LICENSE third_party/zstd/LICENSE; do test -f "/src/$l"; done
     cp /src/LICENSE "$A/usr/share/licences/LICENSE-Bosman-Editor-GPL-3.0.txt"
     cp "/work/SDL2-$SDL_VER/LICENSE.txt" "$A/usr/share/licences/LICENSE-SDL2-zlib.txt" 2>/dev/null ||
         { wget -q -O /work/sdl2.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VER/SDL2-$SDL_VER.tar.gz" &&
@@ -99,6 +100,7 @@ if [ -n "${APPIMAGE_VERSION:-}" ]; then
     cp /src/third_party/inter/OFL.txt "$A/usr/share/licences/LICENSE-Inter-OFL-1.1.txt"
     cp /src/third_party/jetbrains-mono/OFL.txt "$A/usr/share/licences/LICENSE-JetBrains-Mono-OFL-1.1.txt"
     cp /src/third_party/lucide/LICENSE "$A/usr/share/licences/LICENSE-Lucide-ISC.txt"
+    cp /src/third_party/zstd/LICENSE "$A/usr/share/licences/LICENSE-zstd-BSD.txt"
     # The programs have the RPATH $ORIGIN, and AppRun names the library folder as well.
     cat > "$A/AppRun" <<'RUN'
 #!/bin/sh
@@ -131,7 +133,7 @@ DESK
     rm -rf /work/x && mkdir -p /work/x
     unsquashfs -q -d /work/x/root -o "$(stat -c %s /work/runtime)" "/out/$NAME" >/dev/null
     for f in AppRun bosman-editor.desktop bosman-editor.png .DirIcon usr/bin/bosman-editor \
-             usr/share/licences/LICENSE-SDL2-zlib.txt; do
+             usr/share/licences/LICENSE-SDL2-zlib.txt usr/share/licences/LICENSE-zstd-BSD.txt; do
         [ -e "/work/x/root/$f" ] || { echo "check: the AppImage has no $f" >&2; exit 1; }
     done
     LD_LIBRARY_PATH=/work/x/root/usr/lib ldd /work/x/root/usr/bin/bosman-editor |

@@ -9,7 +9,8 @@ Usage:
 architecture of a universal Mac program (arch -x86_64 runs it under Rosetta).
 
 It makes <out folder>/tour with game/ (schema.json), old-game/ (no schema.json: user story 17), new-game/ (schema
-version 2: user story 18), a link or copy of the save, and an empty settings folder. Then it runs the window app with
+version 2: user story 18), places/ with a game app for the app to find (BOSMAN_GAME_PLACES), a link or copy of the
+save, and an empty settings folder. Then it runs the window app with
 BOSMAN_UI_TOUR set (src/ui/tour.cpp), which writes one BMP for each screen. On a Mac, sips makes PNG files of the
 given width in <out folder>; elsewhere the BMP files stay in <out folder>/tour/shots.
 """
@@ -49,15 +50,21 @@ def main(argv):
         json.dump(schema, f)
     with open(os.path.join(tour, "old-game", "cm0102.exe"), "wb") as f:
         f.write(b"a game folder of 0.8.2: no schema.json")
+    # The game as the Mac download holds it; the app finds it through BOSMAN_GAME_PLACES on every system.
+    found = os.path.join(tour, "places", "CM 01-02 Bosman Edition.app", "Contents", "Resources", "game")
+    os.makedirs(found)
+    shutil.copy(schema_path, os.path.join(found, "schema.json"))
     try:
         os.symlink(save, os.path.join(tour, "save.sav"))
     except OSError:
         shutil.copy(save, os.path.join(tour, "save.sav"))
-    env = dict(os.environ, BOSMAN_UI_TOUR=tour)
+    places = os.path.join(tour, "places")
+    env = dict(os.environ, BOSMAN_UI_TOUR=tour, BOSMAN_GAME_PLACES=places)
     command = [app]
     if wine:
         # Wine shows the root of the Linux file system as the drive Z:.
         env["BOSMAN_UI_TOUR"] = "Z:" + tour.replace("/", "\\")
+        env["BOSMAN_GAME_PLACES"] = "Z:" + places.replace("/", "\\")
         command = ["wine", app]
     elif arch:
         command = ["arch", "-" + arch, app]
@@ -72,7 +79,7 @@ def main(argv):
                            capture_output=True)
             subprocess.run(["sips", "--resampleWidth", str(width), png], check=True, capture_output=True)
             print(png)
-    return 0 if r.returncode == 0 and len(bmps) == 20 else 1
+    return 0 if r.returncode == 0 and len(bmps) == 22 else 1
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 // The screenshot tour: with BOSMAN_UI_TOUR=<folder>, the window app walks through each Scout screen and writes a
 // picture of each to <folder>/shots. tools/screenshots.py makes the folder: game/ (with schema.json), old-game/ (no
-// schema.json), new-game/ (schema version 2), save.sav and settings/. The tour sets the state of the screens as a
+// schema.json), new-game/ (schema version 2), places/ (a game app to find), save.sav and settings/. The tour sets the state of the screens as a
 // player's clicks would and draws them with the same code; it is the manual check of seam 2 made repeatable.
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #include "tour.h"
@@ -50,10 +50,17 @@ struct Tour {
     static std::vector<std::pair<const char *, std::function<void(ScoutApp &)>>> steps(const std::string &dir) {
         std::string game = at(dir, "game"), save = at(dir, "save.sav");
         return {
+            // The open screen with the game found in places/ (screenshots.py sets BOSMAN_GAME_PLACES), then with none.
+            {"00a-open-found-game",
+             [=](ScoutApp &a) {
+                 a.game_[0] = 0;
+                 a.find_game();
+                 std::snprintf(a.data_, sizeof a.data_, "%s", save.c_str());
+             }},
+            {"00b-open-built-in", [=](ScoutApp &a) { a.game_[0] = 0; }},
             {"01-open-file-dialog",
              [=](ScoutApp &a) {
-                 std::snprintf(a.data_, sizeof a.data_, "%s", save.c_str());
-                 a.dialog_.show(FileDialog::CHOOSE_FOLDER, "Game folder", game, "", "schema.json", nullptr);
+                 a.dialog_.show(FileDialog::CHOOSE_GAME, "Game", at(dir, "places"), "", "", nullptr);
              }},
             {"02-refused-no-schema",
              [=](ScoutApp &a) {

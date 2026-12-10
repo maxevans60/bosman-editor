@@ -107,6 +107,13 @@ class ScoutApp {
     // Open screen state
     char game_[2048] = "";
     char data_[2048] = "";
+    // The game that game_find found ("" for none), and the note under the game field for the value of game_ in
+    // game_noted_. builtin_open_: the open save was read with the built-in schema.
+    std::string found_game_, game_noted_, game_note_, game_note_more_;
+    int game_note_kind_ = 0; // 0 a game, 1 the built-in schema, 2 no schema here
+    bool game_looked_ = false, builtin_open_ = false;
+    void find_game();
+    void note_game();
     int data_is_save_ = 1;
     std::string open_title_, open_error_;
     std::unique_ptr<Opened> opened_;

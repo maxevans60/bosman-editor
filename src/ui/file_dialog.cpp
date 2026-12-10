@@ -11,6 +11,8 @@
 
 extern "C" {
 #include "files.h"
+#include "schema.h"
+#include "squash.h"
 }
 
 static bool is_separator(char c) { return c == '/' || c == '\\'; }
@@ -125,11 +127,23 @@ void FileDialog::read_folder() {
         error_ = std::string("This folder cannot be read: ") + why + ".";
         return;
     }
+    if (mode_ == CHOOSE_GAME)
+        marker_here_ = schema_game_has(folder_.c_str()) != 0;
     for (int i = 0; i < n; i++) {
         std::string name = e[i].name;
         if (!marker_.empty() && !e[i].is_folder && ends_with_nocase(name, marker_) && name.size() == marker_.size())
             marker_here_ = true;
-        entries_.push_back({name, e[i].is_folder != 0});
+        bool game = false;
+        if (mode_ == CHOOSE_GAME) {
+            // Only cheap checks here: a folder can hold many files. Open says what is wrong with a game it cannot read.
+            std::string path = join(folder_, name);
+            if (e[i].is_folder)
+                game = ends_with_nocase(name, ".app") && schema_game_has(path.c_str());
+            else
+                game = (ends_with_nocase(name, "schema.json") && name.size() == 11) ||
+                       (ends_with_nocase(name, ".AppImage") && is_appimage(path.c_str()));
+        }
+        entries_.push_back({name, e[i].is_folder != 0, game});
     }
     folder_entries_free(e, n);
 }
@@ -199,7 +213,7 @@ void FileDialog::draw() {
         int kind = path_kind(path_);
         if (kind == PATH_FOLDER) {
             go(path_);
-        } else if (kind == PATH_FILE && mode_ != CHOOSE_FOLDER) {
+        } else if (kind == PATH_FILE && mode_ != CHOOSE_FOLDER) { // CHOOSE_GAME: Open says when it is no game
             choose(path_);
             ImGui::EndPopup();
             return;
@@ -222,18 +236,27 @@ void FileDialog::draw() {
     std::string enter;
     int listed_count = 0;
     for (const Entry &e : entries_) {
-        bool listed = e.folder || mode_ == CHOOSE_FOLDER || extension_.empty() || ends_with_nocase(e.name, extension_);
+        bool listed = e.folder || mode_ == CHOOSE_FOLDER || mode_ == CHOOSE_GAME || extension_.empty() ||
+                      ends_with_nocase(e.name, extension_);
         if (!listed)
             continue;
         listed_count++;
-        std::string label = std::string(e.folder ? ICON_FOLDER : ICON_FILE) + "   " + e.name;
-        if (!e.folder && mode_ == CHOOSE_FOLDER) {
+        std::string label = std::string(e.game ? ICON_CIRCLE_CHECK : e.folder ? ICON_FOLDER : ICON_FILE) + "   " + e.name;
+        if (!e.folder && (mode_ == CHOOSE_FOLDER || (mode_ == CHOOSE_GAME && !e.game))) {
             theme::text(nullptr, theme::FAINT, label.c_str());
             continue;
         }
-        bool sel = !e.folder && e.name == selected_;
+        bool sel = (!e.folder || e.game) && e.name == selected_;
         if (ImGui::Selectable(label.c_str(), sel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, 22))) {
-            if (e.folder) {
+            if (e.game) {
+                selected_ = e.name;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    ImGui::EndChild();
+                    choose(join(folder_, e.name));
+                    ImGui::EndPopup();
+                    return;
+                }
+            } else if (e.folder) {
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || mode_ != CHOOSE_FOLDER)
                     enter = e.name;
             } else {
@@ -277,14 +300,29 @@ void FileDialog::draw() {
         theme::icon_text(marker_here_ ? ICON_CIRCLE_CHECK : ICON_ALERT, marker_here_ ? theme::GREEN : theme::FAINT,
                          theme::fonts.small, marker_here_ ? theme::GREEN : theme::MUTE, holds.c_str());
     }
-    const char *ok = mode_ == CHOOSE_FOLDER ? "Use this folder" : mode_ == OPEN_FILE ? "Open" : "Save";
-    bool can = mode_ == CHOOSE_FOLDER || (mode_ == OPEN_FILE ? !selected_.empty() : name_[0] != 0);
+    if (mode_ == CHOOSE_GAME) {
+        ImGui::SetCursorPosY(y + 6.0f);
+        bool any = marker_here_ || !selected_.empty();
+        std::string holds = !selected_.empty() ? "Game: " + selected_
+                            : marker_here_      ? std::string("This folder holds a game")
+                                                : std::string("Choose the game app, its AppImage or its folder");
+        theme::icon_text(any ? ICON_CIRCLE_CHECK : ICON_ALERT, any ? theme::GREEN : theme::FAINT, theme::fonts.small,
+                         any ? theme::GREEN : theme::MUTE, holds.c_str());
+    }
+    const char *ok = mode_ == CHOOSE_FOLDER ? "Use this folder"
+                     : mode_ == CHOOSE_GAME ? "Use this game"
+                     : mode_ == OPEN_FILE   ? "Open"
+                                            : "Save";
+    bool can = mode_ == CHOOSE_FOLDER || (mode_ == CHOOSE_GAME && (marker_here_ || !selected_.empty())) ||
+               (mode_ == OPEN_FILE ? !selected_.empty() : mode_ == SAVE_FILE && name_[0] != 0);
     float right = ImGui::GetWindowContentRegionMax().x;
     ImGui::SetCursorPos(ImVec2(right - 150.0f - 8.0f - 90.0f, y));
     bool cancel = theme::button(nullptr, "Cancel", true, false, 90.0f);
     ImGui::SameLine(0, 8);
     if (theme::button(nullptr, ok, can, true, 150.0f)) {
-        std::string path = mode_ == CHOOSE_FOLDER ? folder_ : join(folder_, mode_ == OPEN_FILE ? selected_ : name_);
+        std::string path = mode_ == CHOOSE_FOLDER                     ? folder_
+                           : mode_ == CHOOSE_GAME && selected_.empty() ? folder_
+                                                                         : join(folder_, mode_ == SAVE_FILE ? name_ : selected_);
         choose(path);
         ImGui::EndPopup();
         return;

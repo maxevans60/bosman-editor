@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the Windows zip and the Linux AppImage on clean machines: new containers that hold none of the build tools.
 # In each, the program starts, its command line reads the test save, and the window opens the test save and walks
-# through the Scout screens (tools/screenshots.py, 20 pictures).
+# through the Scout screens (tools/screenshots.py, 22 pictures).
 # Usage: tools/release/check_clean.sh --schema <schema.json> --save <save.sav> --out <folder>
 #                                     [--windows <zip>] [--appimage <AppImage>]
 #   --windows   unpacked and run under Wine in a new Ubuntu 22.04 container (a new Wine prefix: no mingw runtime,
@@ -49,6 +49,11 @@ check_program() {
     cat /tmp/search.txt
     grep -q "Lionel Messi" /tmp/search.txt && grep -q "^2398 found of 59377 player rows" /tmp/search.txt ||
         { echo "check: the search on the test save is wrong" >&2; exit 1; }
+    # With no game on the machine, the built-in 0.8.3 schema reads the save the same way.
+    BOSMAN_GAME_PLACES= run "$@" --save /check/save.sav --search player --where "nation=Argentina" \
+        --sort -current_ability --limit 3 2>/tmp/note.txt | tr -d "\r" > /tmp/search-built-in.txt
+    grep -q "built-in schema of Bosman Edition" /tmp/note.txt && cmp -s /tmp/search.txt /tmp/search-built-in.txt ||
+        { cat /tmp/note.txt; echo "check: the built-in schema does not read the test save" >&2; exit 1; }
 }
 '
 VERSION="$(sed -n 's/^project([^)]*VERSION \([0-9][0-9.]*\).*/\1/p' "$REPO/CMakeLists.txt" | head -n 1)"
@@ -65,7 +70,7 @@ if [ -n "$ZIP" ]; then
         mkdir /tmp/d && cd /tmp/d && unzip -q /check/download.zip
         D="/tmp/d/Bosman Editor $VERSION"
         ls "$D" "$D/licences"
-        for f in bosman-editor.exe bosman-editor-cli.exe SDL2.dll README.txt licences/LICENSE-Bosman-Editor-GPL-3.0.txt; do
+        for f in bosman-editor.exe bosman-editor-cli.exe SDL2.dll README.txt licences/LICENSE-Bosman-Editor-GPL-3.0.txt licences/LICENSE-zstd-BSD.txt; do
             [ -f "$D/$f" ] || { echo "check: the zip has no $f" >&2; exit 1; }
         done
         wine wineboot --init >/dev/null 2>&1 || true

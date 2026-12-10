@@ -16,7 +16,38 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+# The zstd decoder (BSD, third_party/zstd): the app reads the game's schema.json out of the game's Linux AppImage,
+# whose squashfs part is zstd (src/core/squash.c). Decoding only, in plain C.
+set(ZSTD third_party/zstd)
+add_library(zstd_decode STATIC
+    ${ZSTD}/common/debug.c
+    ${ZSTD}/common/entropy_common.c
+    ${ZSTD}/common/error_private.c
+    ${ZSTD}/common/fse_decompress.c
+    ${ZSTD}/common/xxhash.c
+    ${ZSTD}/common/zstd_common.c
+    ${ZSTD}/decompress/huf_decompress.c
+    ${ZSTD}/decompress/zstd_ddict.c
+    ${ZSTD}/decompress/zstd_decompress.c
+    ${ZSTD}/decompress/zstd_decompress_block.c)
+target_include_directories(zstd_decode PUBLIC ${ZSTD})
+target_compile_definitions(zstd_decode PRIVATE ZSTD_DISABLE_ASM=1 ZSTD_MULTITHREAD=0 ZSTD_LEGACY_SUPPORT=0)
+
+# The schema.json of the game release in BOSMAN_BUILTIN_GAME_RELEASE (src/core/version.h), byte for byte: the app
+# uses it when it cannot find the game.
+set(BUILTIN_SCHEMA ${CMAKE_SOURCE_DIR}/src/core/builtin/schema-0.8.3.json)
+set(BUILTIN_C ${CMAKE_BINARY_DIR}/builtin_schema.c)
+add_custom_command(OUTPUT ${BUILTIN_C}
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${BUILTIN_C}" "-DNAMES=builtin_schema" "-DFILES=${BUILTIN_SCHEMA}"
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    VERBATIM
+    DEPENDS ${BUILTIN_SCHEMA} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    COMMENT "Building the 0.8.3 schema into the program")
+
 add_library(bosman_core STATIC
+    ${BUILTIN_C}
+    src/core/gamefind.c
+    src/core/squash.c
     src/core/cli.c
     src/core/container.c
     src/core/dataset.c
@@ -33,8 +64,11 @@ target_include_directories(bosman_core PUBLIC src/core)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(bosman_core PRIVATE -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
 endif()
+target_link_libraries(bosman_core PRIVATE zstd_decode)
 if(NOT WIN32)
     target_link_libraries(bosman_core PUBLIC m)
+else()
+    target_link_libraries(bosman_core PUBLIC advapi32) # the game's install folder in the registry (gamefind.c)
 endif()
 
 add_executable(bosman-editor-cli src/cli/main.c)
@@ -145,6 +179,9 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
              ${CMAKE_SOURCE_DIR}/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6)
     # Contracts, sectioned save parts and scout lists (slice 7), with the made-up save of cli_test.py.
     add_test(NAME contracts COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/contracts_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${SCHEMA})
+    # How the app finds the game's schema: the Mac app, the Windows install folder, the AppImage, the built-in schema.
+    add_test(NAME game COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/game_test.py
              $<TARGET_FILE:bosman-editor-cli> ${SCHEMA})
     # Saved searches (slice 6): keep, list, run again, replace and delete, with the made-up save of cli_test.py.
     add_test(NAME saved COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/saved_test.py

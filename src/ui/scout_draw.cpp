@@ -295,6 +295,8 @@ std::string ScoutApp::sort_words() const {
 void ScoutApp::draw() {
     if (!settings_loaded_)
         load_window_settings();
+    if (!game_looked_)
+        find_game();
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
@@ -344,6 +346,8 @@ void ScoutApp::draw_topbar() {
         float bw = 10.0f + measure(fonts.medium, ICON_FOLDER_OPEN).x + 6.0f + measure(fonts.medium, open_label).x +
                    10.0f;
         std::string name = opened_name_;
+        if (builtin_open_)
+            name += "  \xC2\xB7  built-in schema " BOSMAN_BUILTIN_GAME_RELEASE;
         float nw = measure(fonts.body, name.c_str()).x, rw = measure(fonts.small_medium, "Read only").x + 26.0f;
         float fw = 10.0f + 16.0f + 8.0f + nw + 8.0f + rw + 4.0f;
         float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 14.0f;
@@ -360,6 +364,9 @@ void ScoutApp::draw_topbar() {
         ImGui::SetCursorScreenPos(f0);
         ImGui::Dummy(ImVec2(fw, 28.0f));
         std::string t = "The app never writes to this file\n" + trim(data_);
+        if (builtin_open_)
+            t += "\nRead with the built-in schema of Bosman Edition " BOSMAN_BUILTIN_GAME_RELEASE
+                 ". No game was chosen.";
         tip(t.c_str());
         ImGui::SetCursorScreenPos(ImVec2(right - bw, at.y));
         if (button(ICON_FOLDER_OPEN, open_label)) {
@@ -394,17 +401,30 @@ void ScoutApp::draw_open() {
     ImGui::Dummy(ImVec2(0, 12));
 
     float bw = 96.0f, fw = ImGui::GetContentRegionAvail().x - bw - 8.0f;
-    text(fonts.small_medium, MUTE, "Game folder");
+    text(fonts.small_medium, MUTE, "Game");
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9, 6));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
     ImGui::SetNextItemWidth(fw);
-    ImGui::InputTextWithHint("##game", "CM 01/02 Bosman Edition folder", game_, sizeof game_);
-    tip("The folder that holds schema.json (game " BOSMAN_FIRST_GAME_RELEASE " or later)");
+    ImGui::InputTextWithHint("##game", "The game app, AppImage or folder", game_, sizeof game_);
+    tip("The app reads schema.json from the game (release " BOSMAN_FIRST_GAME_RELEASE " or later). With no game, it "
+        "uses the schema of release " BOSMAN_BUILTIN_GAME_RELEASE " that is built into it.");
     ImGui::PopStyleVar(2);
     ImGui::SameLine(0, 8);
     if (button(ICON_FOLDER, "Browse##game", true, false, bw))
-        dialog_.show(FileDialog::CHOOSE_FOLDER, "Game folder", game_, "", "schema.json",
+        dialog_.show(FileDialog::CHOOSE_GAME, "Game", game_, "", "",
                      [this](const std::string &p) { std::snprintf(game_, sizeof game_, "%s", p.c_str()); });
+    note_game();
+    {
+        ImU32 col = game_note_kind_ == 0 ? GREEN : game_note_kind_ == 1 ? MUTE : RED;
+        const char *icon = game_note_kind_ == 0 ? ICON_CIRCLE_CHECK : game_note_kind_ == 1 ? ICON_FILE : ICON_ALERT;
+        ImGui::Dummy(ImVec2(0, 2));
+        icon_text(icon, col, fonts.small, INK2, game_note_.c_str());
+        if (!game_note_more_.empty()) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fw);
+            text(fonts.small, MUTE, game_note_more_.c_str());
+            ImGui::PopTextWrapPos();
+        }
+    }
     ImGui::Dummy(ImVec2(0, 8));
 
     static const char *const KINDS[] = {"Saved game", "Database"};

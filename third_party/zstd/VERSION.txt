@@ -1,0 +1,7 @@
+zstd 1.5.7, the decoder only: lib/zstd.h, lib/zstd_errors.h, lib/common and lib/decompress, with no change to any
+file. Not copied: lib/common/pool.c and lib/common/threading.c (threads are for the encoder) and
+lib/decompress/huf_decompress_amd64.S (the build sets ZSTD_DISABLE_ASM).
+Source: https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+sha256 eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3 (the release's own .sha256 file).
+Licence: BSD (LICENSE). zstd is dual BSD or GPLv2; the app uses it under BSD.
+The app uses it to read the game's schema.json out of the game's Linux AppImage (src/core/squash.c).

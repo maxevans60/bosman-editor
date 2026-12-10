@@ -1,4 +1,4 @@
-// A file dialog drawn with Dear ImGui: it chooses a folder, a file to open, or a name for a file to write.
+// A file dialog drawn with Dear ImGui: it chooses a folder, a file to open, a name for a file to write, or the game.
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #pragma once
 
@@ -8,7 +8,8 @@
 
 class FileDialog {
   public:
-    enum Mode { CHOOSE_FOLDER, OPEN_FILE, SAVE_FILE };
+    // CHOOSE_GAME: the game's Mac app, its Linux AppImage, a schema.json, or a game folder (one that holds a schema).
+    enum Mode { CHOOSE_FOLDER, OPEN_FILE, SAVE_FILE, CHOOSE_GAME };
 
     // Opens the dialog. extension: the files it lists in OPEN_FILE and SAVE_FILE mode, such as ".sav" ("" lists
     // all). marker: in CHOOSE_FOLDER mode, a file name that the right folder holds (schema.json, index.dat).
@@ -28,6 +29,7 @@ class FileDialog {
     struct Entry {
         std::string name;
         bool folder;
+        bool game; // CHOOSE_GAME: a game app, an AppImage or a schema.json, chosen as it is
     };
     void read_folder();
     void choose(const std::string &path);

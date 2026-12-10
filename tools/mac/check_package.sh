@@ -2,7 +2,7 @@
 # Checks the Mac download as a player gets it: the .dmg is signed, notarised and accepted by Gatekeeper; the app,
 # copied out of it and marked as downloaded (quarantine), is accepted by Gatekeeper; the program is universal and
 # needs only system libraries and the SDL2 in the app; each architecture starts and reads the test save; and the
-# window opens the test save and walks through the Scout screens (tools/screenshots.py, 20 pictures).
+# window opens the test save and walks through the Scout screens (tools/screenshots.py, 22 pictures).
 # Usage: tools/mac/check_package.sh --dmg <file> --schema <schema.json> --save <save.sav> --out <folder> [--unsigned]
 #   --unsigned  for a test build of make_app.sh --unsigned: skips the Gatekeeper and notarisation checks
 set -euo pipefail
@@ -57,7 +57,7 @@ for a in arm64 x86_64; do
     RPATHS="$(otool -arch "$a" -l "$BIN" | grep -A2 LC_RPATH | sed -n 's/^ *path \(.*\) (offset.*/\1/p')"
     [ "$RPATHS" = "@executable_path/../Frameworks" ] || fail "the $a program has the rpaths: $RPATHS"
 done
-for l in GPL-3.0 SDL2-zlib Dear-ImGui-MIT Inter-OFL-1.1 JetBrains-Mono-OFL-1.1 Lucide-ISC; do
+for l in GPL-3.0 SDL2-zlib Dear-ImGui-MIT Inter-OFL-1.1 JetBrains-Mono-OFL-1.1 Lucide-ISC zstd-BSD; do
     ls "$APP/Contents/Resources/licences/"*"$l"* >/dev/null 2>&1 || fail "the app has no $l licence file."
 done
 codesign --verify --strict --deep "$APP"
@@ -83,6 +83,16 @@ for a in arm64 x86_64; do
     grep -q -E '^staff +[0-9]+' "$OUT/tables-$a.txt" || fail "the $a program does not read the test save."
 done
 cmp -s "$OUT/tables-arm64.txt" "$OUT/tables-x86_64.txt" || fail "arm64 and x86_64 read the save differently."
+# Each architecture finds the game (app, install folder, AppImage) and falls back to the built-in 0.8.3 schema
+# (tests/game_test.py). The wrapper uses exec, so no process stays when the test stops it.
+for a in arm64 x86_64; do
+    printf '#!/bin/sh\nexec arch -%s "%s" "$@"\n' "$a" "$BIN" > "$OUT/cli-$a"
+    chmod +x "$OUT/cli-$a"
+    python3 -I "$REPO/tests/game_test.py" "$OUT/cli-$a" "$SCHEMA" > "$OUT/game-$a.txt" 2>&1 ||
+        { cat "$OUT/game-$a.txt"; fail "the $a program does not find the game or use the built-in schema."; }
+    BOSMAN_GAME_PLACES= arch "-$a" "$BIN" --save "$SAVE" --tables > "$OUT/tables-built-in-$a.txt" 2>/dev/null
+    cmp -s "$OUT/tables-$a.txt" "$OUT/tables-built-in-$a.txt" || fail "the built-in schema reads the save differently ($a)."
+done
 # The window opens the test save and draws every Scout screen, arm64 and x86_64 (under Rosetta).
 python3 -I "$REPO/tools/screenshots.py" "$BIN" "$SCHEMA" "$SAVE" "$OUT/shots-arm64" --arch arm64 --width 800 >/dev/null
 python3 -I "$REPO/tools/screenshots.py" "$BIN" "$SCHEMA" "$SAVE" "$OUT/shots-x86_64" --arch x86_64 --width 800 >/dev/null

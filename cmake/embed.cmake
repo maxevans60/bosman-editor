@@ -1,11 +1,12 @@
-# Writes a C file that holds files as byte arrays: the fonts of the window app (src/ui/theme.cpp).
+# Writes a C file that holds files as byte arrays: the fonts of the window app (src/ui/theme.cpp) and the built-in
+# schema (src/core/schema.c).
 # Usage: cmake -DOUT=<file.c> -DNAMES="name1|name2" -DFILES="path1|path2" -P embed.cmake
 # Each file becomes `const unsigned char <name>[]` and `const unsigned int <name>_size`.
 string(REPLACE "|" ";" NAMES "${NAMES}")
 string(REPLACE "|" ";" FILES "${FILES}")
 list(LENGTH NAMES count)
 math(EXPR last "${count} - 1")
-set(text "/* Made by cmake/embed.cmake from the files in third_party. Do not edit. */\n")
+set(text "/* Made by cmake/embed.cmake. Do not edit. */\n")
 foreach(i RANGE ${last})
     list(GET NAMES ${i} name)
     list(GET FILES ${i} path)

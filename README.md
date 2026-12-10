@@ -15,7 +15,9 @@ Bosman Editor reads CM 01/02 Bosman Edition 0.8.3 and later.
 
 Each game release from 0.8.3 puts a file called `schema.json` in its game folder. That file tells the app where each value is in a save or a database. The app reads every record through it, so one app version keeps working when a later game release adds data.
 
-Releases before 0.8.3 have no `schema.json`. If you point the app at such a game folder, it tells you to update the game. A save does not record which game release wrote it, so open each save with the `schema.json` of the game you play it with.
+Releases before 0.8.3 have no `schema.json`. If you point the app at such a game, it tells you to update the game. A save does not record which game release wrote it, so open each save with the `schema.json` of the game you play it with.
+
+The app also holds the `schema.json` of release 0.8.3, byte for byte. It uses that file only when you choose no game, for example when it finds no game on this computer, and it says so in the window. A game's own `schema.json` always comes first.
 
 A later game release can change the schema version. If the app does not know that version, it refuses the file and sends you to the [releases page](https://github.com/maxevans60/bosman-editor/releases) for a later Bosman Editor. When the schema file names the first app version that reads it, the message names that version too.
 
@@ -36,16 +38,16 @@ On Windows, `bosman-editor-cli.exe` in the same folder is the command line. On a
 ## Open a save
 
 1. Update the game to Bosman Edition 0.8.3 or later.
-2. Start Bosman Editor.
-3. Choose the game folder, the folder that holds `schema.json`:
+2. Start Bosman Editor. It looks for the game and shows what it found under the Game field:
 
-| System | Game folder |
+| System | Where the app looks |
 |---|---|
-| macOS | Inside the game app: `/Applications/CM 01-02 Bosman Edition.app/Contents/Resources/game`. The app's file dialog opens the app like a folder |
-| Windows | `C:\Program Files\CM 01-02 Bosman Edition\game`, or the `game` folder where you installed the game |
-| Linux | The AppImage holds the game folder. Run the game's AppImage once with `--appimage-extract` in a folder of your choice, and choose `squashfs-root/usr/share/game` there |
+| macOS | The game app in `/Applications` and `~/Applications`. The app reads `schema.json` inside it |
+| Windows | The folder where the game's installer put the game, then `C:\Program Files` |
+| Linux | A game AppImage in your home folder, `~/Applications`, `~/Downloads`, `~/Desktop` or `/opt`. The app reads `schema.json` out of the AppImage and runs nothing in it |
 
-4. Choose your saved game (`.sav`) and click Open. The game keeps its saves in `~/Library/Application Support/cm0102` (macOS), `%APPDATA%\cm0102` (Windows) and `~/.local/share/cm0102` (Linux).
+   If the game is somewhere else, click Browse and choose the game app, the game's AppImage or the game folder. If the app finds no game, it says "Using the built-in schema of Bosman Edition 0.8.3".
+3. Choose your saved game (`.sav`) and click Open. The game keeps its saves in `~/Library/Application Support/cm0102` (macOS), `%APPDATA%\cm0102` (Windows) and `~/.local/share/cm0102` (Linux).
 
 Scout mode below says what the window does next.
 
@@ -53,7 +55,7 @@ Scout mode below says what the window does next.
 
 Start `bosman-editor` with no options and the window opens.
 
-1. Choose the game folder, the folder that holds `schema.json`. The app remembers it.
+1. Check the game under the Game field: the app finds it by itself, or you choose it. The app remembers it.
 2. Choose a saved game (`.sav`) or a database folder (the folder that holds `index.dat`), then click Open. You can also drop the folder or the file on the window.
 3. Choose Players, Staff or Teams in the sidebar. Add filters: a field, a test such as "≥", and a value. The results change as you type.
 
@@ -78,21 +80,25 @@ Saved searches keep what the results show: the kind, the filters, the columns in
 
 The environment variable `BOSMAN_SETTINGS` names another folder, for example to keep the app and its settings on a USB stick. The app never writes over a `saved-searches.json` it cannot read; it says what is wrong instead.
 
-The window refuses a game folder with no `schema.json` (a game before 0.8.3) and a schema file of a later version, with the same messages as the command line.
+The environment variable `BOSMAN_GAME_PLACES` names the folders where the app looks for the game, in place of the places above, with `:` between them (`;` on Windows).
+
+The window refuses a game with no `schema.json` (a game before 0.8.3) and a schema file of a later version, with the same messages as the command line.
 
 ## Command line
 
 The command line reads a save or a database and prints its records. It never writes to them.
 
 ```
-bosman-editor --schema <schema.json or game folder> --save <file.sav> --tables
+bosman-editor --save <file.sav> --tables
+bosman-editor --schema <game> --save <file.sav> --tables
 bosman-editor --schema <game folder> --save <file.sav> --dump club 12 --dump staff 3051
 bosman-editor --schema <game folder> --database <game folder>/Data --dump nation 37
 ```
 
 | Option | What it does |
 |---|---|
-| `--schema` | The game's `schema.json`, or the game folder that holds it |
+| `--schema` | The game (its folder, its Mac app or its Linux AppImage) or its `schema.json`, or `built-in`. With no `--schema`, the app finds the game as the window does, and with no game it uses the built-in schema of 0.8.3. It says which on the error output |
+| `--find-game` | Prints the game that the app finds by itself |
 | `--save` | A saved game (`.sav`) |
 | `--database` | A database folder, the folder that holds `index.dat` |
 | `--tables` | Lists each table with its number of rows |
@@ -247,6 +253,6 @@ The tests need Python 3. Three of them compare the app's output with values that
 
 Bosman Editor is free software under the GNU General Public License, version 3 or later. See `LICENSE`.
 
-It uses [SDL2](https://www.libsdl.org/) (zlib licence) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT licence, in `third_party/imgui`). The window's fonts and icons are built into the program: [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License 1.1, in `third_party/inter` and `third_party/jetbrains-mono`) and [Lucide](https://lucide.dev) icons (ISC licence, in `third_party/lucide`).
+It uses [SDL2](https://www.libsdl.org/) (zlib licence) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT licence, in `third_party/imgui`). The window's fonts and icons are built into the program: [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License 1.1, in `third_party/inter` and `third_party/jetbrains-mono`) and [Lucide](https://lucide.dev) icons (ISC licence, in `third_party/lucide`). The [zstd](https://github.com/facebook/zstd) decoder (BSD licence, in `third_party/zstd`) reads the game's schema.json out of the game's Linux AppImage.
 
 Bosman Editor is new work. It holds no code from the game's original editor or from any other CM 01/02 tool.
