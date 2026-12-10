@@ -102,7 +102,7 @@ bosman-editor --schema <game folder> --database <game folder>/Data --dump nation
 | `--version` | Prints the app version and the schema version it reads |
 | `--help` | Prints the options |
 
-On Windows, `bosman-editor-cli.exe` is the command line alone. On a Mac or Linux, `bosman-editor-cli` does the same with no SDL2.
+On Windows, `bosman-editor-cli.exe` is the command line alone. A build from source on a Mac or Linux also makes `bosman-editor-cli`, the command line with no SDL2. In the downloads, the window program runs the command line when you give it options (see Downloads).
 
 Values in the output:
 
