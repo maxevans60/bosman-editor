@@ -66,10 +66,16 @@ if [ -n "$ZIP" ]; then
             [ -f "$D/$f" ] || { echo "check: the zip has no $f" >&2; exit 1; }
         done
         wine wineboot --init >/dev/null 2>&1 || true
-        check_program wine "$D/bosman-editor-cli.exe"
+        # A crash prints Wine'"'"'s backtrace and stops: the crash dialog would wait under Xvfb for ever.
+        wine reg add "HKEY_CURRENT_USER\\Software\\Wine\\WineDbg" /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1
+        check_program timeout 600 wine "$D/bosman-editor-cli.exe"
         # The window program with options runs the command line too.
-        xvfb-run -a wine "$D/bosman-editor.exe" --version | tr -d "\r" | grep -q "^Bosman Editor $VERSION"
-        xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /check/screenshots.py "$D/bosman-editor.exe" \
+        timeout 300 wine "$D/bosman-editor.exe" --version | tr -d "\r" > /tmp/v.txt
+        grep -q "^Bosman Editor $VERSION" /tmp/v.txt || { echo "check: the window program does not run the command line" >&2; exit 1; }
+        # The Wine session of the steps above has no X display; the window must start a new one on Xvfb
+        # (tools/linux/in_container.sh says why).
+        wineserver -k || true; wineserver -w
+        timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /check/screenshots.py "$D/bosman-editor.exe" \
             /check/schema.json /check/save.sav /out --wine
         cp /out/tour/shots/*.bmp /out/ && rm -rf /out/tour
         echo "check: Windows zip passes"
@@ -98,8 +104,8 @@ if [ -n "$APPIMAGE" ]; then
             # xvfb-run is a Debian script; Arch has it in xorg-server-xvfb as well.
             export APPIMAGE_EXTRACT_AND_RUN=1
             cp /check/download.AppImage /tmp/app.AppImage && chmod +x /tmp/app.AppImage
-            check_program /tmp/app.AppImage
-            xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /check/screenshots.py /tmp/app.AppImage \
+            check_program timeout 600 /tmp/app.AppImage
+            timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /check/screenshots.py /tmp/app.AppImage \
                 /check/schema.json /check/save.sav /out
             cp /out/tour/shots/*.bmp /out/ && rm -rf /out/tour
             echo "check: AppImage passes"

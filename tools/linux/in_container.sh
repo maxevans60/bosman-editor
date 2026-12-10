@@ -43,12 +43,15 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     chmod +x /work/win-cli
     export WINEDEBUG=-all WINEPREFIX=/work/wine
     wine wineboot --init >/dev/null 2>&1 || true
-    python3 -I /src/tests/cli_test.py /work/win-cli /src/tests/data/schema-v1.json
-    python3 -I /src/tests/contracts_test.py /work/win-cli /src/tests/data/schema-v1.json
-    BOSMAN_TEST_SYSTEM=windows python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
-    if [ -f "$TEST_WINDOWS/labels_test.exe" ]; then wine "$TEST_WINDOWS/labels_test.exe"; fi
+    # A program that crashes prints Wine's backtrace and stops. Wine's crash dialog would wait under Xvfb for ever.
+    wine reg add 'HKEY_CURRENT_USER\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1
+    # Each step has a time limit, so a program that hangs fails the build.
+    timeout 900 python3 -I /src/tests/cli_test.py /work/win-cli /src/tests/data/schema-v1.json
+    timeout 900 python3 -I /src/tests/contracts_test.py /work/win-cli /src/tests/data/schema-v1.json
+    BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
+    if [ -f "$TEST_WINDOWS/labels_test.exe" ]; then timeout 300 wine "$TEST_WINDOWS/labels_test.exe"; fi
     if [ -n "${TEST_SAVE:-}" ]; then
-        python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
+        timeout 1800 python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
             /src/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6
     fi
 fi
@@ -57,16 +60,17 @@ fi
 #    Windows program as well, under Wine. The pictures go to /out/shots-linux and /out/shots-windows.
 if [ -n "${TEST_SAVE:-}" ]; then
     rm -rf /out/shots-linux /out/shots-windows
-    LD_LIBRARY_PATH="$SDLP/lib" xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/screenshots.py \
+    LD_LIBRARY_PATH="$SDLP/lib" timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/screenshots.py \
         /work/build/bosman-editor /src/tests/data/schema-v1.json "$TEST_SAVE" /out/shots-linux
     if [ -n "${TEST_WINDOWS:-}" ]; then
-        mkdir -p /out/shots-windows
-        cp -r /out/shots-linux/tour /out/shots-windows/tour
-        rm -rf /out/shots-windows/tour/shots /out/shots-windows/tour/settings
-        mkdir /out/shots-windows/tour/settings
-        BOSMAN_UI_TOUR='Z:\out\shots-windows\tour' xvfb-run -a -s "-screen 0 1600x1000x24" \
-            wine "$TEST_WINDOWS/bosman-editor.exe"
-        echo "windows tour: $(ls /out/shots-windows/tour/shots | wc -l) pictures"
+        # The command-line tests above started Wine's session (wineserver and its desktop) with no X display, and it
+        # stays a few seconds after the last program. A window program started in that session gets no display
+        # ("No displays available") or a page fault in Wine's gdi32 (the hung run of 10 December). Stop the session,
+        # so that the window program starts a new one on the Xvfb display.
+        wineserver -k || true
+        wineserver -w
+        timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/screenshots.py \
+            "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-v1.json "$TEST_SAVE" /out/shots-windows --wine
     fi
 fi
 
