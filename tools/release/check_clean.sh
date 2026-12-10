@@ -52,7 +52,7 @@ check_program() {
     # With no game on the machine, the built-in 0.8.3 schema reads the save the same way.
     BOSMAN_GAME_PLACES= run "$@" --save /check/save.sav --search player --where "nation=Argentina" \
         --sort -current_ability --limit 3 2>/tmp/note.txt | tr -d "\r" > /tmp/search-built-in.txt
-    grep -q "built-in schema of Bosman Edition" /tmp/note.txt && cmp -s /tmp/search.txt /tmp/search-built-in.txt ||
+    grep -q "built-in schema of Bosman Edition" /tmp/note.txt && [ "$(cat /tmp/search.txt)" = "$(cat /tmp/search-built-in.txt)" ] ||
         { cat /tmp/note.txt; echo "check: the built-in schema does not read the test save" >&2; exit 1; }
 }
 '
