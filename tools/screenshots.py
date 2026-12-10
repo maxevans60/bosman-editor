@@ -3,6 +3,10 @@
 
 Usage:
     python3 tools/screenshots.py <bosman-editor> <schema.json> <save.sav> <out folder> [--width 800]
+                                 [--wine | --arch x86_64]
+
+--wine runs a Windows program under Wine (the check of the Windows download in a container), and --arch runs one
+architecture of a universal Mac program (arch -x86_64 runs it under Rosetta).
 
 It makes <out folder>/tour with game/ (schema.json), old-game/ (no schema.json: user story 17), new-game/ (schema
 version 2: user story 18), a link or copy of the save, and an empty settings folder. Then it runs the window app with
@@ -17,11 +21,18 @@ import sys
 
 
 def main(argv):
-    args = [a for a in argv[1:] if not a.startswith("--")]
-    width = 800
-    if "--width" in argv:
-        width = int(argv[argv.index("--width") + 1])
-        args = [a for a in args if a != str(width)]
+    args, width, wine, arch = [], 800, False, ""
+    rest = argv[1:]
+    while rest:
+        a = rest.pop(0)
+        if a == "--width":
+            width = int(rest.pop(0))
+        elif a == "--wine":
+            wine = True
+        elif a == "--arch":
+            arch = rest.pop(0)
+        else:
+            args.append(a)
     if len(args) != 4:
         print(__doc__)
         return 2
@@ -43,7 +54,14 @@ def main(argv):
     except OSError:
         shutil.copy(save, os.path.join(tour, "save.sav"))
     env = dict(os.environ, BOSMAN_UI_TOUR=tour)
-    r = subprocess.run([app], env=env, timeout=300)
+    command = [app]
+    if wine:
+        # Wine shows the root of the Linux file system as the drive Z:.
+        env["BOSMAN_UI_TOUR"] = "Z:" + tour.replace("/", "\\")
+        command = ["wine", app]
+    elif arch:
+        command = ["arch", "-" + arch, app]
+    r = subprocess.run(command, env=env, timeout=300)
     shots = os.path.join(tour, "shots")
     bmps = sorted(f for f in os.listdir(shots) if f.endswith(".bmp")) if os.path.isdir(shots) else []
     print(f"exit {r.returncode}, {len(bmps)} pictures in {shots}")

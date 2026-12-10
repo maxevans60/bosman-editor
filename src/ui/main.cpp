@@ -197,6 +197,9 @@ static int run_window() {
 }
 
 int main(int argc, char **argv) {
+    // tools/mac/make_app.sh: BOSMAN_ICON_PNG=<file> writes the app icon at 1024 pixels and stops.
+    if (const char *icon = std::getenv("BOSMAN_ICON_PNG"))
+        return write_icon_png(icon, 1024) ? 0 : 1;
     if (has_options(argc, argv)) {
 #ifdef _WIN32
         attach_console();

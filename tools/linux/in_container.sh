@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside the container of tools/linux/build.sh. Mounts: /src (repo, read-only), /out, /build (kept between runs),
-# and /test/save.sav, /test/Data, /test/windows when given.
+# and /test/save.sav, /test/Data, /test/windows and /icon.png when given.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 # The Ubuntu mirrors fail now and then while they sync ("File has unexpected size"): try again.
@@ -10,7 +10,8 @@ update
 apt-get install -y -qq --no-install-recommends build-essential cmake ninja-build pkg-config python3 wget \
     ca-certificates libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev libxss-dev \
     libxxf86vm-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
-    libgl-dev libgles-dev libdrm-dev libgbm-dev xvfb xauth libgl1-mesa-dri fonts-dejavu-core >/dev/null
+    libgl-dev libgles-dev libdrm-dev libgbm-dev xvfb xauth libgl1-mesa-dri fonts-dejavu-core squashfs-tools file \
+    >/dev/null
 if [ -n "${TEST_WINDOWS:-}" ]; then
     dpkg --add-architecture i386 && update && apt-get install -y -qq --no-install-recommends wine wine64 >/dev/null
 fi
@@ -73,3 +74,63 @@ fi
 cp /work/build/bosman-editor /work/build/bosman-editor-cli /out/
 cp -L "$SDLP/lib/libSDL2-2.0.so.0" /out/
 strip /out/bosman-editor /out/bosman-editor-cli
+
+# 5. The AppImage of the download (with --appimage): the program, SDL2, the licence files, a launcher, a desktop file
+#    and the icon, then the type 2 runtime (pinned by hash) and the squashfs of the folder. appimagetool is not used,
+#    because it does not run under the Rosetta of the container (as the game's Linux build).
+if [ -n "${APPIMAGE_VERSION:-}" ]; then
+    A=/work/Bosman-Editor.AppDir
+    rm -rf "$A" && mkdir -p "$A/usr/bin" "$A/usr/lib" "$A/usr/share/licences"
+    cp /out/bosman-editor /out/bosman-editor-cli "$A/usr/bin/"
+    cp /out/libSDL2-2.0.so.0 "$A/usr/lib/"
+    for l in LICENSE third_party/imgui/LICENSE.txt third_party/inter/OFL.txt third_party/jetbrains-mono/OFL.txt \
+             third_party/lucide/LICENSE; do test -f "/src/$l"; done
+    cp /src/LICENSE "$A/usr/share/licences/LICENSE-Bosman-Editor-GPL-3.0.txt"
+    cp "/work/SDL2-$SDL_VER/LICENSE.txt" "$A/usr/share/licences/LICENSE-SDL2-zlib.txt" 2>/dev/null ||
+        { wget -q -O /work/sdl2.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VER/SDL2-$SDL_VER.tar.gz" &&
+          echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  /work/sdl2.tar.gz" | sha256sum -c - >/dev/null &&
+          tar xzf /work/sdl2.tar.gz -C /work "SDL2-$SDL_VER/LICENSE.txt" &&
+          cp "/work/SDL2-$SDL_VER/LICENSE.txt" "$A/usr/share/licences/LICENSE-SDL2-zlib.txt"; }
+    cp /src/third_party/imgui/LICENSE.txt "$A/usr/share/licences/LICENSE-Dear-ImGui-MIT.txt"
+    cp /src/third_party/inter/OFL.txt "$A/usr/share/licences/LICENSE-Inter-OFL-1.1.txt"
+    cp /src/third_party/jetbrains-mono/OFL.txt "$A/usr/share/licences/LICENSE-JetBrains-Mono-OFL-1.1.txt"
+    cp /src/third_party/lucide/LICENSE "$A/usr/share/licences/LICENSE-Lucide-ISC.txt"
+    # The programs have the RPATH $ORIGIN, and AppRun names the library folder as well.
+    cat > "$A/AppRun" <<'RUN'
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$HERE/usr/bin/bosman-editor" "$@"
+RUN
+    chmod +x "$A/AppRun"
+    cat > "$A/bosman-editor.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=Bosman Editor
+Comment=Search the players, staff and clubs of a CM 01/02 Bosman Edition save
+Exec=bosman-editor
+Icon=bosman-editor
+Categories=Utility;
+DESK
+    cp /icon.png "$A/bosman-editor.png"
+    ln -s bosman-editor.png "$A/.DirIcon"
+    cd /work
+    [ -f runtime ] || wget -q -O runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+    echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime" | sha256sum -c - >/dev/null
+    NAME="Bosman-Editor-$APPIMAGE_VERSION-x86_64.AppImage"
+    rm -f /work/app.sqfs "/out/$NAME"
+    mksquashfs "$A" /work/app.sqfs -root-owned -noappend -comp zstd -quiet
+    cat runtime app.sqfs > "/out/$NAME"
+    chmod +x "/out/$NAME"
+    # Check: an x86-64 ELF that holds the files the AppImage catalogue needs, and the program takes the bundled SDL2.
+    file "/out/$NAME" | grep -q "x86-64" || { echo "check: not an x86-64 AppImage" >&2; exit 1; }
+    rm -rf /work/x && mkdir -p /work/x
+    unsquashfs -q -d /work/x/root -o "$(stat -c %s /work/runtime)" "/out/$NAME" >/dev/null
+    for f in AppRun bosman-editor.desktop bosman-editor.png .DirIcon usr/bin/bosman-editor \
+             usr/share/licences/LICENSE-SDL2-zlib.txt; do
+        [ -e "/work/x/root/$f" ] || { echo "check: the AppImage has no $f" >&2; exit 1; }
+    done
+    LD_LIBRARY_PATH=/work/x/root/usr/lib ldd /work/x/root/usr/bin/bosman-editor |
+        grep -q "=> /work/x/root/usr/lib/libSDL2-2.0.so.0" || { echo "check: the program does not take the bundled SDL2" >&2; exit 1; }
+    echo "check: AppImage $NAME"
+fi

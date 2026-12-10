@@ -7,7 +7,7 @@ It will have two modes:
 - Scout mode searches the players, staff and clubs of a save or a database. It only reads.
 - Edit mode changes a save or a database and writes the result to a new file or folder. Your original save stays as it is.
 
-This is an early build. Its window has the Scout mode screens, and its command line reads, searches and prints saves and databases. Scout mode ships first as a beta, and Edit mode in a second beta.
+Version 0.1.0 is the Scout beta: it has Scout mode, in a window and on the command line. Edit mode comes in a second beta.
 
 ## Which game releases it supports
 
@@ -21,7 +21,33 @@ A later game release can change the schema version. If the app does not know tha
 
 ## Downloads
 
-There are no downloads yet. The first beta will have a Mac app, a Windows zip and a Linux build on the [releases page](https://github.com/maxevans60/bosman-editor/releases).
+Each version is on the [releases page](https://github.com/maxevans60/bosman-editor/releases), with a file for each system. `SHA256SUMS` on the same page holds the checksum of each file.
+
+| System | File | To start it |
+|---|---|---|
+| macOS 11 and later, Apple silicon and Intel | `Bosman-Editor-<version>-mac.dmg` | Open the file and drag Bosman Editor to Applications. Apple has notarised the app |
+| 64-bit Windows 10 and later | `Bosman-Editor-<version>-windows-x64.zip` | Unzip the file and start `bosman-editor.exe` in its folder. The app is not signed yet: if Windows SmartScreen stops it, click More info, then Run anyway |
+| x86-64 Linux with glibc 2.35 or later | `Bosman-Editor-<version>-x86_64.AppImage` | Make the file executable (`chmod +x`) and start it |
+
+The app installs nothing else and never changes the game. It keeps its settings in the folder that Scout mode names.
+
+On Windows, `bosman-editor-cli.exe` in the same folder is the command line. On a Mac, the command line is the program inside the app: `"/Applications/Bosman Editor.app/Contents/MacOS/bosman-editor" --help`. On Linux, the AppImage takes the options of the command line.
+
+## Open a save
+
+1. Update the game to Bosman Edition 0.8.3 or later.
+2. Start Bosman Editor.
+3. Choose the game folder, the folder that holds `schema.json`:
+
+| System | Game folder |
+|---|---|
+| macOS | Inside the game app: `/Applications/CM 01-02 Bosman Edition.app/Contents/Resources/game`. The app's file dialog opens the app like a folder |
+| Windows | `C:\Program Files\CM 01-02 Bosman Edition\game`, or the `game` folder where you installed the game |
+| Linux | The AppImage holds the game folder. Run the game's AppImage once with `--appimage-extract` in a folder of your choice, and choose `squashfs-root/usr/share/game` there |
+
+4. Choose your saved game (`.sav`) and click Open. The game keeps its saves in `~/Library/Application Support/cm0102` (macOS), `%APPDATA%\cm0102` (Windows) and `~/.local/share/cm0102` (Linux).
+
+Scout mode below says what the window does next.
 
 ## Scout mode
 

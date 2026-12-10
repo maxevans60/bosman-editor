@@ -1,0 +1,21 @@
+Bosman Editor @VERSION@ (Scout beta)
+
+Bosman Editor searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database. This beta only
+reads: it never changes a save.
+
+It reads saves of Bosman Edition 0.8.3 and later. Those game releases put a file called schema.json in the game
+folder, and the app reads every save through it.
+
+To open a save:
+1. Start bosman-editor.
+2. Choose the game folder, the folder that holds schema.json.
+3. Choose a saved game (.sav) and click Open.
+
+bosman-editor-cli runs the same searches from a command prompt. Give it --help for its options.
+
+The full guide, the source code and later versions:
+https://github.com/maxevans60/bosman-editor
+
+Bosman Editor is free software under the GNU General Public License, version 3 or later. The licences of the
+program and of the parts it holds are in the licences folder. It is an unofficial fan project, not affiliated with
+Sports Interactive, SEGA, Eidos or Square Enix.
