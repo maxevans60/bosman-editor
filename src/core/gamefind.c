@@ -168,7 +168,13 @@ static void look_in_env(best_game *best, const wchar_t *name) {
 
 char *game_find(void) {
     best_game best = {NULL, {0}};
+#ifdef _WIN32
+    const wchar_t *wplaces = _wgetenv(L"BOSMAN_GAME_PLACES"); /* getenv gives the ANSI code page, not UTF-8 */
+    char *places_text = wplaces ? utf8_of(wplaces) : NULL;
+    const char *places = places_text;
+#else
     const char *places = getenv("BOSMAN_GAME_PLACES");
+#endif
     if (places) {
         const char *p = places;
         while (*p) {
@@ -185,6 +191,9 @@ char *game_find(void) {
             if (*p)
                 p++;
         }
+#ifdef _WIN32
+        free(places_text);
+#endif
         return best.path;
     }
 #if defined(_WIN32)

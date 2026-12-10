@@ -615,6 +615,20 @@ static int parse_save(ctx *c, schema *s, const json_value *sv) {
     return parse_sectioned(c, s, json_get(sv, "sectioned_parts"));
 }
 
+/* The size of a file, or -1. */
+static long long file_bytes(const char *path) {
+    FILE *f = open_read(path);
+    if (!f)
+        return -1;
+#ifdef _WIN32
+    long long n = _fseeki64(f, 0, SEEK_END) == 0 ? (long long)_ftelli64(f) : -1;
+#else
+    long long n = fseek(f, 0, SEEK_END) == 0 ? (long long)ftell(f) : -1; /* long is 64-bit on macOS and Linux */
+#endif
+    fclose(f);
+    return n;
+}
+
 /* The schema file of a game folder: schema.json in it, in Contents/Resources/game (the game's Mac app), or in game
  * (the folder that the game's Windows installer fills). NULL when there is none. The caller frees. */
 static char *folder_schema(const char *folder) {
@@ -667,19 +681,50 @@ unsigned char *schema_read_game(const char *path, size_t *size, char *where, siz
     } else {
         snprintf(where, where_size, "%s", path);
     }
+    long long bytes = file_bytes(where);
+    if (bytes > (long long)MAX_FILE) {
+        snprintf(err, err_size, "The schema file %s is too big to be a schema file.", where);
+        return NULL;
+    }
     unsigned char *text = read_file(where, size, why, sizeof why);
     if (!text)
         snprintf(err, err_size, "The schema file %s cannot be read: %s.", where, why);
     return text;
 }
 
+/* 1 when the last part of path is schema.json, case ignored. */
+static int named_schema(const char *path) {
+    const char *name = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/' || *p == '\\')
+            name = p + 1;
+    const char *want = "schema.json";
+    size_t i = 0;
+    for (; name[i] && want[i]; i++)
+        if ((name[i] | 0x20) != want[i])
+            return 0;
+    return !name[i] && !want[i];
+}
+
 int schema_game_has(const char *path) {
+    /* A plain file counts only as an AppImage or a file called schema.json: a zip, a .dmg or a save with "Bosman" in
+     * its name is no game. And what is found must be JSON with a schema version. */
+    if (path_kind(path) == PATH_FILE && !is_appimage(path) && !named_schema(path))
+        return 0;
     char where[4200], err[8400];
     size_t size = 0;
     int code = 0;
     unsigned char *text = schema_read_game(path, &size, where, sizeof where, err, sizeof err, &code);
+    if (!text)
+        return 0;
+    char jerr[256];
+    json_value *root = size <= MAX_FILE ? json_parse((const char *)text, size, jerr, sizeof jerr) : NULL;
     free(text);
-    return text != NULL;
+    int version = 0;
+    int ok = root && root->kind == JSON_OBJECT && json_int(json_get(root, "schema_version"), &version) && version >= 1;
+    if (root)
+        json_free(root);
+    return ok;
 }
 
 static int parse_text(const unsigned char *text, size_t size, const char *file, schema *out, char *err,

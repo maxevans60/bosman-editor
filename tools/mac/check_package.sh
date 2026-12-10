@@ -90,7 +90,8 @@ for a in arm64 x86_64; do
     chmod +x "$OUT/cli-$a"
     python3 -I "$REPO/tests/game_test.py" "$OUT/cli-$a" "$SCHEMA" > "$OUT/game-$a.txt" 2>&1 ||
         { cat "$OUT/game-$a.txt"; fail "the $a program does not find the game or use the built-in schema."; }
-    BOSMAN_GAME_PLACES= arch "-$a" "$BIN" --save "$SAVE" --tables > "$OUT/tables-built-in-$a.txt" 2>/dev/null
+    BOSMAN_GAME_PLACES= arch "-$a" "$BIN" --save "$SAVE" --tables > "$OUT/tables-built-in-$a.txt" \
+        2> "$OUT/built-in-$a.err" || true
     cmp -s "$OUT/tables-$a.txt" "$OUT/tables-built-in-$a.txt" || fail "the built-in schema reads the save differently ($a)."
 done
 # The window opens the test save and draws every Scout screen, arm64 and x86_64 (under Rosetta).

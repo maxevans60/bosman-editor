@@ -127,6 +127,14 @@ def tests(app, schema_path, work):
                       ("CM0102-Bosman-Edition-0.9.0-x86_64.AppImage", OLD_FIXTURE),  # no schema: not a game
                       ("Other-Game-1.0-x86_64.AppImage", FIXTURE)):                 # no "Bosman": not looked at
         shutil.copy(src, os.path.join(lin, name))
+    # Files with "Bosman" in the name that are no game: a later zip, a save, this app's own program.
+    for name in ("CM0102-Bosman-Edition-0.8.20-windows.zip", "Bosman 2009.sav", "bosman-editor"):
+        with open(os.path.join(lin, name), "wb") as f:
+            f.write(b"PK\x03\x04 not a game" * 100)
+    # A folder with a schema.json that is no schema (no schema version).
+    os.makedirs(os.path.join(lin, "Bosman-Edition-0.9.9-notes"))
+    with open(os.path.join(lin, "Bosman-Edition-0.9.9-notes", "schema.json"), "w") as f:
+        f.write("{}")
     c, o, e = run(app, [lin], "--find-game")
     check("appimage: the highest version wins", c == 0 and last_name(o) == "CM0102-Bosman-Edition-0.8.10-x86_64.AppImage",
           o + e)

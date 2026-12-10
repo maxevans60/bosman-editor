@@ -5,6 +5,9 @@
  *   directories list entries in runs that share one inode block; a file's data blocks follow one another from its
  *   start, each entry of its block list a size (bit 24: stored, 0: a block of zeros); its tail may be in a fragment.
  * Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE). */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* fseeko, ftello */
+#endif
 #define _FILE_OFFSET_BITS 64
 #include "squash.h"
 
@@ -295,7 +298,21 @@ static int elf_end(FILE *f, uint64_t *end) {
         return 1;
     if (memcmp(h, "\x7f" "ELF", 4) != 0 || h[4] != 2 || h[5] != 1) /* 64-bit, little-endian */
         return 1;
-    *end = le64(h + 0x28) + (uint64_t)le16(h + 0x3a) * le16(h + 0x3c);
+    /* As the AppImage runtime does: the end of the section header table, or the end of the last section when that is
+     * later. */
+    uint64_t shoff = le64(h + 0x28);
+    unsigned entsize = le16(h + 0x3a), count = le16(h + 0x3c);
+    if (shoff > ((uint64_t)1 << 40))
+        return 1;
+    *end = shoff + (uint64_t)entsize * count;
+    if (count > 0 && entsize >= 0x28) {
+        unsigned char sh[16];
+        if (seek_to(f, shoff + (uint64_t)entsize * (count - 1) + 0x18) || fread(sh, 1, 16, f) != 16)
+            return 1;
+        uint64_t off = le64(sh), size = le64(sh + 8);
+        if (off <= ((uint64_t)1 << 40) && size <= ((uint64_t)1 << 40) && off + size > *end)
+            *end = off + size;
+    }
     return 0;
 }
 

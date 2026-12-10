@@ -74,8 +74,14 @@ void FileDialog::show(Mode mode, const std::string &title, const std::string &st
     selected_.clear();
     std::snprintf(name_, sizeof name_, "%s", file_name.c_str());
     std::string folder = start;
-    // A file: start in its folder, with the file chosen.
-    if (path_kind(folder.c_str()) == PATH_FILE) {
+    // A file, or a game app (a folder that is chosen as it is): start in its folder, with it chosen.
+    bool game_app = mode == CHOOSE_GAME && path_kind(folder.c_str()) == PATH_FOLDER && folder.size() > 4 &&
+                    ends_with_nocase(folder.substr(0, folder.find_last_not_of("/\\") + 1), ".app");
+    if (game_app) {
+        folder = folder.substr(0, folder.find_last_not_of("/\\") + 1);
+        selected_ = folder.substr(folder.find_last_of("/\\") + 1);
+        folder = parent_of(folder);
+    } else if (path_kind(folder.c_str()) == PATH_FILE) {
         if (mode == SAVE_FILE)
             std::snprintf(name_, sizeof name_, "%s", folder.substr(folder.find_last_of("/\\") + 1).c_str());
         else
