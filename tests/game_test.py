@@ -35,6 +35,9 @@ BUILTIN_SHA = "9b1874caefcbb9c255f57da55c9f8fef7d03713639d2adaca1ace253e5c36a1d"
 BUILTIN_NOTE = "Using the built-in schema of Bosman Edition 0.8.3"
 SYSTEM = os.environ.get("BOSMAN_TEST_SYSTEM") or {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
 SEP = ";" if SYSTEM == "windows" else ":"
+# The runs with no --schema still give one option: the window program (Contents/MacOS/bosman-editor in the Mac app)
+# opens its window when it gets none.
+NO_SCHEMA = ("--format", "text")
 
 
 def run(app, places, *args):
@@ -78,7 +81,7 @@ def tests(app, schema_path, work):
     # No game: the app says so and uses the built-in schema.
     c, o, e = run(app, [], "--find-game")
     check("none: --find-game says no game", c == 0 and "No game found" in o and "built-in schema" in o, o + e)
-    c, o, e = run(app, [])
+    c, o, e = run(app, [], *NO_SCHEMA)
     check("none: the built-in schema, with a note", c == 0 and BUILTIN_NOTE in e and summary(tables) in o, o + e)
     c, o, e = run(app, [], "--schema", "built-in")
     check("none: --schema built-in", c == 0 and o.startswith("built-in: " + summary(tables)), o + e)
@@ -96,7 +99,7 @@ def tests(app, schema_path, work):
     c, o, e = run(app, [places], "--find-game")
     check("mac app: found", c == 0 and o.startswith("Game: ") and last_name(o) == "CM 01-02 Bosman Edition.app",
           o + e)
-    c, o, e = run(app, [places])
+    c, o, e = run(app, [places], *NO_SCHEMA)
     check("mac app: the game's schema wins over the built-in one",
           c == 0 and summary(tables, records + 1) in o and BUILTIN_NOTE not in e and "Game: " in e, o + e)
     # An app of the game from before 0.8.3 (no schema.json), and this app itself: not a game.
@@ -138,7 +141,7 @@ def tests(app, schema_path, work):
     c, o, e = run(app, [lin], "--find-game")
     check("appimage: the highest version wins", c == 0 and last_name(o) == "CM0102-Bosman-Edition-0.8.10-x86_64.AppImage",
           o + e)
-    c, o, e = run(app, [empty, lin])
+    c, o, e = run(app, [empty, lin], *NO_SCHEMA)
     check("appimage: found and read with no --schema", c == 0 and summary(tables) in o and "0.8.10" in e, o + e)
 
     # Not a game.
