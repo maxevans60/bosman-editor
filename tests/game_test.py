@@ -152,14 +152,16 @@ def tests(app, schema_path, work):
         # The game's installer writes HKLM\Software\CM0102BosmanEdition, InstallDir, in the 64-bit registry view.
         key = r"HKEY_LOCAL_MACHINE\Software\CM0102BosmanEdition"
         where = "Z:" + install.replace("/", "\\")
-        subprocess.run(["wine", "reg", "add", key, "/v", "InstallDir", "/d", where, "/f", "/reg:64"],
-                       capture_output=True, timeout=120)
+        # Wine's 64-bit reg writes the 64-bit view; its reg (Wine 6) does not know /reg:64.
+        r = subprocess.run(["wine", "reg", "add", key, "/v", "InstallDir", "/d", where, "/f"], capture_output=True,
+                           timeout=120)
+        check("registry: the value is written", r.returncode == 0, r.stdout.decode("utf-8", "replace"))
         try:
             c, o, e = run(app, None, "--find-game")
             check("registry: the install folder of the installer", c == 0 and last_name(o) == "CM 01-02 Bosman Edition",
                   o + e)
         finally:
-            subprocess.run(["wine", "reg", "delete", key, "/f", "/reg:64"], capture_output=True, timeout=120)
+            subprocess.run(["wine", "reg", "delete", key, "/f"], capture_output=True, timeout=120)
         c, o, e = run(app, None, "--find-game")
         check("registry: no value, no game", c == 0 and "No game found" in o, o + e)
 
