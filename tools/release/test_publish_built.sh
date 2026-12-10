@@ -53,13 +53,14 @@ make_folder() {
     echo "notes" > "$B/notes.md"
     echo "$BUILT_FROM" > "$B/BUILT_FROM"
 }
-run() { # <name> <text the refusal holds, or "" for success>
+run() { # <name> <text the refusal holds, or "" for success> [tag-there]
     rm -f "$W/gh.log"
     local out code=0
     out="$(cd "$W/repo" && PATH="$W/bin:$PATH" tools/release/make_release.sh --publish-built --built "$B" 2>&1)" || code=$?
     if [ -n "$2" ]; then
+        # A refusal makes no tag (the last case has the tag of the upload before it, on purpose).
         if [ "$code" != 0 ] && grep -q -- "$2" <<<"$out" && [ ! -f "$W/gh.log" ] &&
-            ! git -C "$W/repo" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            { [ "${3:-}" = tag-there ] || ! git -C "$W/repo" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; }; then
             ok "$1"
         else
             bad "$1: exit $code, gh called: $([ -f "$W/gh.log" ] && echo yes || echo no)"; echo "$out" | tail -n 5
@@ -113,10 +114,13 @@ make_folder
 echo "# a change after the build" >> "$W/repo/tools/release/make_release.sh"
 git -C "$W/repo" commit -q -am "release script only" && git -C "$W/repo" push -q origin main
 run "passes: only tools/release changed, all checks pass, uploads" ""
-grep -q -- "--prerelease" "$W/gh.log" && grep -q "Bosman-Editor-$VERSION-mac.dmg" "$W/gh.log" &&
-    grep -q "release edit v$VERSION" "$W/gh.log" && ok "uploads the three files and SHA256SUMS as a pre-release" ||
-    { bad "upload call"; cat "$W/gh.log"; }
-run "refused: the tag exists" "exists already"
+if [ -f "$W/gh.log" ] && grep -q -- "--prerelease" "$W/gh.log" && grep -q "Bosman-Editor-$VERSION-x86_64.AppImage SHA256SUMS" "$W/gh.log" &&
+    grep -q "release edit v$VERSION" "$W/gh.log"; then
+    ok "uploads the three files and SHA256SUMS as a pre-release"
+else
+    bad "upload call"; cat "$W/gh.log" 2>/dev/null || true
+fi
+run "refused: the tag exists" "exists already" tag-there
 
 hdiutil info | grep -q "$W" && bad "a disk image stays mounted" || ok "no disk image stays mounted"
 [ "$FAILS" = 0 ] && echo PASS || { echo "FAIL: $FAILS checks"; exit 1; }
