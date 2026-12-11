@@ -517,6 +517,21 @@ char *game_search_folder(void) {
     return place;
 }
 
+char *game_databases_folder(void) {
+    char *search = game_search_folder();
+    if (!search)
+        return NULL;
+    /* The search folder is "<user folder><sep>search". */
+    size_t n = strlen(search);
+    char *place = malloc(n + 16);
+    if (place) {
+        memcpy(place, search, n - 6);
+        strcpy(place + n - 6, "Databases");
+    }
+    free(search);
+    return place;
+}
+
 static int make_one(const char *path) {
 #ifdef _WIN32
     wchar_t *w = wide(path);
@@ -654,6 +669,38 @@ int move_to_new_name(const char *from, const char *to) {
         return errno == EEXIST ? 1 : 2;
     unlink(from);
     return 0;
+#endif
+}
+
+int move_folder_to_new_name(const char *from, const char *to) {
+#ifdef _WIN32
+    wchar_t *a = wide(from), *b = wide(to);
+    int ok = a && b && MoveFileExW(a, b, 0) != 0; /* no REPLACE_EXISTING: refuses a file or folder there */
+    DWORD e = GetLastError();
+    free(a);
+    free(b);
+    return ok ? 0 : (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS) ? 1 : 2;
+#else
+    /* mkdir takes the name, and refuses one that is there. rename then puts the folder over the new empty folder in
+     * one step. */
+    if (mkdir(to, 0755) != 0)
+        return errno == EEXIST ? 1 : 2;
+    if (rename(from, to) != 0) {
+        rmdir(to);
+        return 2;
+    }
+    return 0;
+#endif
+}
+
+int remove_folder(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide(path);
+    int ok = w && RemoveDirectoryW(w);
+    free(w);
+    return ok ? 0 : 1;
+#else
+    return rmdir(path) == 0 ? 0 : 1;
 #endif
 }
 

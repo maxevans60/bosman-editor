@@ -22,6 +22,15 @@ typedef struct {
     int present_parts;
     long *part_rows;
     const char *missing_part;
+    /* A database: where its rows are, one span for each table id of the table that the database holds, in row
+     * order. The database editor writes a changed row back through them. */
+    int span_count;
+    struct dataset_span {
+        int table_id;
+        char file[256]; /* as index.dat names it */
+        long offset;    /* the byte of the first record in the file */
+        long first_row, rows;
+    } *spans;
 } dataset_table;
 
 /* A link that the app works out, not a field of the record: a person's contract and loan contract. */

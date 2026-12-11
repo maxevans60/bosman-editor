@@ -177,7 +177,7 @@ def tests(app, schema_path, schema, work):
     for (table, row, name) in want:
         fname, at, rec = where(schema, src, table, row)
         f = field(rec, name)
-        size = 4 if f["type"] == "date" else {"s8": 1, "u8": 1, "s16": 2, "s32": 4, "link": 4}[f["type"]]
+        size = 8 if f["type"] == "date" else {"s8": 1, "u8": 1, "s16": 2, "s32": 4, "link": 4}[f["type"]]
         allowed.setdefault(fname, set()).update(range(at + f["offset"], at + f["offset"] + size))
     copied = {n for n in before_files if n.lower().endswith(".dat")}
     check("the folder holds the .dat files of the database and the note of the edits",
@@ -191,8 +191,9 @@ def tests(app, schema_path, schema, work):
     check("the note names the app, the database and each change", "Bosman Editor" in note and src in note and
           "player 0" in note and "pace: 12 -> 17" in note and "club 0" in note, note)
     rc, o2, e2 = run(app, "--schema", schema_path, "--database", out, "--dump", "player", "0", "--format", "tsv")
-    check("the new folder opens as a database", rc == 0 and "pace\ts8\t17" in o2.replace("  ", "\t") or
-          (rc == 0 and "17" in o2), o2 + e2)
+    rows = ct.fields(o2)
+    check("the new folder opens as a database and shows the change", rc == 0 and
+          rows.get(("player", 0), {}).get("pace") == "17", o2[:300] + e2)
     check("the output lists each change", "pace: 12 -> 17" in o and "contract_end:" in o and "2007-06-30" in o, o)
 
     # Default places: next to the database when it is a folder of Databases, else in the game's Databases folder.

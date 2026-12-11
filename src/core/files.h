@@ -51,6 +51,10 @@ char *settings_folder(char *why, size_t why_size);
  * system gives no place. The caller frees. */
 char *game_search_folder(void);
 
+/* The folder Databases in the game's user folder (beside search, above), where the game lists a database folder of
+ * the player's own. It need not exist. NULL when the system gives no place. The caller frees. */
+char *game_databases_folder(void);
+
 /* Makes a folder and the folders above it that are missing. Returns 0, or 1 with a reason in why. */
 int make_folders(const char *path, char *why, size_t why_size);
 
@@ -59,6 +63,11 @@ int replace_file(const char *from, const char *to);
 /* Gives the file from the name to, only when no file has that name: never replaces one. Both must be in one folder.
  * Returns 0, 1 when to is there already, or 2 on another error. */
 int move_to_new_name(const char *from, const char *to);
+/* Gives the folder from the name to, only when nothing has that name. Both must be in one folder. Returns 0, 1 when
+ * to is there already, or 2 on another error. */
+int move_folder_to_new_name(const char *from, const char *to);
+/* Removes an empty folder. Returns 0, or 1. */
+int remove_folder(const char *path);
 /* Removes a file. Returns 0, or 1. */
 int remove_file(const char *path);
 

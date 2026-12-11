@@ -34,6 +34,16 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
               const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size, char *err,
               size_t err_size);
 
+/* Applies the changes to the database in the folder in_folder (the folder that holds index.dat) and writes the
+ * result, in the database file form, to the new folder out_folder, which must not exist yet. The new folder holds
+ * every .dat file of the database and a note of the edits, bosman_edited.txt. With out_folder NULL, it is
+ * "<name> (edited)" (or "(edited 2)" and on) beside the database when the database is in a folder of the game's
+ * Databases folder, else in the game's Databases folder, where the game lists it as a custom database. The database
+ * in_folder is never written. What each change did is printed to log once the folder is written. written gets its
+ * path. Returns 0, or 1 with a message for the player in err: then no folder is written. */
+int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
+                  int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size);
+
 /* Prints the fields that Edit mode changes, with the values the game accepts. */
 void edit_list_fields(FILE *out, const schema *s);
 

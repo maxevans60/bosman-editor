@@ -38,6 +38,7 @@ static const char USAGE[] =
     "       bosman-editor --saved-searches | --delete-search <name>\n"
     "       bosman-editor --schema <...> --save <file> --set <table> <row> <field>=<value>... [--out <file>]\n"
     "       bosman-editor --schema <...> --save <file> --move <player row> <club row>... [--out <file>]\n"
+    "       bosman-editor --schema <...> --database <folder> --set <table> <row> <field>=<value>... [--out <folder>]\n"
     "       bosman-editor --schema <...> --list-edits\n"
     "       bosman-editor --find-game | --version\n"
     "\n"
@@ -71,17 +72,20 @@ static const char USAGE[] =
     "                  app uses as well)\n"
     "  --set           Edit mode: changes a field of a row of the save, for example --set player 1234 finishing=15.\n"
     "                  Give --set again for each change. The app checks each value, makes every change or none,\n"
-    "                  and writes the edited save to a new file. Your save stays as it is\n"
+    "                  and writes the edited save to a new file. Your save stays as it is. With --database, it\n"
+    "                  writes the edited database to a new folder, which the game lists as a custom database.\n"
+    "                  The database stays as it is\n"
     "  --move          Edit mode: moves a player to another club, for example --move 1297 742. The player row is\n"
     "                  the row of a player search (his staff row), the club row that of a team search. The move\n"
     "                  takes him out of his old squad, puts him in the new one and changes his contract to the new\n"
     "                  club. A move that would leave him in two squads is refused, as is a player on loan or with\n"
     "                  an offer open. Give --move again for each player. It goes with --set in one new file\n"
-    "  --out           the new file of --set and --move (default: \"<save> (edited).sav\" next to the save). It\n"
-    "                  must not exist yet\n"
+    "  --out           the new file of --set and --move (default: \"<save> (edited).sav\" next to the save), or\n"
+    "                  the new folder of an edited database (default: \"<database> (edited)\" in the game's\n"
+    "                  Databases folder). It must not exist yet\n"
     "  --list-edits    lists the fields that --set changes, with the values the game accepts\n"
     "Without --set or --move, the app only reads. It never changes a save or a database, and --set and --move\n"
-    "never change the save they read.\n";
+    "never change the save or the database they read.\n";
 
 typedef enum { ACT_TABLES, ACT_PARTS, ACT_DUMP, ACT_SEARCH } action_kind;
 
@@ -610,10 +614,14 @@ static int cli_run(int argc, char **argv) {
         if (list_edits && (editing || out_path || save_path || db_path))
             bad = "Give --list-edits alone, with --schema if you like.";
         else if (out_path && !editing)
-            bad = "--out names the new file of --set and --move.";
-        else if (!list_edits && !save_path)
-            bad = db_path ? "Edit mode edits a save. Edits of a database come in a later Bosman Editor."
-                          : "--set and --move need --save.";
+            bad = "--out names the new file or folder of --set and --move.";
+        else if (!list_edits && save_path && db_path)
+            bad = "Give --save or --database, not both.";
+        else if (!list_edits && db_path && g_move_count)
+            bad = "--move moves a player in a save. A database cannot take a move yet: edit his club in the game, "
+                  "or move him in a save of the new game.";
+        else if (!list_edits && !save_path && !db_path)
+            bad = "--set needs --save or --database, and --move needs --save.";
         else if (action_count || q.kind >= 0 || q.where_count || q.columns || q.sort || q.csv || q.pls ||
                  q.compare || q.list_columns || save_name || run_name || delete_name || list_kept)
             bad = "Give --set and --move without --tables, --parts, --dump, --search and the saved search options.";
@@ -744,8 +752,16 @@ static int cli_run(int argc, char **argv) {
             edit_list_fields(stdout, &s);
         } else {
             char written[4200], why[2048];
-            if (edit_save(&s, save_path, out_path, g_edits, g_edit_count, g_moves, g_move_count, stdout, written,
-                          sizeof written, why, sizeof why)) {
+            if (db_path) {
+                if (edit_database(&s, db_path, out_path, g_edits, g_edit_count, stdout, written, sizeof written, why,
+                                  sizeof why)) {
+                    fprintf(stderr, "%s\nNo folder was written.\n", why);
+                    code = 1;
+                } else {
+                    printf("Edited database written to %s\n", written);
+                }
+            } else if (edit_save(&s, save_path, out_path, g_edits, g_edit_count, g_moves, g_move_count, stdout,
+                                 written, sizeof written, why, sizeof why)) {
                 fprintf(stderr, "%s\nNo file was written.\n", why);
                 code = 1;
             } else {

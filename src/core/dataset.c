@@ -549,6 +549,19 @@ int dataset_open_database(dataset *d, const schema *s, const char *folder, char 
             }
             data = grown;
             memcpy(data + (size_t)rows * rsize, file->data + x->offset, (size_t)count * rsize);
+            struct dataset_span *spans = realloc(t->spans, (size_t)(t->span_count + 1) * sizeof *spans);
+            if (!spans) {
+                snprintf(err, err_size, "Out of memory.");
+                free(data);
+                goto done;
+            }
+            t->spans = spans;
+            struct dataset_span *sp = &spans[t->span_count++];
+            sp->table_id = id;
+            snprintf(sp->file, sizeof sp->file, "%s", x->file);
+            sp->offset = x->offset;
+            sp->first_row = rows;
+            sp->rows = count;
             rows += count;
         }
         t->rows = rows;
@@ -577,6 +590,7 @@ void dataset_close(dataset *d) {
             if (d->tables[i].owns_data)
                 free(d->tables[i].data);
             free(d->tables[i].part_rows);
+            free(d->tables[i].spans);
         }
     free(d->tables);
     for (int i = 0; i < d->extra_count; i++) {
