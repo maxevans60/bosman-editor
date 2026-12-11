@@ -266,7 +266,8 @@ def main(argv):
             f.write(r.stdout + r.stderr)
         tsv = os.path.join(fan, "fanout.tsv")
         legs = [line.split("\t") for line in open(tsv).read().splitlines()[1:]] if os.path.exists(tsv) else []
-        return r.returncode, legs, os.path.join(fan, f"leg{year}", "user", "samesave.sav")
+        # The fan-out writes the July save of the leg as the next checkpoint.
+        return r.returncode, legs, os.path.join(folder, "ckpt", f"cp-{year + 1}.sav")
 
     with concurrent.futures.ThreadPoolExecutor(min(6, 2 * len(made)) or 1) as pool:
         loads = {n: pool.submit(load, n) for n in made}
