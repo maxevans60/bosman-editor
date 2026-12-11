@@ -207,6 +207,7 @@ void ScoutApp::open_files() {
     }
     free_results();
     opened_.reset();
+    drop_edits(); // the changes of Edit mode belong to the file they were made in
     std::unique_ptr<Opened> o(new Opened());
     char err[2048];
     // No game: the schema built into the app. A game's own schema always comes first.

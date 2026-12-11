@@ -236,7 +236,8 @@ bool tour_frame(ScoutApp &app, const std::string &dir, long frame, std::string &
 // The edit script (BOSMAN_UI_SCRIPT=<file>): the window runs one step of the file every few frames, with the code that
 // the clicks and the typing of Edit mode run, and writes what each step did to <file>.out. tests/ui_edit_test.py
 // checks the window's writes with it, and tools/screenshots.py takes the pictures of the Edit screens with it. Steps:
-//   open <schema.json | built-in> save|database <path>   kind player|staff|team   mode scout|edit   select <row>
+//   open <schema.json | built-in> save|database <path>   kind player|staff|team   mode scout|edit
+//   find <name>   select <row> | first
 //   type <field> [text]   move <club row>   check   write [path]   writebox   movebox [text]   tab <name>
 //   fields   tip <text>   shot <file.bmp>
 struct Script {
@@ -274,8 +275,12 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
     } else if (cmd == "kind") {
         a.set_kind(search_kind_from_name(rest.c_str()));
         o << "kind " << a.kind_ << "\n";
+    } else if (cmd == "find") {
+        std::snprintf(a.find_, sizeof a.find_, "%s", rest.c_str());
+        a.run_from_panel(true);
+        o << "found " << (a.has_result_ ? a.result_.found : 0) << "\n";
     } else if (cmd == "select") {
-        a.selected_ = std::strtol(rest.c_str(), nullptr, 10);
+        a.selected_ = rest == "first" ? Tour::first(a, 0) : std::strtol(rest.c_str(), nullptr, 10);
         a.drawer_row_ = a.selected_;
         a.load_form();
         o << "form " << a.form_.size() << (a.form_error_.empty() ? "" : " " + a.form_error_) << "\n";
@@ -299,6 +304,9 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         }
         a.form_set(at, text);
         o << "pending " << a.edits_.size() << " invalid " << a.typed_.size() << "\n";
+        for (const ScoutApp::Pending &p : a.edits_)
+            if (p.table == a.form_[at].table && p.row == a.form_[at].row && p.field == a.form_[at].field)
+                o << "change " << p.table << "\t" << p.row << "\t" << p.field << "\t" << p.value << "\n";
     } else if (cmd == "move") {
         a.load_form();
         a.add_move(std::strtol(rest.c_str(), nullptr, 10));

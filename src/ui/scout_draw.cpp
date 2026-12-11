@@ -898,8 +898,18 @@ void ScoutApp::draw_statusbar() {
         put(fonts.small, ImVec2(x, y), MUTE, t.c_str());
         x += measure(fonts.small, t.c_str()).x + 16.0f;
     }
-    const std::string &err = !csv_error_.empty() ? csv_error_ : saved_error_;
-    const std::string &ok = !csv_message_.empty() ? csv_message_ : saved_message_;
+    // Edit mode: the result of Check, while the changes are those it checked.
+    std::string checked_ok, checked_err;
+    if (editing() && checked_generation_ == edit_generation_) {
+        if (checked_ok_) {
+            size_t n = edits_.size() + moves_.size();
+            checked_ok = std::to_string(n) + (n == 1 ? " change passes" : " changes pass") + " every check";
+        } else {
+            checked_err = check_error_;
+        }
+    }
+    const std::string &err = !checked_err.empty() ? checked_err : !csv_error_.empty() ? csv_error_ : saved_error_;
+    const std::string &ok = !checked_ok.empty() ? checked_ok : !csv_message_.empty() ? csv_message_ : saved_message_;
     const std::string &msg = !err.empty() ? err : ok;
     if (!msg.empty()) {
         float mw = measure(fonts.small, msg.c_str()).x;

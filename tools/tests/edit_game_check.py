@@ -5,6 +5,7 @@ no error box.
 Usage:
     python3 tools/tests/edit_game_check.py <bosman-editor-cli> <schema.json> <game program> <game folder>
         <game repo> <save> --keep <folder> [--year 2008] [--rows 200] [--only <set>,...] [--dry-run]
+        [--window <bosman-editor>]
 
 <save> is a July checkpoint of the game release of the schema (for example cp-2008.sav of the 0.8.4 turbo 6 sweep,
 with its .shapes notes beside it). <game repo> is the game's checkout: the check plays the game with its own season
@@ -16,6 +17,11 @@ tools (tests/seasons/soak_run.py and fanout_run.py). The edit sets:
     twice      players, then clubs and contracts on the result: an edit of an edited save (count 2)
     moves      --rows / 2 player moves (--move): into and out of the human manager's club, reserves of a linked
                side, a reserve to the club of his contract, and players of any club to clubs of a league
+    window     with --window <bosman-editor> only: the window program makes the edits (spec slice 12) through its
+               edit script (BOSMAN_UI_SCRIPT, src/ui/tour.cpp), with the code of its typing and clicks: abilities,
+               attributes, positions, a mental value, wage and contract end of --rows / 10 players, reputation,
+               training facilities and balance of 5 clubs, and 3 moves. The load and season checks are those of
+               the other sets, and the game's daily checks must print nothing, as for moves.
 For each set the check runs the app (every change, one file), then:
     - the save it read is unchanged byte for byte (md5)
     - load: the game loads the edited save and saves at once (day 0, no box). The app reads the game's save: every
@@ -243,6 +249,58 @@ def move_set(app, save, rows, rnd):
     return moves
 
 
+def window_set(app, window, schema, save, out, folder, rows, rnd):
+    """The window set: the window program writes out. Returns (exit code, changes, error): the changes as the
+    window's edit script reports them, (table, row, field, value) and ("move", staff, club, old club)."""
+    rc, o, err = app.run("--save", save, "--search", "player", "--where", "contract.wage>0", "--columns", "row",
+                         "--format", "tsv")
+    people = [int(x) for x in o.splitlines()[1:] if x.isdigit()]
+    steps = [f"open {schema} save {save}", "mode edit", "kind player"]
+    for r in rnd.sample(people, max(rows // 10, 5)):
+        rc, o, err = app.run("--save", save, "--edit-fields", "player", str(r))
+        f = {(line.split("\t")[0], line.split("\t")[2]): line.split("\t") for line in o.splitlines()[1:]}
+        steps.append(f"select {r}")
+        pa = rnd.randint(150, 200)
+        steps += [f"type potential_ability {pa}", f"type current_ability {rnd.randint(100, pa)}"]
+        steps += [f"type {n} {rnd.randint(5, 20)}" for n in rnd.sample(RATINGS, 3)]
+        steps += [f"type {n} {rnd.randint(1, 20)}" for n in rnd.sample(PLAIN, 3) + rnd.sample(POSITIONS, 2)]
+        steps.append(f"type determination {rnd.randint(1, 20)}")
+        wage = f.get((C, "wage"))
+        if wage and not wage[8]:
+            steps.append(f"type wage {rnd.randint(0, 150000)}")
+            start = app.dump(save, [(C, int(wage[1]))])[(C, int(wage[1]))]["start_date"]
+            if start[:4].isdigit():
+                steps.append(f"type end_date {rnd.randint(int(start[:4]) + 1, int(start[:4]) + 10)}-06-30")
+    moves = move_set(app, save, 6, rnd)[:3]
+    for _, staff, club, _ in moves:
+        steps += [f"select {staff}", f"move {club}"]
+    t = app.tables(save)
+    fin = app.dump(save, [("finance", r) for r in range(t["finance"])])
+    by_club = {int(v["club"]): r for (_, r), v in fin.items() if v["club"].lstrip("-").isdigit()}
+    club_rows = app.parts(save)["club.dat"] // 581
+    steps.append("kind team")
+    for c in rnd.sample([c for c in range(club_rows) if c in by_club], 5):
+        steps += [f"select {c}", f"type reputation {rnd.randint(1, 10000)}", f"type unknown_07f {rnd.randint(1, 20)}",
+                  f"type balance {rnd.randint(-5000000, 200000000)}"]
+    steps += ["check", f"write {out}"]
+    script = os.path.join(folder, "window-script.txt")
+    with open(script, "w", encoding="utf-8") as h:
+        h.write("\n".join(steps) + "\n")
+    r = subprocess.run([window], env=dict(os.environ, BOSMAN_UI_SCRIPT=script, SDL_VIDEODRIVER="dummy"),
+                       capture_output=True, timeout=1800)
+    lines = open(script + ".out", encoding="utf-8").read().splitlines() if os.path.exists(script + ".out") else []
+    changes = {}
+    for line in lines:
+        if line.startswith("change "):
+            tb, row, field, value = line[7:].split("\t")
+            changes[(tb, int(row), field)] = value  # the last value of a field is the one written
+    written = any(line.startswith("written ") for line in lines)
+    bad = [line for line in lines if line.startswith(("refused", "check refused", "no field", "unknown"))]
+    if r.returncode or not written or bad:
+        return 1, [], f"window exit {r.returncode}: {bad[:3] or lines[-3:]}"
+    return 0, [(tb, row, field, v) for (tb, row, field), v in changes.items()] + list(moves), ""
+
+
 def run_edit(app, src, out, changes):
     args = ["--save", src, "--out", out]
     for c in changes:
@@ -309,6 +367,7 @@ def main(argv):
     year = int(arg(argv, "--year", "2008"))
     rows = int(arg(argv, "--rows", "200"))
     only = arg(argv, "--only")
+    window = arg(argv, "--window")
     dry = "--dry-run" in argv
     if dry:
         argv.remove("--dry-run")
@@ -325,7 +384,10 @@ def main(argv):
     import soak_run as sr  # noqa: E402
     os.makedirs(keep, exist_ok=True)
     app = App(cli, schema)
-    sets = only.split(",") if only else list(SETS)
+    sets = only.split(",") if only else list(SETS) + (["window"] if window else [])
+    if "window" in sets and not window:
+        print("The window set needs --window <bosman-editor>.")
+        return 2
     lines, fails = [], []
 
     def note(s):
@@ -375,6 +437,13 @@ def main(argv):
             else:
                 fails.append("moves: the duplicate move was not refused")
                 note(f"FAIL  moves: a move into the squad that holds the player: exit {rc2}, {e2.strip()[:300]}")
+        elif name == "window":
+            rc, changes, err = window_set(app, window, schema, save, out, folder, rows, rnd)
+            if rc == 0:
+                wrong = check_moves(app, out, [c for c in changes if c[0] == "move"])
+                if wrong:
+                    fails.append(f"window: the window's save does not hold {len(wrong)} moves")
+                    note(f"FAIL  window: the window's save does not hold {len(wrong)} moves, first {wrong[:3]}")
         else:
             changes = edit_set(name, app, save, rows, rnd)
             rc, o, err = run_edit(app, save, out, changes)
@@ -451,6 +520,8 @@ def main(argv):
                     note(f"ok    {name} load: the game loaded the save in {took:.0f} s with no box and no repair, and "
                          f"its save holds all {len(moves)} moves")
             else:
+                moves = [c for c in changes if c[0] == "move"]
+                changes = [c for c in changes if c[0] != "move"]
                 want = expected(changes)
                 got = app.dump(saved, sorted(want))
                 wrong = [(k, f, v, got.get(k, {}).get(f)) for k, fv in sorted(want.items()) for f, v in fv.items()
@@ -460,6 +531,9 @@ def main(argv):
                 src_bytes = app.dump(out, sorted({(t, r) for t, r, f, v in changes if f in RATINGS}))
                 got_bytes = app.dump(saved, sorted(src_bytes))
                 moved = [k for k in src_bytes if any(src_bytes[k][f] != got_bytes[k][f] for f in RATINGS)]
+                if moves:
+                    wrong += check_moves(app, saved, moves)
+                    wrong += [f"game line: {g}" for g in game_lines(os.path.join(keep, name, "load"))]
                 if wrong or moved:
                     fails.append(f"{name} load: {len(wrong)} values and {len(moved)} rating rows differ")
                     note(f"FAIL  {name} load: {len(wrong)} values differ, first {wrong[:5]}; rating rows moved {moved[:5]}")
@@ -475,7 +549,7 @@ def main(argv):
             if rc or not leg or leg[2] != "ok":
                 fails.append(f"{name} season: {leg}")
                 note(f"FAIL  {name} season: fanout exit {rc}, leg {leg}")
-            elif name == "moves" and game_lines(os.path.join(keep, name, "fan")):
+            elif name in ("moves", "window") and game_lines(os.path.join(keep, name, "fan")):
                 said = game_lines(os.path.join(keep, name, "fan"))
                 fails.append(f"{name} season: {len(said)} check lines")
                 note(f"FAIL  {name} season: the game's checks printed {len(said)} lines, first {said[:3]}")
