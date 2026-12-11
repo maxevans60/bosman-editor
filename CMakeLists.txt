@@ -195,6 +195,10 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # reader of the container.
     add_test(NAME move COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/move_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    # The database editor (slice 11): --set on a made-up database, written to a new folder, read back with the test's
+    # own reader of index.dat.
+    add_test(NAME database_edit COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/database_edit_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)

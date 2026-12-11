@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Tests of the database editor on the command line (--database with --set, spec slice 11) with a small made-up
+database.
+
+Usage:
+    python3 tests/database_edit_test.py <bosman-editor-cli> <schema.json of game 0.8.4>
+
+The database comes from the builder of cli_test.py (two records a table id, one file shared by two table ids), with
+values set so that each rule has a case. The script reads each new folder with its own reader of index.dat: every
+file is byte for byte as in the database, except the bytes of the changes, and the database itself never changes. A
+refused edit writes no folder. Exit code 0 when every check passes.
+"""
+import hashlib
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cli_test as ct  # noqa: E402
+
+check, put = ct.check, ct.put
+
+
+def run(app, *args, env=None):
+    r = subprocess.run([app, *args], capture_output=True, env=env)
+    return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+
+def index_of(schema, folder):
+    """{table id: (file, offset, count)} from the index.dat of a folder."""
+    db = schema["database"]
+    data = open(os.path.join(folder, db["index_file"]), "rb").read()
+    ef = {f["name"]: f for f in db["index_entry"]["fields"]}
+    out = {}
+    for k in range(db["index_entries"]):
+        at = db["index_header"]["size"] + k * db["index_entry"]["size"]
+        name = data[at:at + ef["file"]["size"]].split(b"\0")[0].decode("latin-1")
+        tid, count, offset = (struct.unpack_from("<i", data, at + ef[n]["offset"])[0]
+                              for n in ("table_id", "count", "offset"))
+        if count > 0:
+            out[tid] = (name, offset, count)
+    return out
+
+
+def where(schema, folder, table, row):
+    """(file, byte offset, record layout) of a row of a table of the database."""
+    t = schema["tables"][table]["database"]
+    rec = schema["records"][t["record"]]
+    idx = index_of(schema, folder)
+    for tid in t["table_ids"]:
+        if tid not in idx:
+            continue
+        name, offset, count = idx[tid]
+        if row < count:
+            return name, offset + row * rec["size"], rec
+        row -= count
+    raise KeyError((table, row))
+
+
+def field(rec, name):
+    return next(f for f in rec["fields"] if f["name"] == name)
+
+
+def files_of(folder):
+    return {n: open(os.path.join(folder, n), "rb").read() for n in sorted(os.listdir(folder))
+            if os.path.isfile(os.path.join(folder, n))}
+
+
+def digest(folder):
+    h = hashlib.md5()
+    for n, d in files_of(folder).items():
+        h.update(n.encode() + b"\0" + d)
+    return h.hexdigest()
+
+
+def make(schema, folder):
+    """The made-up database with the values the rules need."""
+    ct.database(schema, folder)
+    data = files_of(folder)
+
+    def setv(table, row, name, value):
+        fname, at, rec = where(schema, folder, table, row)
+        buf = bytearray(data[fname])
+        put(rec, buf, at, name, value)
+        data[fname] = bytes(buf)
+
+    # Staff 0 plays for club 0, joined on 1 July 2002 (day 181), and his contract ends on 30 June 2004. Staff 1 has
+    # no club. Staff 2 and 3 do not exist: the made-up database has two rows a table id.
+    setv("staff", 0, "club", 0)
+    setv("staff", 0, "date_joined", (181, 2002, 0))
+    setv("staff", 0, "contract_end", (181, 2004, 1))
+    setv("staff", 0, "wage", 500)
+    setv("staff", 0, "player", 0)
+    setv("staff", 1, "club", -1)
+    setv("staff", 1, "date_joined", (31, 1900, 0))
+    setv("staff", 1, "contract_end", (31, 1900, 0))
+    # Player 0: current 100, potential 150. Player 1: a potential the game draws at random (-2), current 0.
+    for name, value in (("current_ability", 100), ("potential_ability", 150), ("pace", 12), ("goalkeeper", 1),
+                        ("home_reputation", 80)):
+        setv("player", 0, name, value)
+    setv("player", 1, "potential_ability", -2)
+    setv("non_player", 0, "current_ability", 90)
+    setv("non_player", 0, "potential_ability", 120)
+    setv("club", 0, "reputation", 6000)
+    setv("club", 0, "unknown_07f", 12)
+    for n, d in data.items():
+        with open(os.path.join(folder, n), "wb") as f:
+            f.write(d)
+    # A .dat file the index does not list (the game folder's Data holds some) and a file of another kind.
+    with open(os.path.join(folder, "extra.dat"), "wb") as f:
+        f.write(b"extra")
+    with open(os.path.join(folder, "notes.txt"), "w") as f:
+        f.write("not a database file")
+    os.makedirs(os.path.join(folder, "pictures"))
+
+
+def value(schema, folder, table, row, name):
+    fname, at, rec = where(schema, folder, table, row)
+    f = field(rec, name)
+    data = open(os.path.join(folder, fname), "rb").read()
+    if f["type"] == "date":
+        return struct.unpack_from("<hH", data, at + f["offset"])
+    fmt = {"s8": "<b", "u8": "<B", "s16": "<h", "s32": "<i", "link": "<i"}[f["type"]]
+    return struct.unpack_from(fmt, data, at + f["offset"])[0]
+
+
+def changed_bytes(a, b):
+    return [i for i in range(max(len(a), len(b))) if i >= len(a) or i >= len(b) or a[i] != b[i]]
+
+
+def tests(app, schema_path, schema, work):
+    src = os.path.join(work, "Data")
+    make(schema, src)
+    before = digest(src)
+    before_files = files_of(src)
+
+    def edit(out, *sets, extra=(), env=None):
+        args = ["--schema", schema_path, "--database", src]
+        if out:
+            args += ["--out", out]
+        for s in sets:
+            args += ["--set", *s.split(" ")]
+        return run(app, *args, *extra, env=env)
+
+    def refused(name, sets, text, out_name="refused"):
+        out = os.path.join(work, out_name)
+        rc, o, e = edit(out, *sets)
+        check("refused: " + name, rc == 1 and text in e and "No folder was written" in e and not os.path.exists(out)
+              and digest(src) == before, f"rc {rc} {o} {e}")
+
+    # One run with an edit of each kind, in three files (the staff, the players, and the file of the officials and
+    # non-players).
+    out = os.path.join(work, "Edited")
+    rc, o, e = edit(out, "player 0 pace=17", "player 0 goalkeeper=20", "player 0 current_ability=140",
+                    "player 0 potential_ability=180", "player 0 home_reputation=150", "player 0 world_reputation=1",
+                    "non_player 0 current_ability=110", "non_player 0 potential_ability=130",
+                    "non_player 0 current_reputation=200", "staff 0 determination=20", "staff 0 value=2500000",
+                    "staff 0 wage=12000", "staff 0 contract_end=2007-06-30", "club 0 reputation=9500")
+    check("an edit of each kind is written", rc == 0 and f"Edited database written to {out}" in o, o + e)
+    check("the database is unchanged", digest(src) == before)
+    want = {("player", 0, "pace"): 17, ("player", 0, "goalkeeper"): 20, ("player", 0, "current_ability"): 140,
+            ("player", 0, "potential_ability"): 180, ("player", 0, "home_reputation"): 150,
+            ("player", 0, "world_reputation"): 1, ("non_player", 0, "current_ability"): 110,
+            ("non_player", 0, "potential_ability"): 130, ("non_player", 0, "current_reputation"): 200,
+            ("staff", 0, "determination"): 20, ("staff", 0, "value"): 2500000, ("staff", 0, "wage"): 12000,
+            ("staff", 0, "contract_end"): (180, 2007), ("club", 0, "reputation"): 9500}
+    for (table, row, name), v in want.items():
+        got = value(schema, out, table, row, name) if os.path.isdir(out) else None
+        check(f"written: {table} {row} {name}", got == v, f"{got} != {v}")
+    # The attribute byte of a database is the rating itself: the editor writes 17, not a byte relative to the ability.
+    after = files_of(out) if os.path.isdir(out) else {}
+    allowed = {}
+    for (table, row, name) in want:
+        fname, at, rec = where(schema, src, table, row)
+        f = field(rec, name)
+        size = 4 if f["type"] == "date" else {"s8": 1, "u8": 1, "s16": 2, "s32": 4, "link": 4}[f["type"]]
+        allowed.setdefault(fname, set()).update(range(at + f["offset"], at + f["offset"] + size))
+    copied = {n for n in before_files if n.lower().endswith(".dat")}
+    check("the folder holds the .dat files of the database and the note of the edits",
+          set(after) == copied | {"bosman_edited.txt"}, sorted(after))
+    for n in sorted(copied):
+        diff = changed_bytes(before_files[n], after.get(n, b""))
+        check(f"{n}: only the bytes of the changes differ", set(diff) <= allowed.get(n, set()), diff[:20])
+    for n in ("t6.dat", "t10.dat", "t7.dat", "t0.dat"):
+        check(f"{n} changed", after.get(n) != before_files[n])
+    note = after.get("bosman_edited.txt", b"").decode("utf-8", "replace")
+    check("the note names the app, the database and each change", "Bosman Editor" in note and src in note and
+          "player 0" in note and "pace: 12 -> 17" in note and "club 0" in note, note)
+    rc, o2, e2 = run(app, "--schema", schema_path, "--database", out, "--dump", "player", "0", "--format", "tsv")
+    check("the new folder opens as a database", rc == 0 and "pace\ts8\t17" in o2.replace("  ", "\t") or
+          (rc == 0 and "17" in o2), o2 + e2)
+    check("the output lists each change", "pace: 12 -> 17" in o and "contract_end:" in o and "2007-06-30" in o, o)
+
+    # Default places: next to the database when it is a folder of Databases, else in the game's Databases folder.
+    dbs = os.path.join(work, "Databases")
+    os.makedirs(dbs)
+    mine = os.path.join(dbs, "May 2026")
+    shutil.copytree(src, mine)
+    rc, o, e = run(app, "--schema", schema_path, "--database", mine, "--set", "club", "0", "reputation=100")
+    first = os.path.join(dbs, "May 2026 (edited)")
+    check("default: a folder of Databases gets a new folder beside it", rc == 0 and os.path.isdir(first) and
+          value(schema, first, "club", 0, "reputation") == 100, o + e)
+    rc, o, e = run(app, "--schema", schema_path, "--database", mine, "--set", "club", "0", "reputation=200")
+    second = os.path.join(dbs, "May 2026 (edited 2)")
+    check("default: the next free name", rc == 0 and os.path.isdir(second) and
+          value(schema, first, "club", 0, "reputation") == 100 and
+          value(schema, second, "club", 0, "reputation") == 200, o + e)
+    deep = os.path.join(dbs, "Feb 08", "Feb 08")
+    shutil.copytree(src, deep)
+    rc, o, e = run(app, "--schema", schema_path, "--database", deep, "--set", "club", "0", "reputation=300")
+    check("default: a database one level below a folder of Databases", rc == 0 and
+          os.path.isdir(os.path.join(dbs, "Feb 08 (edited)")), o + e)
+    home = os.path.join(work, "home")
+    os.makedirs(home)
+    env = dict(os.environ, HOME=home, XDG_DATA_HOME=os.path.join(home, "xdg"), APPDATA=os.path.join(home, "appdata"))
+    rc, o, e = run(app, "--schema", schema_path, "--database", src, "--set", "club", "0", "reputation=400", env=env)
+    game_dbs = [os.path.join(home, "Library", "Application Support", "cm0102", "Databases"),
+                os.path.join(home, "xdg", "cm0102", "Databases"), os.path.join(home, "appdata", "cm0102", "Databases")]
+    made = [d for d in game_dbs if os.path.isdir(os.path.join(d, "Data (edited)"))]
+    check("default: another folder goes to the game's Databases folder", rc == 0 and len(made) == 1 and
+          value(schema, os.path.join(made[0], "Data (edited)"), "club", 0, "reputation") == 400, o + e)
+    check("the database is still unchanged", digest(src) == before)
+
+    # Refusals: no folder, and the database as it was.
+    refused("a value above the database range of a reputation", ["player 0 home_reputation=201"], "1 to 200")
+    refused("a reputation of 0", ["non_player 0 world_reputation=0"], "1 to 200")
+    refused("an attribute of 21", ["player 0 pace=21"], "1 to 20")
+    refused("an attribute of 0, the random value", ["player 0 pace=0"], "1 to 20")
+    refused("a position of 0", ["player 0 defender=0"], "1 to 20")
+    refused("a current ability above 200", ["player 0 current_ability=201"], "1 to 200")
+    refused("current above potential", ["player 0 current_ability=160"], "above the potential")
+    refused("a current ability with a random potential", ["player 1 current_ability=50"], "at random")
+    refused("a mental value of 21", ["staff 0 determination=21"], "1 to 20")
+    refused("a wage above the limit", ["staff 0 wage=2000001"], "0 to 2000000")
+    refused("a wage for a person with no club", ["staff 1 wage=100"], "no club")
+    refused("a contract end for a person with no club", ["staff 1 contract_end=2004-06-30"], "no club")
+    refused("a contract end before the day he joined", ["staff 0 contract_end=2002-06-30"], "before he joined")
+    refused("a contract end more than 10 years after the database's year", ["staff 0 contract_end=2013-01-01"],
+            "10 years")
+    refused("a contract end that is not a date", ["staff 0 contract_end=2007-02-30"], "not a date")
+    refused("training facilities, which a new game sets from the reputation", ["club 0 unknown_07f=20"],
+            "from the reputation")
+    refused("the reputation of a national team", ["club 2 reputation=5000"], "national team")
+    refused("a club reputation of 0", ["club 0 reputation=0"], "1 to 10000")
+    refused("a table the database does not hold", ["finance 0 balance=5"], "no table finance")
+    refused("a contract table", ["contract.dat/contracts 0 wage=5"], "no table contract.dat/contracts")
+    refused("a row past the end", ["player 9 pace=5"], "no row 9")
+    refused("a field Edit mode does not change", ["staff 0 club=1"], "does not change staff club")
+    refused("all or none: a good change and a bad one", ["player 0 pace=15", "player 0 pace=25"], "1 to 20")
+    refused("a field of a save only: the relative rating rule does not apply", ["player 0 handling=x"],
+            "not a whole number")
+    exists = os.path.join(work, "exists")
+    os.makedirs(exists)
+    open(os.path.join(exists, "keep.txt"), "w").write("keep")
+    rc, o, e = edit(exists, "player 0 pace=15")
+    check("refused: --out names a folder that is there", rc == 1 and "never writes over" in e and
+          os.listdir(exists) == ["keep.txt"], e)
+    rc, o, e = edit(src, "player 0 pace=15")
+    check("refused: --out names the database itself", rc == 1 and digest(src) == before, e)
+    empty = os.path.join(work, "empty")
+    os.makedirs(empty)
+    rc, o, e = edit(empty, "player 0 pace=15")
+    check("refused: --out names an empty folder that is there", rc == 1 and "never writes over" in e and
+          os.listdir(empty) == [], e)
+    leftovers = [n for n in os.listdir(work) if ".part" in n or "bosman-" in n]
+    check("no temporary folder is left", leftovers == [], leftovers)
+
+    # Wrong commands: exit code 2.
+    rc, o, e = run(app, "--schema", schema_path, "--database", src, "--move", "0", "0")
+    check("usage: --move with --database", rc == 2 and "--move" in e and "save" in e, e)
+    rc, o, e = run(app, "--schema", schema_path, "--database", src, "--out", os.path.join(work, "x"))
+    check("usage: --out without --set", rc == 2, e)
+    rc, o, e = run(app, "--schema", schema_path, "--database", src, "--set", "player", "0", "pace=5", "--tables")
+    check("usage: --set with --tables", rc == 2, e)
+    rc, o, e = run(app, "--schema", schema_path, "--list-edits")
+    check("--list-edits names the database fields", rc == 0 and "In a database" in o and
+          "contract_end" in o.split("In a database")[-1] and "1 to 200" in o.split("In a database")[-1], o[-800:])
+    check("the database is unchanged at the end", digest(src) == before)
+
+
+def main(argv):
+    if len(argv) != 3:
+        print(__doc__)
+        return 2
+    app, schema_path = argv[1], argv[2]
+    schema = json.load(open(schema_path, encoding="utf-8"))
+    work = tempfile.mkdtemp(prefix="bosman-dbedit-")
+    try:
+        tests(app, schema_path, schema, work)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"{len(ct.failures)} failed" if ct.failures else "all passed")
+    return 1 if ct.failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

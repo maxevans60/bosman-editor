@@ -351,8 +351,9 @@ def tests(app, schema_path, old_schema_path, schema, work):
     rc, out, err = run(app, "--schema", schema_path, "--save", src, "--out", src, "--set", "player", "0", "pace=5")
     check("refused: --out names the save itself", rc == 1 and md5(src) == before, err)
     # Wrong commands: exit code 2.
-    rc, out, err = run(app, "--schema", schema_path, "--database", work, "--set", "player", "0", "pace=5")
-    check("usage: --set with --database", rc == 2 and "edits a save" in err, err)
+    rc, out, err = run(app, "--schema", schema_path, "--save", src, "--database", work, "--set", "player", "0",
+                       "pace=5")
+    check("usage: --set with --save and --database", rc == 2, err)
     rc, out, err = run(app, "--schema", schema_path, "--save", src, "--out", "x.sav")
     check("usage: --out without --set", rc == 2, err)
     rc, out, err = run(app, "--schema", schema_path, "--save", src, "--set", "player", "0", "pace=5", "--search", "player")
