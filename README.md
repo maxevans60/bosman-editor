@@ -86,7 +86,7 @@ The window refuses a game with no `schema.json` (a game before 0.8.3) and a sche
 
 ## Command line
 
-The command line reads a save or a database and prints its records. Only `--set` (see Edit a save) writes, and it writes a new file.
+The command line reads a save or a database and prints its records. Only `--set` and `--move` (see Edit a save) write, and they write a new file.
 
 ```
 bosman-editor --save <file.sav> --tables
@@ -138,6 +138,7 @@ bosman-editor --schema <game> --list-edits
 |---|---|
 | `--set <table> <row> <field>=<value>` | Changes one field of one row. Give `--set` again for each change. The table and row are those of `--tables` and `--dump` |
 | `--out <file>` | The new file. Without it, the app writes `<save> (edited).sav` next to the save, or `(edited 2)` and so on when that name is taken |
+| `--move <player row> <club row>` | Moves a player to another club (see Move a player) |
 | `--list-edits` | Lists the fields that `--set` changes, with the values the game accepts |
 
 What it does:
@@ -152,6 +153,29 @@ What it does:
 - Edits need the `schema.json` of game release 0.8.4 or later.
 
 A player's row in the `player` table is the `player` link of the person's `staff` row: `--dump staff <row>` prints it.
+
+### Move a player
+
+```
+bosman-editor --schema <game> --save Arsenal.sav --move 1297 215
+bosman-editor --schema <game> --save Arsenal.sav --move 1297 215 --move 4467 215 --set contract.dat/contracts 1146 wage=30000
+```
+
+`--move <player row> <club row>` moves a player to another club. The player row is the row a player search shows (his `staff` row), and the club row is the row a team search shows. Give `--move` again for each player. Moves and `--set` changes go into one new file, and the moves come first.
+
+A move takes the player out of every club squad and first team that holds him, and puts him in the first free place of the new club's squad. It changes his contract and his staff record to the new club, takes him off the transfer and loan lists, and clears his squad status. His fluency, wage and contract dates stay as they are, and so do national team squads and the rest of the save.
+
+The app refuses a move, and writes no file, in these cases:
+
+- The new club's squad holds the player already. The game would list him twice, and the next match would stop with the `match_man..cpp 1225` box.
+- He plays for the new club already, or its squad is full (50 places).
+- The club is a national team or has no nation.
+- He is not a player, or he is also his club's manager, assistant manager or a coach.
+- He has no club, no contract, two contracts, or a loan.
+- The game has an offer, a decision or a promise of squad status open for him. Move him once the game has settled it.
+- His staff record and his contract name different clubs, and he is not a reserve at his club's linked side.
+
+A transfer that the game has agreed but not yet made is in a part of the save that the schema file does not describe, so the app cannot see it. The game still makes such a transfer on its date. A move leaves the date he joined his club as it was, because the schema file gives no game date for a save.
 
 ## Search
 

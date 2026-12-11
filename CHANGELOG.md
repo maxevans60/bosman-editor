@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Edit mode on the command line: `--set` changes players, staff, non-players, clubs, finance balances and contracts, and writes a new save next to yours. Every value is checked against the range the game keeps to, and one refused change stops them all. `--list-edits` lists the fields. Edits need game release 0.8.4 or later.
+- `--move` moves a player to another club. It changes both squads, his contract and his staff record in one new save, and refuses a move that would put him in a squad that holds him already (the cause of the `match_man..cpp 1225` box), a player on loan, and a player with an offer open in the game.
 - The app reads the schema mark that game release 0.8.4 writes into each save, and refuses a save of a schema version it does not read.
 - The built-in schema is now the one of game release 0.8.4.
 
