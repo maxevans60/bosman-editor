@@ -7,7 +7,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
+#include <sstream>
 #include <vector>
 
 #include "scout.h"
@@ -15,6 +17,7 @@
 
 extern "C" {
 #include "files.h"
+#include "search.h"
 }
 
 struct Tour {
@@ -227,5 +230,145 @@ bool tour_frame(ScoutApp &app, const std::string &dir, long frame, std::string &
             shot = Tour::at(shots, (std::string(steps[step].first) + ".bmp").c_str());
         std::free(shots);
     }
+    return true;
+}
+
+// The edit script (BOSMAN_UI_SCRIPT=<file>): the window runs one step of the file every few frames, with the code that
+// the clicks and the typing of Edit mode run, and writes what each step did to <file>.out. tests/ui_edit_test.py
+// checks the window's writes with it, and tools/screenshots.py takes the pictures of the Edit screens with it. Steps:
+//   open <schema.json | built-in> save|database <path>   kind player|staff|team   mode scout|edit   select <row>
+//   type <field> [text]   move <club row>   check   write [path]   writebox   movebox [text]   tab <name>
+//   fields   tip <text>   shot <file.bmp>
+struct Script {
+    std::vector<std::string> lines;
+    size_t next = 0;
+    std::ofstream out;
+    static void step(ScoutApp &a, Script &sc, const std::string &line, std::string &shot);
+};
+
+void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string &shot) {
+    std::istringstream in(line);
+    std::string cmd, rest;
+    in >> cmd;
+    std::getline(in, rest);
+    while (!rest.empty() && rest[0] == ' ')
+        rest.erase(0, 1);
+    std::ostream &o = sc.out;
+    if (cmd.empty() || cmd[0] == '#') {
+        return;
+    } else if (cmd == "open") {
+        std::istringstream r(rest);
+        std::string game, kind, path;
+        r >> game >> kind;
+        std::getline(r, path);
+        while (!path.empty() && path[0] == ' ')
+            path.erase(0, 1);
+        std::snprintf(a.game_, sizeof a.game_, "%s", game == "built-in" ? "" : game.c_str());
+        std::snprintf(a.data_, sizeof a.data_, "%s", path.c_str());
+        a.data_is_save_ = kind == "save";
+        a.open_files();
+        o << (a.opened_ ? "opened " + path : "refused " + a.open_title_ + ": " + a.open_error_) << "\n";
+    } else if (cmd == "mode") {
+        a.mode_ = rest == "edit" && a.opened_ ? 1 : 0;
+        o << "mode " << a.mode_ << "\n";
+    } else if (cmd == "kind") {
+        a.set_kind(search_kind_from_name(rest.c_str()));
+        o << "kind " << a.kind_ << "\n";
+    } else if (cmd == "select") {
+        a.selected_ = std::strtol(rest.c_str(), nullptr, 10);
+        a.drawer_row_ = a.selected_;
+        a.load_form();
+        o << "form " << a.form_.size() << (a.form_error_.empty() ? "" : " " + a.form_error_) << "\n";
+    } else if (cmd == "tab") {
+        static const char *const NAMES[] = {"ability", "attributes", "positions", "contract", "club"};
+        for (int k = 0; k < 5; k++)
+            if (rest == NAMES[k])
+                a.edit_tab_ = k;
+    } else if (cmd == "type") {
+        std::string field = rest.substr(0, rest.find(' ')), text;
+        if (rest.find(' ') != std::string::npos)
+            text = rest.substr(rest.find(' ') + 1);
+        a.load_form();
+        int at = -1;
+        for (int i = 0; i < (int)a.form_.size(); i++)
+            if (field == a.form_[i].field)
+                at = i;
+        if (at < 0) {
+            o << "no field " << field << "\n";
+            return;
+        }
+        a.form_set(at, text);
+        o << "pending " << a.edits_.size() << " invalid " << a.typed_.size() << "\n";
+    } else if (cmd == "move") {
+        a.load_form();
+        a.add_move(std::strtol(rest.c_str(), nullptr, 10));
+        o << "moves " << a.moves_.size() << "\n";
+    } else if (cmd == "check") {
+        if (a.check_edits()) {
+            o << "check ok\n";
+            std::istringstream notes(a.check_notes_);
+            std::string n;
+            while (std::getline(notes, n))
+                o << "note " << n << "\n";
+        } else {
+            o << "check refused " << a.check_error_ << "\n";
+        }
+    } else if (cmd == "write") {
+        if (a.write_edits(rest))
+            o << "written " << a.written_ << "\n";
+        else
+            o << "refused " << a.write_error_ << "\n";
+    } else if (cmd == "writebox") {
+        a.check_edits();
+        std::snprintf(a.write_target_, sizeof a.write_target_, "%s",
+                      rest.empty() ? a.default_target().c_str() : rest.c_str());
+        a.written_.clear();
+        a.write_error_.clear();
+        a.write_open_ = true;
+    } else if (cmd == "movebox") {
+        std::snprintf(a.move_find_, sizeof a.move_find_, "%s", rest.c_str());
+        a.move_open_ = true;
+    } else if (cmd == "close") {
+        a.close_popups_ = true;
+    } else if (cmd == "fields") {
+        a.load_form();
+        for (const edit_field &f : a.form_)
+            o << "field " << f.table << " " << f.row << " " << f.field << " " << f.value << (f.locked[0] ? " locked" : "")
+              << "\n";
+    } else if (cmd == "tip") {
+        theme::forced_tip = rest;
+    } else if (cmd == "shot") {
+        shot = rest;
+    } else {
+        o << "unknown " << cmd << "\n";
+    }
+    o.flush();
+}
+
+bool script_frame(ScoutApp &app, const std::string &file, long frame, std::string &shot) {
+    static Script sc;
+    static bool loaded = false;
+    shot.clear();
+    if (!loaded) {
+        loaded = true;
+        std::ifstream f(file);
+        std::string line;
+        while (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            sc.lines.push_back(line);
+        }
+        sc.out.open(file + ".out");
+    }
+    // A step every fourth frame, after 30 frames in which the window gets its place and its scale on the screen: the
+    // screens settle in between, and a picture shows the frame after the steps.
+    if (frame < 30 || frame % 4 != 0)
+        return true;
+    if (sc.next >= sc.lines.size()) {
+        sc.out << "end\n";
+        sc.out.flush();
+        return false;
+    }
+    Script::step(app, sc, sc.lines[sc.next++], shot);
     return true;
 }

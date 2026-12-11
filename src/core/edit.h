@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#include "dataset.h"
 #include "schema.h"
 
 /* One change: a field of a row of a table, and the new value as the player writes it. */
@@ -49,5 +50,37 @@ void edit_list_fields(FILE *out, const schema *s);
 
 /* Encodes data with the save's run-length code (container.h). out must hold 2 * size bytes. Returns the bytes used. */
 size_t rle_encode(const unsigned char *data, size_t size, unsigned char *out);
+
+/* ---- For the window (src/ui/edit_draw.cpp): the same rules and checks as --set and --move ---- */
+
+enum { EDIT_NUMBER, EDIT_RATING, EDIT_DATE };
+
+/* A field that Edit mode changes, of one row, with its rule and its value now. */
+typedef struct {
+    char table[48]; /* as edit_change takes it */
+    long row;
+    char field[48];
+    int kind;           /* EDIT_NUMBER, EDIT_RATING (the rating the game shows) or EDIT_DATE (YYYY-MM-DD) */
+    long long min, max; /* a number or a rating: the values; a date: the most years after the start */
+    int none;           /* "none" is a value too */
+    char value[64];     /* the value now, as --set takes it; "" for no date */
+    char rule[200];     /* the values the game accepts, in words */
+    char locked[200];   /* not "": the field cannot change here, and why */
+} edit_field;
+
+/* The fields that Edit mode changes for a row of a search of kind (search.h): a player or a staff member (a row of
+ * staff, with his player or non-player record and, in a save, his contract) or a team (a row of club, with its
+ * finance in a save). Returns 0 with the fields in out (the caller frees), or 1 with a message in err. */
+int edit_fields(dataset *d, int kind, long row, edit_field **out, int *count, char *err, size_t err_size);
+
+/* Runs every check of edit_save (database 0, in_path a save) or edit_database (database 1, in_path a folder) on the
+ * changes and moves, and writes nothing. Returns 0 with the lines the write would print in notes (the caller frees),
+ * or 1 with the message the write would give in err. */
+int edit_check(const schema *s, const char *in_path, int database, const edit_change *changes, int count,
+               const edit_move *moves, int move_count, char **notes, char *err, size_t err_size);
+
+/* The new file (database 0) or folder (database 1) that edit_save or edit_database writes when given no out path, or
+ * NULL with a message in err. The caller frees. */
+char *edit_default_out(const char *in_path, int database, char *err, size_t err_size);
 
 #endif

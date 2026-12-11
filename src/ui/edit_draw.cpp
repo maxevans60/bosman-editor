@@ -1,0 +1,787 @@
+// The screens of Edit mode in look A (theme.h): the edit form in the drawer, the list of changes in the sidebar, Check
+// and Write in the toolbar, the move to another club and the write box. The form takes its fields, rules and values
+// from the core (edit_fields), and every check and write is the core's (edit_check, edit_save, edit_database), so the
+// window writes only what --set and --move would write.
+// Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "draw_util.h"
+#include "imgui.h"
+#include "labels.h"
+#include "scout.h"
+#include "scout_util.h"
+#include "theme.h"
+
+extern "C" {
+#include "edit.h"
+#include "search.h"
+}
+
+using namespace theme;
+using namespace draw;
+
+static const char *const CONTRACTS = "contract.dat/contracts";
+
+// The tabs of the form, and which tab a field goes in.
+enum { TAB_ABILITY, TAB_ATTRIBUTES, TAB_POSITIONS, TAB_CONTRACT, TAB_CLUB };
+
+static bool is_position(const char *name) {
+    static const char *const P[] = {"goalkeeper", "sweeper", "defender", "defensive_midfielder", "midfielder",
+                                    "attacking_midfielder", "attacker", "wing_back", "right_side", "left_side",
+                                    "centre", "free_role", nullptr};
+    for (int i = 0; P[i]; i++)
+        if (std::strcmp(P[i], name) == 0)
+            return true;
+    return false;
+}
+
+static int tab_of(const edit_field &f) {
+    std::string t = f.table, n = f.field;
+    if (t == "club" || t == "finance")
+        return TAB_CLUB;
+    if (t == CONTRACTS || n == "value" || n == "wage" || n == "contract_end")
+        return TAB_CONTRACT;
+    if (n == "current_ability" || n == "potential_ability" || n.find("reputation") != std::string::npos)
+        return TAB_ABILITY;
+    if (is_position(f.field))
+        return TAB_POSITIONS;
+    return TAB_ATTRIBUTES;
+}
+
+std::string ScoutApp::field_key(const edit_field &f) const {
+    return std::string(f.table) + "|" + std::to_string(f.row) + "|" + f.field;
+}
+
+std::string ScoutApp::field_label(const edit_field &f) const {
+    std::string t = f.table, n = f.field;
+    bool database = opened_ && !opened_->d.is_save;
+    if (t == CONTRACTS)
+        return column_label(("contract." + n).c_str());
+    if (n == "unknown_07f")
+        return "Training facilities";
+    if (t == "finance" && n == "balance")
+        return "Bank balance";
+    if (database && t == "staff" && n == "wage")
+        return "Wage";
+    if (database && t == "staff" && n == "contract_end")
+        return "Contract ends";
+    return column_label(f.field);
+}
+
+const char *ScoutApp::field_tip(const edit_field &f) const {
+    std::string t = f.table, n = f.field;
+    bool database = opened_ && !opened_->d.is_save;
+    if (t == CONTRACTS)
+        return column_tip(("contract." + n).c_str());
+    if (n == "unknown_07f")
+        return "The club's training facilities";
+    if (t == "finance" && n == "balance")
+        return "Money the club holds, in pounds. Below 0 is a debt";
+    if (database && t == "staff" && n == "wage")
+        return "Wage a week in pounds. A new game makes the first contract from it";
+    if (database && t == "staff" && n == "contract_end")
+        return "A new game makes the first contract end from it";
+    return column_tip(f.field);
+}
+
+// The form
+
+void ScoutApp::load_form() {
+    long row = selected_ >= 0 ? selected_ : drawer_row_;
+    if (row == form_row_ && kind_ == form_kind_)
+        return;
+    form_.clear();
+    form_error_.clear();
+    form_row_ = row;
+    form_kind_ = kind_;
+    if (!opened_ || row < 0)
+        return;
+    edit_field *fields = nullptr;
+    int count = 0;
+    char err[512];
+    if (edit_fields(&opened_->d, kind_, row, &fields, &count, err, sizeof err)) {
+        form_error_ = err;
+        return;
+    }
+    form_.assign(fields, fields + count);
+    std::free(fields);
+}
+
+// Whether text is a value the field takes, from the rule the core gives (edit_fields). The core checks again, with
+// the checks across fields, before any write.
+bool ScoutApp::form_valid(const edit_field &f, const std::string &text, std::string &why) const {
+    why = f.rule;
+    if (f.locked[0]) {
+        why = f.locked;
+        return false;
+    }
+    if (f.kind == EDIT_DATE) {
+        static const int MONTHS[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        if (text.size() != 10 || text[4] != '-' || text[7] != '-') {
+            why = "A date as YYYY-MM-DD\n" + why;
+            return false;
+        }
+        for (int i = 0; i < 10; i++)
+            if (i != 4 && i != 7 && (text[i] < '0' || text[i] > '9')) {
+                why = "A date as YYYY-MM-DD\n" + why;
+                return false;
+            }
+        int y = std::atoi(text.c_str()), m = std::atoi(text.c_str() + 5), d = std::atoi(text.c_str() + 8);
+        bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        if (m < 1 || m > 12 || d < 1 || d > MONTHS[m - 1] + (m == 2 && leap)) {
+            why = "There is no such day\n" + why;
+            return false;
+        }
+        return true;
+    }
+    if (f.none && text == "none")
+        return true;
+    size_t i = text[0] == '-' ? 1 : 0;
+    if (text.size() <= i || text.size() > 19)
+        return false;
+    for (size_t k = i; k < text.size(); k++)
+        if (text[k] < '0' || text[k] > '9')
+            return false;
+    long long v = std::strtoll(text.c_str(), nullptr, 10);
+    return v >= f.min && v <= f.max;
+}
+
+void ScoutApp::form_set(int i, const std::string &typed) {
+    const edit_field &f = form_[i];
+    std::string text = trim(typed.c_str()), key = field_key(f), why;
+    auto at = std::find_if(edits_.begin(), edits_.end(), [&](const Pending &p) {
+        return p.table == f.table && p.row == f.row && p.field == f.field;
+    });
+    if (at != edits_.end())
+        edits_.erase(at);
+    typed_.erase(key);
+    edit_generation_++;
+    if (text == f.value)
+        return;
+    if (!form_valid(f, text, why)) {
+        typed_[key] = typed;
+        return;
+    }
+    Pending p;
+    p.table = f.table;
+    p.row = f.row;
+    p.field = f.field;
+    p.value = text;
+    p.who = row_label(form_row_);
+    p.label = field_label(f);
+    p.before = f.value;
+    edits_.push_back(p);
+}
+
+void ScoutApp::add_move(long club) {
+    long row = form_row_;
+    if (row < 0 || !opened_)
+        return;
+    moves_.erase(std::remove_if(moves_.begin(), moves_.end(), [&](const PendingMove &m) { return m.staff == row; }),
+                 moves_.end());
+    PendingMove m;
+    m.staff = row;
+    m.club = club;
+    m.who = row_label(row);
+    char label[256] = "";
+    int clubs = dataset_find_table(&opened_->d, "club");
+    if (clubs >= 0)
+        dataset_label(&opened_->d, clubs, club, label, sizeof label);
+    m.to = label[0] ? label : "club " + std::to_string(club);
+    moves_.push_back(m);
+    edit_generation_++;
+}
+
+void ScoutApp::drop_edits() {
+    edits_.clear();
+    moves_.clear();
+    typed_.clear();
+    form_.clear();
+    form_row_ = -1;
+    form_kind_ = -1;
+    check_notes_.clear();
+    check_error_.clear();
+    checked_ok_ = false;
+    checked_generation_ = -1;
+    edit_generation_++;
+}
+
+std::vector<edit_change> ScoutApp::change_list() const {
+    std::vector<edit_change> out;
+    for (const Pending &p : edits_)
+        out.push_back(edit_change{p.table.c_str(), p.row, p.field.c_str(), p.value.c_str()});
+    return out;
+}
+
+std::vector<edit_move> ScoutApp::move_list() const {
+    std::vector<edit_move> out;
+    for (const PendingMove &m : moves_)
+        out.push_back(edit_move{m.staff, m.club});
+    return out;
+}
+
+bool ScoutApp::check_edits() {
+    check_notes_.clear();
+    check_error_.clear();
+    checked_ok_ = false;
+    checked_generation_ = edit_generation_;
+    if (!opened_)
+        return false;
+    if (!typed_.empty()) {
+        check_error_ = std::to_string(typed_.size()) + (typed_.size() == 1 ? " value is" : " values are") +
+                       " not one the field takes. Correct or clear the red fields.";
+        return false;
+    }
+    if (edits_.empty() && moves_.empty()) {
+        check_error_ = "No changes yet.";
+        return false;
+    }
+    std::vector<edit_change> c = change_list();
+    std::vector<edit_move> m = move_list();
+    char err[2048];
+    char *notes = nullptr;
+    std::string path = trim(data_);
+    if (edit_check(&opened_->s, path.c_str(), !opened_->d.is_save, c.data(), (int)c.size(), m.data(), (int)m.size(),
+                   &notes, err, sizeof err)) {
+        check_error_ = err;
+        return false;
+    }
+    check_notes_ = notes ? notes : "";
+    std::free(notes);
+    checked_ok_ = true;
+    return true;
+}
+
+std::string ScoutApp::default_target() const {
+    if (!opened_)
+        return std::string();
+    char err[1024];
+    std::string path = trim(data_);
+    char *out = edit_default_out(path.c_str(), !opened_->d.is_save, err, sizeof err);
+    std::string t = out ? out : "";
+    std::free(out);
+    return t;
+}
+
+bool ScoutApp::write_edits(const std::string &target) {
+    written_.clear();
+    write_error_.clear();
+    if (!opened_)
+        return false;
+    if (!typed_.empty() || (edits_.empty() && moves_.empty())) {
+        write_error_ = typed_.empty() ? "No changes yet." : "Correct or clear the red fields first.";
+        return false;
+    }
+    if (!opened_->d.is_save && !moves_.empty()) {
+        // As --move with --database: a database takes no moves.
+        write_error_ = "Edit mode does not move players in a database.";
+        return false;
+    }
+    std::vector<edit_change> c = change_list();
+    std::vector<edit_move> m = move_list();
+    char written[4200] = "", err[2048] = "";
+    std::string path = trim(data_), out = trim(target.c_str());
+    int failed = opened_->d.is_save
+                     ? edit_save(&opened_->s, path.c_str(), out.empty() ? nullptr : out.c_str(), c.data(),
+                                 (int)c.size(), m.data(), (int)m.size(), nullptr, written, sizeof written, err,
+                                 sizeof err)
+                     : edit_database(&opened_->s, path.c_str(), out.empty() ? nullptr : out.c_str(), c.data(),
+                                     (int)c.size(), nullptr, written, sizeof written, err, sizeof err);
+    if (failed) {
+        write_error_ = err;
+        return false;
+    }
+    written_ = written;
+    // The changes are in the new file now. The open file keeps its values: the form shows them again.
+    edits_.clear();
+    moves_.clear();
+    typed_.clear();
+    form_row_ = -1;
+    checked_generation_ = -1;
+    edit_generation_++;
+    return true;
+}
+
+// The toolbar's Check and Write
+
+void ScoutApp::draw_edit_toolbar(float check_x, float write_x, float y) {
+    bool any = !edits_.empty() || !moves_.empty();
+    ImGui::SetCursorScreenPos(ImVec2(check_x, y));
+    if (button(ICON_CIRCLE_CHECK, "Check", any))
+        check_edits();
+    tip("Run every check of the write on the changes\nNothing is written");
+    ImGui::SetCursorScreenPos(ImVec2(write_x, y));
+    bool save = opened_->d.is_save;
+    if (button(ICON_PENCIL, save ? "Write new save" : "Write new database", any, true)) {
+        check_edits();
+        std::snprintf(write_target_, sizeof write_target_, "%s", default_target().c_str());
+        written_.clear();
+        write_error_.clear();
+        write_open_ = true;
+    }
+    tip(save ? "Write the changes to a new save\nThis save stays as it is"
+             : "Write the changes to a new database folder, which the game lists as a custom database\n"
+               "This database stays as it is");
+}
+
+// The sidebar's list of changes
+
+void ScoutApp::draw_changes() {
+    float w = ImGui::GetContentRegionAvail().x;
+    ImGui::Dummy(ImVec2(0, 20));
+    ImVec2 h = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(h.x + 8.0f, h.y + 6.0f));
+    heading("CHANGES");
+    size_t n = edits_.size() + moves_.size();
+    if (n) {
+        std::string count = std::to_string(n);
+        ImVec2 m = measure(fonts.small, count.c_str());
+        put(fonts.small, ImVec2(h.x + w - 22.0f - m.x, h.y + 6.0f), ACC, count.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(h.x + w - 22.0f + 4.0f, h.y + 4.0f));
+        if (bare_icon("##drop all", ICON_TRASH, FAINT, 18.0f)) {
+            edits_.clear();
+            moves_.clear();
+            typed_.clear();
+            edit_generation_++;
+        }
+        tip("Drop every change");
+    }
+    ImGui::SetCursorScreenPos(ImVec2(h.x, h.y + 28.0f));
+    if (!n) {
+        ImGui::SetCursorScreenPos(ImVec2(h.x + 8.0f, h.y + 30.0f));
+        text(fonts.small, FAINT, "None yet");
+        ImGui::Dummy(ImVec2(0, 4));
+        return;
+    }
+    int drop = -1, drop_move = -1;
+    auto line = [&](int id, const std::string &who, const std::string &what, const std::string &tip_text) {
+        ImGui::PushID(id);
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        bool hover = ImGui::IsMouseHoveringRect(at, ImVec2(at.x + w, at.y + 38.0f));
+        if (hover)
+            ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + w, at.y + 38.0f), HOVER, 6.0f);
+        ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f, at.y + 3.0f));
+        clipped(fonts.body, INK2, who.c_str(), at.x + w - 28.0f);
+        ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f, at.y + 20.0f));
+        clipped(fonts.small, MUTE, what.c_str(), at.x + w - 28.0f);
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy(ImVec2(w - 26.0f, 38.0f));
+        tip(tip_text.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(at.x + w - 24.0f, at.y + 9.0f));
+        bool x = bare_icon("##drop", ICON_X, FAINT);
+        tip("Drop this change");
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + 38.0f));
+        ImGui::Dummy(ImVec2(0, 0));
+        ImGui::PopID();
+        return x;
+    };
+    for (int i = 0; i < (int)moves_.size(); i++) {
+        const PendingMove &m = moves_[i];
+        if (line(10000 + i, m.who, "Moves to " + m.to, "staff " + std::to_string(m.staff) + " to club " +
+                                                            std::to_string(m.club)))
+            drop_move = i;
+    }
+    for (int i = 0; i < (int)edits_.size(); i++) {
+        const Pending &p = edits_[i];
+        std::string before = p.before.empty() ? "-" : p.before;
+        if (line(i, p.who, p.label + "  " + before + " \xE2\x86\x92 " + p.value,
+                 p.table + " " + std::to_string(p.row) + " " + p.field + "=" + p.value))
+            drop = i;
+    }
+    if (drop >= 0) {
+        edits_.erase(edits_.begin() + drop);
+        edit_generation_++;
+    }
+    if (drop_move >= 0) {
+        moves_.erase(moves_.begin() + drop_move);
+        edit_generation_++;
+    }
+}
+
+// The drawer: the form
+
+void ScoutApp::draw_edit_field(int i, float w) {
+    const edit_field &f = form_[i];
+    std::string key = field_key(f), shown = f.value, why;
+    bool changed = false, bad = false;
+    for (const Pending &p : edits_)
+        if (p.table == f.table && p.row == f.row && p.field == f.field) {
+            shown = p.value;
+            changed = true;
+        }
+    auto t = typed_.find(key);
+    if (t != typed_.end()) {
+        shown = t->second;
+        bad = true;
+    }
+    form_valid(f, f.value, why);
+    ImGui::PushID(key.c_str());
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    const float H = 28.0f;
+    // One width for the boxes of a column: the two columns of attributes and positions take two digits.
+    bool date = f.kind == EDIT_DATE;
+    float box = w > 250.0f ? 118.0f : date ? 104.0f : 46.0f;
+    std::string label = field_label(f);
+    float ty = at.y + (H - fsize(fonts.body)) * 0.5f;
+    ImGui::SetCursorScreenPos(ImVec2(at.x, ty));
+    clipped(fonts.body, f.locked[0] ? FAINT : INK2, label.c_str(), at.x + w - box - (changed ? 54.0f : 8.0f));
+    ImGui::SetCursorScreenPos(at);
+    ImGui::Dummy(ImVec2(w - box - 8.0f, H));
+    {
+        const char *meaning = field_tip(f);
+        std::string tt = meaning ? std::string(meaning) : label;
+        tt += "\n" + std::string(f.locked[0] ? f.locked : f.rule);
+        tip(tt.c_str());
+    }
+    float bx = at.x + w - box;
+    if (changed && f.value[0] && !bad) {
+        std::string was = f.value;
+        float ww = measure(fonts.small, was.c_str()).x;
+        put(fonts.small, ImVec2(bx - 8.0f - ww, at.y + (H - fsize(fonts.small)) * 0.5f), FAINT, was.c_str());
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        float my = at.y + H * 0.5f;
+        dl->AddLine(ImVec2(bx - 8.0f - ww, my), ImVec2(bx - 8.0f, my), FAINT);
+    }
+    if (f.locked[0]) {
+        ImVec2 b0(bx, at.y + 2.0f), b1(bx + box, at.y + H - 2.0f);
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(b0, b1, HEAD_BG, 6.0f);
+        put(fonts.small, ImVec2(b0.x + 6.0f, b0.y + (H - 4.0f - fsize(fonts.small)) * 0.5f), FAINT, ICON_LOCK);
+        ImGui::SetCursorScreenPos(ImVec2(b0.x + 22.0f, b0.y + (H - 4.0f - fsize(fonts.body)) * 0.5f));
+        clipped(fonts.body, FAINT, shown.c_str(), b1.x - 4.0f);
+        ImGui::SetCursorScreenPos(b0);
+        ImGui::Dummy(ImVec2(box, H - 4.0f));
+        tip(f.locked);
+    } else {
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%s", shown.c_str());
+        ImGui::SetCursorScreenPos(ImVec2(bx, at.y + 2.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 4));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Border, v4(bad ? RED : changed ? ACC : LINE));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, v4(bad ? RED_SOFT : changed ? ACC_SOFT : PANE));
+        ImGui::PushFont(fonts.body);
+        ImGui::SetNextItemWidth(box);
+        if (ImGui::InputText("##v", buf, sizeof buf, ImGuiInputTextFlags_AutoSelectAll))
+            form_set(i, buf);
+        ImGui::PopFont();
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(3);
+        std::string tt = bad ? std::string("Not a value this field takes\n") + why
+                             : changed ? "Was " + std::string(f.value[0] ? f.value : "none") + "\n" + f.rule
+                                       : std::string(f.rule);
+        tip(tt.c_str());
+    }
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + H + 2.0f));
+    ImGui::Dummy(ImVec2(0, 0));
+    ImGui::PopID();
+}
+
+void ScoutApp::draw_edit_drawer() {
+    load_form();
+    long row = form_row_;
+    bool people = kind_ != SEARCH_TEAM;
+    bool save = opened_->d.is_save;
+    float w = ImGui::GetContentRegionAvail().x;
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+
+    // The heading: name, club and close.
+    std::string name = row_label(row);
+    std::string sub = people ? value_text("club", row) : value_text("division", row);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, at.y + 12.0f));
+    ImGui::PushTextWrapPos(at.x + w - 50.0f - ImGui::GetWindowPos().x);
+    text(fonts.title, INK, name.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, ImGui::GetCursorScreenPos().y + 2.0f));
+    text(fonts.body, MUTE, sub.empty() ? "-" : sub.c_str());
+    float y = ImGui::GetCursorScreenPos().y + 10.0f;
+    ImGui::SetCursorScreenPos(ImVec2(at.x + w - 16.0f - 28.0f, at.y + 12.0f));
+    if (icon_button("##close", ICON_X)) {
+        selected_ = -1;
+        ImGui::SetCursorScreenPos(at);
+        return;
+    }
+    tip("Close\nEsc");
+    dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
+
+    // The tabs that have fields.
+    static const char *const TAB_NAMES[] = {"Ability", "Attributes", "Positions", "Contract", "Club"};
+    bool has[5] = {false, false, false, false, false};
+    for (const edit_field &f : form_)
+        has[tab_of(f)] = true;
+    if (people && save)
+        has[TAB_CONTRACT] = true; // the move is there
+    std::vector<int> shown_tabs;
+    for (int k = 0; k < 5; k++)
+        if (has[k])
+            shown_tabs.push_back(k);
+    if (shown_tabs.empty()) {
+        ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, y + 14.0f));
+        ImGui::PushTextWrapPos(at.x + w - 16.0f - ImGui::GetWindowPos().x);
+        text(fonts.body, form_error_.empty() ? MUTE : RED,
+             form_error_.empty() ? "Edit mode changes nothing of this row." : form_error_.c_str());
+        ImGui::PopTextWrapPos();
+        return;
+    }
+    if (std::find(shown_tabs.begin(), shown_tabs.end(), edit_tab_) == shown_tabs.end())
+        edit_tab_ = shown_tabs[0];
+    std::vector<const char *> names;
+    int on = 0;
+    for (size_t k = 0; k < shown_tabs.size(); k++) {
+        names.push_back(TAB_NAMES[shown_tabs[k]]);
+        if (shown_tabs[k] == edit_tab_)
+            on = (int)k;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, y));
+    int t = tabs("edit tabs", names.data(), nullptr, (int)names.size(), on);
+    if (t >= 0)
+        edit_tab_ = shown_tabs[t];
+    y += 32.0f;
+    dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
+    ImGui::SetCursorScreenPos(ImVec2(at.x, y + 1.0f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 6));
+    ImGui::BeginChild("##edit form", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+    float fw = ImGui::GetContentRegionAvail().x;
+    std::vector<int> list;
+    for (int i = 0; i < (int)form_.size(); i++)
+        if (tab_of(form_[i]) == edit_tab_)
+            list.push_back(i);
+    auto two_columns = [&](const std::vector<int> &items) {
+        float half = (fw - 20.0f) * 0.5f;
+        ImVec2 g0 = ImGui::GetCursorScreenPos();
+        int rows = ((int)items.size() + 1) / 2;
+        for (int k = 0; k < (int)items.size(); k++) {
+            ImGui::SetCursorScreenPos(ImVec2(g0.x + (float)(k % 2) * (half + 20.0f), g0.y + (float)(k / 2) * 30.0f));
+            draw_edit_field(items[k], half);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(g0.x, g0.y + (float)rows * 30.0f));
+        ImGui::Dummy(ImVec2(0, 0));
+    };
+    if (edit_tab_ == TAB_ATTRIBUTES) {
+        // In the groups of the Scout drawer, across, then down.
+        for (int g = -1; g < ATTR_GROUP_COUNT; g++) {
+            std::vector<int> items;
+            for (int i : list)
+                if (attr_group_of(form_[i].field) == g)
+                    items.push_back(i);
+            if (items.empty())
+                continue;
+            ImGui::Dummy(ImVec2(0, 8));
+            heading(g < 0 ? "Other" : ATTR_GROUPS[g].title, g >= 0 && ATTR_GROUPS[g].hidden ? ICON_EYE_OFF : nullptr);
+            if (g >= 0 && ATTR_GROUPS[g].hidden)
+                tip("The game uses these but never shows them");
+            ImGui::Dummy(ImVec2(0, 4));
+            two_columns(items);
+        }
+    } else if (edit_tab_ == TAB_POSITIONS) {
+        ImGui::Dummy(ImVec2(0, 8));
+        heading("Positions");
+        tip(save ? "How well he plays each position and side, 1 to 20" : "1 to 20. 0 in a database means random");
+        ImGui::Dummy(ImVec2(0, 4));
+        two_columns(list);
+    } else {
+        ImGui::Dummy(ImVec2(0, 8));
+        for (int i : list)
+            draw_edit_field(i, fw);
+    }
+    if (edit_tab_ == TAB_CONTRACT && people) {
+        // The move to another club: a save only.
+        ImGui::Dummy(ImVec2(0, 14));
+        heading("Club");
+        ImGui::Dummy(ImVec2(0, 6));
+        const PendingMove *move = nullptr;
+        for (const PendingMove &m : moves_)
+            if (m.staff == row)
+                move = &m;
+        std::string now = value_text("club", row);
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        put(fonts.body, ImVec2(p.x, p.y + 6.0f), INK2, move ? ("Moves to " + move->to).c_str()
+                                                            : (now.empty() ? "No club" : now.c_str()));
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 30.0f));
+        bool can = save && kind_ == SEARCH_PLAYER;
+        if (button(ICON_ARROW_UP, "Move to another club", can)) {
+            move_find_[0] = 0;
+            move_open_ = true;
+        }
+        tip(!save ? "A database takes no moves in this version. Move him in a save of the new game"
+            : kind_ != SEARCH_PLAYER ? "Only players move"
+                                     : "Takes him out of his squad and into the new club's squad, with his contract");
+        if (move) {
+            ImGui::SameLine(0, 8);
+            if (button(nullptr, "Keep him here")) {
+                long staff = move->staff;
+                moves_.erase(std::remove_if(moves_.begin(), moves_.end(),
+                                            [&](const PendingMove &m) { return m.staff == staff; }),
+                             moves_.end());
+                edit_generation_++;
+            }
+            tip("Drop the move");
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 14));
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    draw_move_popup();
+}
+
+// The move: a club from a team search by name
+
+void ScoutApp::draw_move_popup() {
+    if (move_open_) {
+        ImGui::OpenPopup("Move to another club##modal");
+        move_open_ = false;
+    }
+    ImGui::SetNextWindowSize(ImVec2(440, 0));
+    if (!begin_modal("Move to another club##modal"))
+        return;
+    std::string who = row_label(form_row_);
+    text(fonts.body, MUTE, who.c_str());
+    ImGui::Spacing();
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    search_box("##club find", "Find a club by name", move_find_, sizeof move_find_, 400.0f);
+    ImGui::Spacing();
+    // The clubs, from a team search with the core, as the Teams list finds them.
+    search s{};
+    search_column *cols = nullptr;
+    int count = 0;
+    search_result r{};
+    char err[512];
+    bool ok = search_open(&s, &opened_->d, SEARCH_TEAM, err, sizeof err) == 0 &&
+              search_columns_parse(&s, "name,nation,division", &cols, &count, err, sizeof err) == 0;
+    std::string find = trim(move_find_);
+    search_filter filter{};
+    bool filtered = false;
+    if (ok && !find.empty()) {
+        std::string w = "name~" + find;
+        filtered = search_filter_parse(&s, w.c_str(), &cols, &count, &filter, err, sizeof err) == 0;
+    }
+    if (ok)
+        ok = search_run(&s, cols, count, filtered ? &filter : nullptr, filtered ? 1 : 0, "-reputation", 60, &r, err,
+                        sizeof err) == 0;
+    long chosen = -1;
+    ImGui::BeginChild("##clubs", ImVec2(400, 300), ImGuiChildFlags_Borders);
+    if (ok) {
+        for (long k = 0; k < r.row_count; k++) {
+            search_value v[3];
+            char t[3][256];
+            for (int c = 0; c < 3; c++) {
+                search_value_get(&s, &cols[c], r.rows[k], &v[c]);
+                search_value_text(&v[c], t[c], sizeof t[c]);
+                search_value_free(&v[c]);
+            }
+            ImGui::PushID((int)k);
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##club", false, 0, ImVec2(0, 34.0f)))
+                chosen = r.rows[k];
+            put(fonts.body, ImVec2(p.x + 6.0f, p.y + 2.0f), INK, t[0]);
+            std::string more = std::string(t[1]) + (t[2][0] ? "  \xC2\xB7  " : "") + t[2];
+            put(fonts.small, ImVec2(p.x + 6.0f, p.y + 18.0f), MUTE, more.c_str());
+            ImGui::PopID();
+        }
+        if (r.row_count == 0)
+            text(fonts.body, FAINT, "No club has this name");
+    } else {
+        text(fonts.small, RED, err);
+    }
+    ImGui::EndChild();
+    if (ok)
+        search_result_free(&r);
+    if (filtered)
+        search_filter_free(&filter);
+    search_columns_free(cols, count);
+    ImGui::Spacing();
+    if (button(nullptr, "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        ImGui::CloseCurrentPopup();
+    if (chosen >= 0) {
+        add_move(chosen);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+// The write box: the check, the new file's name, what the write changes, then what it wrote
+
+void ScoutApp::draw_write_modal() {
+    if (write_open_) {
+        ImGui::OpenPopup("###write modal");
+        write_open_ = false;
+    }
+    bool save = opened_ && opened_->d.is_save;
+    ImGui::SetNextWindowSize(ImVec2(560, 0));
+    if (!begin_modal(save ? "Write the edited save###write modal" : "Write the edited database###write modal"))
+        return;
+    if (!written_.empty()) {
+        std::string body = written_ + (save ? "\nLoad it in the game as any other save." :
+                                              "\nThe game lists it as a custom database when you start a new game.");
+        callout(false, save ? "New save written" : "New database written", body.c_str());
+        ImGui::Spacing();
+        ImGui::Spacing();
+        if (button(nullptr, save ? "Open the new save" : "Open the new database", true, true)) {
+            std::snprintf(data_, sizeof data_, "%s", written_.c_str());
+            written_.clear();
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            int keep = mode_;
+            open_files();
+            mode_ = opened_ ? keep : 0;
+            return;
+        }
+        ImGui::SameLine(0, 8);
+        if (button(nullptr, "Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            written_.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        return;
+    }
+    if (!checked_ok_ || !write_error_.empty()) {
+        const std::string &why = !write_error_.empty() ? write_error_ : check_error_;
+        callout(true, "The changes cannot be written", why.c_str());
+        ImGui::Spacing();
+        text(fonts.small, MUTE, "Nothing was written.");
+        ImGui::Spacing();
+        if (button(nullptr, "Close", true, true) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            write_error_.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        return;
+    }
+    text(fonts.small, MUTE, save ? "New file" : "New folder");
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9, 6));
+    ImGui::SetNextItemWidth(520);
+    ImGui::InputText("##target", write_target_, sizeof write_target_);
+    ImGui::PopStyleVar();
+    tip(save ? "The game finds saves in its save folder" : "The game lists the folders of its Databases folder");
+    ImGui::Spacing();
+    size_t n = edits_.size() + moves_.size();
+    std::string what = std::to_string(n) + (n == 1 ? " change" : " changes") + ", checked";
+    text(fonts.small, MUTE, what.c_str());
+    ImGui::BeginChild("##notes", ImVec2(520, std::min(240.0f, 26.0f + 17.0f * (float)std::count(check_notes_.begin(),
+                                                                                               check_notes_.end(),
+                                                                                               '\n'))),
+                      ImGuiChildFlags_Borders);
+    ImGui::PushFont(fonts.mono);
+    ImGui::PushStyleColor(ImGuiCol_Text, v4(INK2));
+    ImGui::TextUnformatted(check_notes_.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::EndChild();
+    ImGui::Spacing();
+    text(fonts.small, MUTE, save ? "This save stays as it is." : "This database stays as it is.");
+    int a = modal_buttons("Write", "Cancel");
+    if (a == 1)
+        write_edits(write_target_);
+    else if (a == 2)
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}

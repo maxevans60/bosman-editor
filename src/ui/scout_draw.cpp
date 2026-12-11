@@ -13,6 +13,7 @@
 #include "labels.h"
 #include "scout.h"
 #include "scout_util.h"
+#include "draw_util.h"
 #include "theme.h"
 
 extern "C" {
@@ -28,221 +29,7 @@ using namespace theme;
 #define SHORTCUT "Ctrl+"
 #endif
 
-static const float TOP = 44.0f, SIDE = 268.0f, DRAWER = 384.0f, BAR = 48.0f, STATUS = 28.0f;
-
-// Text drawn with a font of its own, as theme.cpp does.
-static float fsize(ImFont *f) { return f->FontSize * ImGui::GetIO().FontGlobalScale; }
-static ImVec2 measure(ImFont *f, const char *s) { return f->CalcTextSizeA(fsize(f), FLT_MAX, 0.0f, s); }
-static void put(ImFont *f, ImVec2 at, ImU32 col, const char *s) {
-    ImGui::GetWindowDrawList()->AddText(f, fsize(f), ImVec2(std::floor(at.x), std::floor(at.y)), col, s);
-}
-
-// Text that ends in "..." where it does not fit, from the cursor to max_x.
-static void clipped(ImFont *f, ImU32 col, const char *s, float max_x, bool right = false) {
-    ImGui::PushFont(f);
-    ImVec2 at = ImGui::GetCursorScreenPos(), m = ImGui::CalcTextSize(s);
-    float line = ImGui::GetTextLineHeight();
-    if (right && m.x < max_x - at.x)
-        at.x = max_x - m.x;
-    if (m.x <= max_x - at.x + 1.0f) {
-        put(f, at, col, s);
-    } else {
-        ImGui::PushStyleColor(ImGuiCol_Text, v4(col));
-        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(max_x, at.y + line), max_x, max_x, s,
-                                  nullptr, &m);
-        ImGui::PopStyleColor();
-    }
-    ImGui::Dummy(ImVec2(std::min(m.x, std::max(0.0f, max_x - at.x)), line));
-    ImGui::PopFont();
-}
-
-// A pane: a child window with a white back and its own padding.
-static bool begin_pane(const char *id, ImVec2 size, ImVec2 pad, ImU32 back = PANE, ImGuiWindowFlags flags = 0) {
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, v4(back));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
-    bool open = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding, flags);
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-    return open;
-}
-
-// A line along an edge of the last pane drawn (for borders between panes).
-static void edge_right() {
-    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(b.x - 0.5f, a.y), ImVec2(b.x - 0.5f, b.y), LINE);
-}
-
-// A field of the sidebar's filter rows: a framed box with a text and, for a menu, a chevron. Returns a click.
-static bool field_box(const char *id, const char *s, float w, bool chevron, bool centre, ImU32 ink = INK) {
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    bool pressed = ImGui::InvisibleButton(id, ImVec2(w, 26.0f));
-    float t = anim(ImGui::GetItemID(), ImGui::IsItemHovered());
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 26.0f), PANE, 6.0f);
-    dl->AddRect(at, ImVec2(at.x + w, at.y + 26.0f), mix(LINE, CHECK_LINE, t), 6.0f);
-    float room = w - 14.0f - (chevron ? 16.0f : 0.0f);
-    ImVec2 m = measure(fonts.body, s);
-    float x = centre ? at.x + (w - m.x) * 0.5f : at.x + 7.0f;
-    ImGui::SetCursorScreenPos(ImVec2(x, at.y + (26.0f - fsize(fonts.body)) * 0.5f));
-    clipped(fonts.body, ink, s, at.x + 7.0f + room);
-    ImGui::SetCursorScreenPos(at);
-    ImGui::Dummy(ImVec2(w, 26.0f));
-    if (chevron)
-        put(fonts.small, ImVec2(at.x + w - 20.0f, at.y + (26.0f - fsize(fonts.small)) * 0.5f), FAINT,
-            ICON_CHEVRON_DOWN);
-    return pressed;
-}
-
-// A row of a list in the sidebar: an icon, a name and a count at the right. Returns a click.
-static bool list_row(const char *id, const char *icon, const char *name, const char *count, bool on, float h,
-                     ImFont *font, bool *hovered = nullptr) {
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    float w = ImGui::GetContentRegionAvail().x;
-    bool pressed = ImGui::InvisibleButton(id, ImVec2(w, h));
-    bool hover = ImGui::IsItemHovered();
-    if (hovered)
-        *hovered = hover;
-    float t = anim(ImGui::GetItemID(), hover);
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    if (on)
-        dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), SEL, 6.0f);
-    else if (t > 0.0f)
-        dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), mix(IM_COL32(0xf6, 0xf7, 0xf9, 0), HOVER, t), 6.0f);
-    float y = at.y + (h - fsize(font)) * 0.5f;
-    put(font, ImVec2(at.x + 8.0f, y), on ? ACC : icon == std::string(ICON_BOOKMARK) ? FAINT : MUTE, icon);
-    put(font, ImVec2(at.x + 34.0f, y), on ? ACC : INK2, name);
-    if (count && *count) {
-        ImVec2 m = measure(fonts.small, count);
-        put(fonts.small, ImVec2(at.x + w - 8.0f - m.x, at.y + (h - fsize(fonts.small)) * 0.5f),
-            on ? theme::ACC : FAINT, count);
-    }
-    return pressed;
-}
-
-// A text box with an icon inside at the left, such as "Find by name".
-static bool search_box(const char *id, const char *hint, char *buf, size_t size, float w) {
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(30.0f, 6.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
-    ImGui::SetNextItemWidth(w);
-    bool changed = ImGui::InputTextWithHint(id, hint, buf, size);
-    ImGui::PopStyleVar(2);
-    float h = ImGui::GetItemRectSize().y;
-    put(fonts.small, ImVec2(at.x + 10.0f, at.y + (h - fsize(fonts.small)) * 0.5f), FAINT, ICON_SEARCH);
-    return changed;
-}
-
-// A segmented control: the tabs of a pane, or Scout and Edit.
-static int segmented(const char *id, const char *const *names, const char *const *icons, int count, int on,
-                     const bool *enabled = nullptr, const char *const *tips = nullptr) {
-    ImGui::PushID(id);
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    ImFont *f = fonts.medium;
-    float w = 4.0f;
-    std::vector<float> widths;
-    for (int i = 0; i < count; i++) {
-        float iw = icons && icons[i] ? measure(f, icons[i]).x + 6.0f : 0.0f;
-        widths.push_back(22.0f + iw + measure(f, names[i]).x);
-        w += widths.back();
-    }
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 28.0f), SEG_BG, 7.0f);
-    float x = at.x + 2.0f;
-    int clicked = -1;
-    for (int i = 0; i < count; i++) {
-        bool can = !enabled || enabled[i];
-        ImGui::SetCursorScreenPos(ImVec2(x, at.y + 2.0f));
-        ImGui::PushID(i);
-        if (ImGui::InvisibleButton("##seg", ImVec2(widths[i], 24.0f)) && can)
-            clicked = i;
-        ImGui::PopID();
-        if (tips && tips[i])
-            tip(tips[i]);
-        ImVec2 a(x, at.y + 2.0f), b(x + widths[i], at.y + 26.0f);
-        if (i == on) {
-            dl->AddRectFilled(ImVec2(a.x, a.y + 1.0f), ImVec2(b.x, b.y + 1.0f), IM_COL32(16, 24, 40, 20), 5.0f);
-            dl->AddRectFilled(a, b, PANE, 5.0f);
-            dl->AddRect(a, b, IM_COL32(16, 24, 40, 16), 5.0f);
-        }
-        ImU32 ink = i == on ? INK : can ? MUTE : CHECK_LINE;
-        float tx = x + 11.0f, ty = at.y + (28.0f - fsize(f)) * 0.5f;
-        if (icons && icons[i]) {
-            put(f, ImVec2(tx, ty), ink, icons[i]);
-            tx += measure(f, icons[i]).x + 6.0f;
-        }
-        put(f, ImVec2(tx, ty), ink, names[i]);
-        x += widths[i];
-    }
-    ImGui::SetCursorScreenPos(at);
-    ImGui::Dummy(ImVec2(w, 28.0f));
-    ImGui::PopID();
-    return clicked;
-}
-
-// Underlined tabs, as the drawer's Attributes and All values.
-static int tabs(const char *id, const char *const *names, const char *const *counts, int count, int on) {
-    ImGui::PushID(id);
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    float x = at.x;
-    int clicked = -1;
-    for (int i = 0; i < count; i++) {
-        float w = measure(fonts.medium, names[i]).x;
-        float cw = counts && counts[i] ? measure(fonts.small, counts[i]).x + 10.0f : 0.0f;
-        ImGui::SetCursorScreenPos(ImVec2(x, at.y));
-        ImGui::PushID(i);
-        if (ImGui::InvisibleButton("##tab", ImVec2(w + (cw ? cw + 6.0f : 0.0f), 32.0f)))
-            clicked = i;
-        ImGui::PopID();
-        float ty = at.y + (32.0f - fsize(fonts.medium)) * 0.5f;
-        put(fonts.medium, ImVec2(x, ty), i == on ? INK : MUTE, names[i]);
-        if (cw) {
-            float cx = x + w + 6.0f;
-            dl->AddRectFilled(ImVec2(cx, at.y + 9.0f), ImVec2(cx + cw, at.y + 23.0f), CHIP_BG, 4.0f);
-            put(fonts.small, ImVec2(cx + 5.0f, at.y + (32.0f - fsize(fonts.small)) * 0.5f), FAINT, counts[i]);
-        }
-        if (i == on)
-            dl->AddRectFilled(ImVec2(x, at.y + 30.0f), ImVec2(x + w + (cw ? cw + 6.0f : 0.0f), at.y + 32.0f), INK);
-        x += w + (cw ? cw + 6.0f : 0.0f) + 16.0f;
-    }
-    ImGui::SetCursorScreenPos(at);
-    ImGui::Dummy(ImVec2(x - at.x, 32.0f));
-    ImGui::PopID();
-    return clicked;
-}
-
-// The words of a modal's question and its two buttons. Returns 1 for the first button, 2 for the second, else 0.
-static int modal_buttons(const char *yes, const char *no) {
-    ImGui::Spacing();
-    ImGui::Spacing();
-    int answer = 0;
-    if (button(nullptr, yes, true, true))
-        answer = 1;
-    ImGui::SameLine(0.0f, 8.0f);
-    if (button(nullptr, no) || ImGui::IsKeyPressed(ImGuiKey_Escape))
-        answer = 2;
-    return answer;
-}
-
-static bool begin_modal(const char *name) {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20, 18));
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, v4(PANE));
-    const ImGuiViewport *vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    bool open = ImGui::BeginPopupModal(name, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
-    if (open) {
-        window_shadow(ImGui::GetStyle().PopupRounding);
-        // The name up to "##" is the title.
-        const char *end = std::strstr(name, "##");
-        std::string title(name, end ? (size_t)(end - name) : std::strlen(name));
-        text(fonts.count, INK, title.c_str());
-        ImGui::Spacing();
-    }
-    return open;
-}
+using namespace draw;
 
 // Values
 
@@ -336,9 +123,15 @@ void ScoutApp::draw_topbar() {
     ImGui::SetCursorScreenPos(ImVec2(at.x + 30.0f + measure(fonts.medium, "Bosman Editor").x + 14.0f, at.y));
     static const char *const NAMES[] = {"Scout", "Edit"};
     static const char *const ICONS[] = {ICON_SEARCH, ICON_PENCIL};
-    static const bool CAN[] = {true, false};
-    static const char *const TIPS[] = {nullptr, "Not in this version"};
-    segmented("mode", NAMES, ICONS, 2, 0, CAN, TIPS);
+    const bool can[] = {true, opened_ != nullptr};
+    const char *const tips[] = {"Search and read\nThe file stays as it is",
+                                opened_ ? "Change players, staff and clubs\nThe changes go to a new file"
+                                        : "Open a save or a database to edit it"};
+    int mode = segmented("mode", NAMES, ICONS, 2, editing() ? 1 : 0, can, tips);
+    if (mode >= 0 && mode != mode_) {
+        mode_ = mode;
+        compare_open_ = false;
+    }
 
     // The file and Open at the right.
     if (opened_) {
@@ -348,7 +141,10 @@ void ScoutApp::draw_topbar() {
         std::string name = opened_name_;
         if (builtin_open_)
             name += "  \xC2\xB7  built-in schema " BOSMAN_BUILTIN_GAME_RELEASE;
-        float nw = measure(fonts.body, name.c_str()).x, rw = measure(fonts.small_medium, "Read only").x + 26.0f;
+        const char *chip = editing() ? "Writes a new file" : "Read only";
+        if (editing() && !opened_->d.is_save)
+            chip = "Writes a new folder";
+        float nw = measure(fonts.body, name.c_str()).x, rw = measure(fonts.small_medium, chip).x + 26.0f;
         float fw = 10.0f + 16.0f + 8.0f + nw + 8.0f + rw + 4.0f;
         float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 14.0f;
         ImVec2 f0(right - bw - 8.0f - fw, at.y);
@@ -359,11 +155,13 @@ void ScoutApp::draw_topbar() {
         ImVec2 r0(f0.x + 34.0f + nw + 8.0f, f0.y + 5.0f);
         dl->AddRectFilled(r0, ImVec2(r0.x + rw, r0.y + 18.0f), CHIP_BG, 5.0f);
         float sy = r0.y + (18.0f - fsize(fonts.small_medium)) * 0.5f;
-        put(fonts.small_medium, ImVec2(r0.x + 7.0f, sy), MUTE, ICON_LOCK);
-        put(fonts.small_medium, ImVec2(r0.x + 23.0f, sy), MUTE, "Read only");
+        put(fonts.small_medium, ImVec2(r0.x + 7.0f, sy), editing() ? ACC : MUTE, editing() ? ICON_PENCIL : ICON_LOCK);
+        put(fonts.small_medium, ImVec2(r0.x + 23.0f, sy), editing() ? ACC : MUTE, chip);
         ImGui::SetCursorScreenPos(f0);
         ImGui::Dummy(ImVec2(fw, 28.0f));
-        std::string t = "The app never writes to this file\n" + trim(data_);
+        std::string t = std::string(editing() ? opened_->d.is_save ? "The changes go to a new save. This one stays as it is"
+                                                                      : "The changes go to a new database folder. This one stays as it is"
+                                              : "The app never writes to this file") + "\n" + trim(data_);
         if (builtin_open_)
             t += "\nRead with the built-in schema of Bosman Edition " BOSMAN_BUILTIN_GAME_RELEASE
                  ". No game was chosen.";
@@ -375,7 +173,11 @@ void ScoutApp::draw_topbar() {
             compare_open_ = false;
             selected_ = -1;
             drawer_row_ = -1;
+            drop_edits();
+            mode_ = 0;
         }
+        if (!edits_.empty() || !moves_.empty())
+            tip("Open another file\nThe changes not yet written are dropped");
     }
     ImGui::EndChild();
     ImVec2 b = ImGui::GetItemRectMax();
@@ -556,7 +358,7 @@ void ScoutApp::draw_scout() {
     edge_right();
     ImGui::SameLine(0, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    if (compare_open_ && search_ok_) {
+    if (compare_open_ && search_ok_ && !editing()) {
         char err[512];
         if (search_compare_check(&search_, compare_[0], compare_[1], err, sizeof err) == 0) {
             begin_pane("##compare", ImVec2(0, avail.y), ImVec2(0, 0), PANE,
@@ -605,7 +407,10 @@ void ScoutApp::draw_scout() {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
         begin_pane("##drawer", ImVec2(drawer_w, avail.y), ImVec2(0, 0), PANE, ImGuiWindowFlags_NoScrollbar);
         ImGui::PopStyleVar();
-        draw_drawer();
+        if (editing())
+            draw_edit_drawer();
+        else
+            draw_drawer();
         ImGui::EndChild();
         ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x + 0.5f, at.y), ImVec2(at.x + 0.5f, at.y + avail.y), LINE);
     }
@@ -667,6 +472,9 @@ void ScoutApp::draw_sidebar() {
         ImGui::PopTextWrapPos();
         ImGui::Unindent(8.0f);
     }
+
+    if (editing())
+        draw_changes();
 
     // SAVED SEARCHES
     ImGui::Dummy(ImVec2(0, 20));
@@ -936,7 +744,7 @@ void ScoutApp::draw_toolbar() {
     float rows_w = 16.0f + measure(fonts.medium, "Rows").x + 18.0f + measure(fonts.body, limit_text.c_str()).x;
     float right = at.x + w - 12.0f;
     // Export list: a short list file for the game, from a save's players or staff.
-    bool lists = kind_ != SEARCH_TEAM;
+    bool lists = kind_ != SEARCH_TEAM && !editing();
     bool compact = right - (bw(ICON_DOWNLOAD, "Export CSV") + (lists ? bw(ICON_LIST_CHECKS, "Export list") + 8.0f : 0.0f) +
                             bw(ICON_COMPARE, cmp_full.c_str()) + rows_w + bw(ICON_COLUMNS, "Columns") + 24.0f) <
                    x + 160.0f;
@@ -947,6 +755,11 @@ void ScoutApp::draw_toolbar() {
     float list_w = !lists ? 0.0f : compact ? 28.0f : bw(ICON_LIST_CHECKS, "Export list");
     float cmp_w = bw(ICON_COMPARE, compact ? cmp_short.c_str() : cmp_full.c_str());
     float col_w = compact ? 28.0f : bw(ICON_COLUMNS, "Columns");
+    if (editing()) {
+        // Check and Write take the places of Compare and Export CSV.
+        cmp_w = bw(ICON_CIRCLE_CHECK, "Check");
+        export_w = bw(ICON_PENCIL, opened_->d.is_save ? "Write new save" : "Write new database");
+    }
     float ex = right - export_w, lx = ex - (lists ? 8.0f + list_w : 0.0f), cx = lx - 8.0f - cmp_w,
           rx = cx - 8.0f - rows_w, kx = rx - 8.0f - col_w;
     float find_w = std::min(160.0f, kx - 12.0f - x);
@@ -1033,6 +846,14 @@ void ScoutApp::draw_toolbar() {
             ImGui::EndPopup();
         }
         ImGui::SetCursorScreenPos(ImVec2(cx, y));
+        if (editing()) {
+            // Edit mode: Check and Write take the places of Compare, Export list and Export CSV.
+            draw_edit_toolbar(cx, ex, y);
+            ImGui::EndChild();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y + BAR - 0.5f), ImVec2(at.x + w, at.y + BAR - 0.5f),
+                                                LINE);
+            return;
+        }
         if (button(ICON_COMPARE, cmp.c_str(), ticked_.size() == 2, false, cmp_w)) {
             compare_[0] = ticked_[0];
             compare_[1] = ticked_[1];
@@ -1986,6 +1807,7 @@ void ScoutApp::draw_compare_values() {
 // The questions in a box: replace a saved search, delete one, replace a CSV file, save the search.
 
 void ScoutApp::draw_modals() {
+    draw_write_modal();
     if (ask_save_) {
         ImGui::OpenPopup("Save search##modal");
         ask_save_ = false;

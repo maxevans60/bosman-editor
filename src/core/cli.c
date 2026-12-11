@@ -39,6 +39,8 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --save <file> --set <table> <row> <field>=<value>... [--out <file>]\n"
     "       bosman-editor --schema <...> --save <file> --move <player row> <club row>... [--out <file>]\n"
     "       bosman-editor --schema <...> --database <folder> --set <table> <row> <field>=<value>... [--out <folder>]\n"
+    "       bosman-editor --schema <...> --save <file> | --database <folder> --set ... --move ... --check\n"
+    "       bosman-editor --schema <...> --save <file> | --database <folder> --edit-fields player|staff|team <row>\n"
     "       bosman-editor --schema <...> --list-edits\n"
     "       bosman-editor --find-game | --version\n"
     "\n"
@@ -84,10 +86,14 @@ static const char USAGE[] =
     "                  the new folder of an edited database (default: \"<database> (edited)\" in the game's\n"
     "                  Databases folder). It must not exist yet\n"
     "  --list-edits    lists the fields that --set changes, with the values the game accepts\n"
+    "  --check         with --set and --move: runs every check and prints the changes, and writes nothing\n"
+    "  --edit-fields   lists the fields Edit mode changes for one row of a search (a player's or a staff\n"
+    "                  member's staff row, a team's club row): table, row, field, kind, values, value now,\n"
+    "                  and why a field cannot change. The window's edit form shows the same\n"
     "Without --set or --move, the app only reads. It never changes a save or a database, and --set and --move\n"
     "never change the save or the database they read.\n";
 
-typedef enum { ACT_TABLES, ACT_PARTS, ACT_DUMP, ACT_SEARCH } action_kind;
+typedef enum { ACT_TABLES, ACT_PARTS, ACT_DUMP, ACT_SEARCH, ACT_FIELDS } action_kind;
 
 typedef struct {
     action_kind kind;
@@ -432,7 +438,7 @@ static int cli_run(int argc, char **argv) {
     }
     g_edits = calloc((size_t)argc + 1, sizeof *g_edits);
     g_moves = calloc((size_t)argc + 1, sizeof *g_moves);
-    int list_edits = 0;
+    int list_edits = 0, check_only = 0;
     const char *out_path = NULL;
     if (!g_edits || !g_moves) {
         free(actions);
@@ -531,6 +537,22 @@ static int cli_run(int argc, char **argv) {
             out_path = argv[++i];
         } else if (strcmp(a, "--list-edits") == 0) {
             list_edits = 1;
+        } else if (strcmp(a, "--check") == 0) {
+            check_only = 1;
+        } else if (strcmp(a, "--edit-fields") == 0 && more >= 2) {
+            char *end;
+            errno = 0;
+            long row = strtol(argv[i + 2], &end, 10);
+            if (search_kind_from_name(argv[i + 1]) < 0 || *end || !argv[i + 2][0] || errno) {
+                free(actions);
+                free(q.where);
+                return usage("--edit-fields needs player, staff or team and a row number.");
+            }
+            actions[action_count].kind = ACT_FIELDS;
+            actions[action_count].table = argv[i + 1];
+            actions[action_count].row = row;
+            action_count++;
+            i += 2;
         } else if (strcmp(a, "--tables") == 0) {
             actions[action_count++].kind = ACT_TABLES;
         } else if (strcmp(a, "--parts") == 0) {
@@ -609,12 +631,19 @@ static int cli_run(int argc, char **argv) {
     }
     /* Edit mode: --set and --move with --save and nothing else that reads or writes. */
     int editing = g_edit_count || g_move_count;
+    if (check_only && !editing) {
+        free(actions);
+        free(q.where);
+        return usage("--check checks the changes of --set and --move.");
+    }
     if (editing || out_path || list_edits) {
         const char *bad = NULL;
         if (list_edits && (editing || out_path || save_path || db_path))
             bad = "Give --list-edits alone, with --schema if you like.";
         else if (out_path && !editing)
             bad = "--out names the new file or folder of --set and --move.";
+        else if (out_path && check_only)
+            bad = "--check writes nothing, so it takes no --out.";
         else if (!list_edits && save_path && db_path)
             bad = "Give --save or --database, not both.";
         else if (!list_edits && db_path && g_move_count)
@@ -750,6 +779,17 @@ static int cli_run(int argc, char **argv) {
         int code = 0;
         if (list_edits) {
             edit_list_fields(stdout, &s);
+        } else if (check_only) {
+            char why[2048], *notes = NULL;
+            if (edit_check(&s, db_path ? db_path : save_path, db_path != NULL, g_edits, g_edit_count, g_moves,
+                           g_move_count, &notes, why, sizeof why)) {
+                fprintf(stderr, "%s\nNothing was written: this was a check.\n", why);
+                code = 1;
+            } else {
+                fputs(notes, stdout);
+                printf("The changes pass every check. Nothing was written: this was a check.\n");
+            }
+            free(notes);
         } else {
             char written[4200], why[2048];
             if (db_path) {
@@ -815,6 +855,24 @@ static int cli_run(int argc, char **argv) {
         case ACT_SEARCH:
             code = run_search(&d, &q, csv_format ? 2 : format == DUMP_TSV ? 1 : 0, save_path);
             break;
+        case ACT_FIELDS: {
+            edit_field *fields = NULL;
+            int n = 0;
+            if (edit_fields(&d, search_kind_from_name(actions[i].table), actions[i].row, &fields, &n, err,
+                            sizeof err)) {
+                fprintf(stderr, "%s\n", err);
+                code = 1;
+                break;
+            }
+            static const char *const KINDS[] = {"number", "rating", "date"};
+            printf("table\trow\tfield\tkind\tmin\tmax\tnone\tvalue\tlocked\trule\n");
+            for (int k = 0; k < n; k++)
+                printf("%s\t%ld\t%s\t%s\t%lld\t%lld\t%d\t%s\t%s\t%s\n", fields[k].table, fields[k].row,
+                       fields[k].field, KINDS[fields[k].kind], fields[k].min, fields[k].max, fields[k].none,
+                       fields[k].value, fields[k].locked, fields[k].rule);
+            free(fields);
+            break;
+        }
         case ACT_DUMP: {
             int t = dataset_find_table(&d, actions[i].table);
             if (t < 0) {

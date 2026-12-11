@@ -50,11 +50,20 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     timeout 900 python3 -I /src/tests/contracts_test.py /work/win-cli /src/tests/data/schema-v1.json
     timeout 900 python3 -I /src/tests/edit_test.py /work/win-cli /src/tests/data/schema-0.8.4.json /src/tests/data/schema-v1.json
     timeout 900 python3 -I /src/tests/move_test.py /work/win-cli /src/tests/data/schema-0.8.4.json
+    timeout 900 python3 -I /src/tests/edit_form_test.py /work/win-cli /src/tests/data/schema-0.8.4.json
     BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/database_edit_test.py /work/win-cli \
         /src/tests/data/schema-0.8.4.json
     BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
     BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/game_test.py /work/win-cli /src/tests/data/schema-v1.json
     if [ -f "$TEST_WINDOWS/labels_test.exe" ]; then timeout 300 wine "$TEST_WINDOWS/labels_test.exe"; fi
+    # The Edit screens of the Windows window program (slice 12) on the Xvfb display, in a new Wine session (see the
+    # note of step 3 on the session that the command-line tests started).
+    wineserver -k || true
+    wineserver -w
+    BOSMAN_TEST_SYSTEM=windows timeout 900 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tests/ui_edit_test.py \
+        "$TEST_WINDOWS/bosman-editor.exe" /work/win-cli /src/tests/data/schema-0.8.4.json
+    wineserver -k || true
+    wineserver -w
     if [ -n "${TEST_SAVE:-}" ]; then
         timeout 1800 python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
             /src/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6

@@ -15,6 +15,7 @@
 
 #include "platform.h"
 #include "scout.h"
+#include "scout_util.h"
 #include "theme.h"
 #include "tour.h"
 
@@ -76,11 +77,13 @@ static int run_window() {
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
     const char *tour_env = std::getenv("BOSMAN_UI_TOUR");
     std::string tour = tour_env && *tour_env ? tour_env : "";
+    const char *script_env = std::getenv("BOSMAN_UI_SCRIPT");
+    std::string script = script_env && *script_env ? script_env : "";
     // The size of the mockup (1440 by 900), smaller on a smaller screen. The tour always uses the mockup's size,
     // so that its pictures sit beside the mockup's.
     int win_w = 1440, win_h = 900;
     SDL_Rect usable;
-    if (tour.empty() && SDL_GetDisplayUsableBounds(0, &usable) == 0) {
+    if (tour.empty() && script.empty() && SDL_GetDisplayUsableBounds(0, &usable) == 0) {
         win_w = std::min(win_w, usable.w - 40);
         win_h = std::min(win_h, usable.h - 60);
     }
@@ -95,7 +98,7 @@ static int run_window() {
     SDL_SetWindowMinimumSize(window, 960, 600);
     set_window_icon(window);
     style_title_bar(window);
-    theme::instant = !tour.empty(); // the tour's pictures show each screen at rest
+    theme::instant = !tour.empty() || !script.empty(); // the tour's pictures show each screen at rest
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
     if (!renderer)
         renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -118,9 +121,10 @@ static int run_window() {
     ScoutApp *app = new ScoutApp();
     char why[512];
     char *settings = settings_folder(why, sizeof why);
-    if (!tour.empty()) {
+    if (!tour.empty() || !script.empty()) {
         std::free(settings);
-        settings = path_join(tour.c_str(), "settings");
+        // The tour's own settings folder, or one beside the script: never the player's saved searches.
+        settings = tour.empty() ? path_join(folder_of(script).c_str(), "settings") : path_join(tour.c_str(), "settings");
     }
     if (settings)
         app->settings = settings;
@@ -170,6 +174,8 @@ static int run_window() {
         std::string shot;
         if (!tour.empty() && !tour_frame(*app, tour, frame, shot))
             done = true;
+        if (!script.empty() && !script_frame(*app, script, frame, shot))
+            done = true;
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
@@ -179,8 +185,13 @@ static int run_window() {
         SDL_SetRenderDrawColor(renderer, 0xf5, 0xf6, 0xf8, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
-        if (!shot.empty())
+        if (!shot.empty()) {
+            if (std::getenv("BOSMAN_DEBUG_SHOT"))
+                std::fprintf(stderr, "shot: window %d, output %d, display %.0f x %.0f, fb scale %.1f\n", ww, rw,
+                             ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y,
+                             ImGui::GetIO().DisplayFramebufferScale.x);
             take_shot(renderer, shot);
+        }
         SDL_RenderPresent(renderer);
         frame++;
         if (frames_left > 0 && --frames_left == 0)

@@ -1385,9 +1385,10 @@ static char *default_out(const char *in) {
     return NULL;
 }
 
-int edit_save(const schema *s, const char *in_path, const char *out_path, const edit_change *changes, int count,
-              const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size, char *err,
-              size_t err_size) {
+/* edit_save, or with check_only every check of it and no file: notes then gets the lines the write would print. */
+static int save_run(const schema *s, const char *in_path, const char *out_path, const edit_change *changes, int count,
+                    const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size,
+                    int check_only, char **notes, char *err, size_t err_size) {
     if (!s->edited_part) {
         snprintf(err, err_size, "This schema file comes from a game release before 0.8.4, which does not know the "
                  "edited part. Update the game to 0.8.4 or later to edit saves.");
@@ -1402,8 +1403,8 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
     if (dataset_open_save(&w.d, s, in_path, err, err_size))
         return 1;
     int result = 1;
-    char *out = out_path ? NULL : default_out(in_path);
-    const char *target = out_path ? out_path : out;
+    char *out = out_path || check_only ? NULL : default_out(in_path);
+    const char *target = check_only ? in_path : out_path ? out_path : out;
     unsigned char *edited = NULL;
     char *tmp = NULL;
     size_t edited_size = 0;
@@ -1411,7 +1412,7 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
         snprintf(err, err_size, "No free name for the edited save next to %s. Give one with --out.", in_path);
         goto done;
     }
-    if (path_kind(target) != PATH_NONE) {
+    if (!check_only && path_kind(target) != PATH_NONE) {
         snprintf(err, err_size, "The file %s is there already. Bosman Editor never writes over a file.", target);
         goto done;
     }
@@ -1444,6 +1445,14 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
     edited = edited_part(&w, &edited_size, err, err_size);
     if (!edited)
         goto done;
+    if (check_only) {
+        *notes = w.text ? w.text : calloc(1, 1);
+        w.text = NULL;
+        result = *notes ? 0 : 1;
+        if (result)
+            snprintf(err, err_size, "Out of memory.");
+        goto done;
+    }
     /* The save goes to a temporary name in the same folder, is checked there, and only then takes its name, which a
      * file of that name refuses. A stop half way leaves no save under the new name. */
     tmp = malloc(strlen(target) + 40);
@@ -1494,6 +1503,13 @@ done:
     free(w.changed);
     dataset_close(&w.d);
     return result;
+}
+
+int edit_save(const schema *s, const char *in_path, const char *out_path, const edit_change *changes, int count,
+              const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size, char *err,
+              size_t err_size) {
+    return save_run(s, in_path, out_path, changes, count, moves, move_count, log, written, written_size, 0, NULL, err,
+                    err_size);
 }
 
 /* ---- The database editor ---- */
@@ -1784,6 +1800,32 @@ static int check_db_written(work *w, const db_out_file *files, int count, const 
     return ok;
 }
 
+/* Every check of the changes of edit_database, and no folder: notes gets the lines the write would print. */
+static int database_check(const schema *s, const char *in_folder, const edit_change *changes, int count, char **notes,
+                          char *err, size_t err_size) {
+    work w = {0};
+    w.s = s;
+    if (dataset_open_database(&w.d, s, in_folder, err, err_size))
+        return 1;
+    int result = 1;
+    for (int i = 0; i < count; i++)
+        if (!apply_change(&w, &changes[i], NULL, err, err_size))
+            goto done;
+    for (int i = 0; i < count; i++)
+        if (!check_row(&w, &changes[i], err, err_size))
+            goto done;
+    *notes = w.text ? w.text : calloc(1, 1);
+    w.text = NULL;
+    result = *notes ? 0 : 1;
+    if (result)
+        snprintf(err, err_size, "Out of memory.");
+done:
+    free(w.text);
+    free(w.rows);
+    dataset_close(&w.d);
+    return result;
+}
+
 int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
                   int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size) {
     if (count <= 0) {
@@ -2002,4 +2044,238 @@ void edit_list_fields(FILE *out, const schema *s) {
         fprintf(out, "%-24s %-22s 1 to 20\n", "player", PLAYER_POSITIONS[i]);
     for (int i = 0; STAFF_MENTALS[i]; i++)
         fprintf(out, "%-24s %-22s 1 to 20\n", "staff", STAFF_MENTALS[i]);
+}
+
+/* ---- For the window: the fields of a row, and the checks without a write ---- */
+
+int edit_check(const schema *s, const char *in_path, int database, const edit_change *changes, int count,
+               const edit_move *moves, int move_count, char **notes, char *err, size_t err_size) {
+    *notes = NULL;
+    if (database) {
+        if (move_count > 0) {
+            snprintf(err, err_size, "Edit mode does not move players in a database.");
+            return 1;
+        }
+        if (count <= 0) {
+            snprintf(err, err_size, "No change to check.");
+            return 1;
+        }
+        return database_check(s, in_path, changes, count, notes, err, err_size);
+    }
+    return save_run(s, in_path, NULL, changes, count, moves, move_count, NULL, NULL, 0, 1, notes, err, err_size);
+}
+
+/* The values a rule takes, in words, as --list-edits gives them. */
+static void rule_words(const edit_rule *r, const schema_field *f, int database, char *out, size_t out_size) {
+    if (r->kind == RULE_DATE) {
+        if (database)
+            snprintf(out, out_size, "A date in the database's year or up to %lld years after it, not before he "
+                     "joined his club", r->max);
+        else
+            snprintf(out, out_size, "A date from the start of the contract to %lld years after it", r->max);
+    } else if (r->kind == RULE_RATING) {
+        snprintf(out, out_size, "A rating 1 to 20, as the game shows it");
+    } else {
+        snprintf(out, out_size, "%lld to %lld%s", r->min, r->max, f && f->has_none ? ", or none" : "");
+        if (database && strcmp(r->table, "staff") == 0 && strcmp(r->field, "wage") == 0)
+            snprintf(out + strlen(out), out_size - strlen(out), ". A player's at most 750 times his current "
+                     "reputation");
+    }
+}
+
+/* The date of a date field as --set takes it (YYYY-MM-DD), or "" for none. */
+static void date_iso(const unsigned char *bytes, char *out, size_t out_size) {
+    date_text(bytes, out, out_size);
+    if (strcmp(out, "none") == 0 || strlen(out) != 10 || out[4] != '-')
+        out[0] = 0;
+}
+
+typedef struct {
+    edit_field *list;
+    int count, cap;
+} field_list;
+
+/* Adds a field of a row, with its rule and its value now, when Edit mode changes it. */
+static int add_field(field_list *l, dataset *d, int table, long row, const char *name, const char *locked) {
+    if (table < 0 || row < 0 || row >= d->tables[table].rows || !d->tables[table].record)
+        return 1;
+    const dataset_table *t = &d->tables[table];
+    const schema_field *f = schema_find_field(t->record, name);
+    edit_rule rule;
+    int database = !d->is_save;
+    if (!f || !find_rule(t->table->name, name, t->table, database, &rule))
+        return 1;
+    char err[256];
+    const unsigned char *rec = dataset_row(d, table, row, err, sizeof err);
+    if (!rec)
+        return 1;
+    if (l->count == l->cap) {
+        int cap = l->cap ? l->cap * 2 : 64;
+        edit_field *grown = realloc(l->list, (size_t)cap * sizeof *grown);
+        if (!grown)
+            return 0;
+        l->list = grown;
+        l->cap = cap;
+    }
+    edit_field *e = &l->list[l->count++];
+    memset(e, 0, sizeof *e);
+    snprintf(e->table, sizeof e->table, "%s", t->table->name);
+    e->row = row;
+    snprintf(e->field, sizeof e->field, "%s", name);
+    e->kind = rule.kind == RULE_DATE ? EDIT_DATE : rule.kind == RULE_RATING ? EDIT_RATING : EDIT_NUMBER;
+    e->min = rule.kind == RULE_RATING ? 1 : rule.min;
+    e->max = rule.kind == RULE_RATING ? 20 : rule.max;
+    e->none = rule.kind == RULE_NUMBER && f->has_none;
+    rule_words(&rule, f, database, e->rule, sizeof e->rule);
+    if (rule.kind == RULE_DATE) {
+        if (f->type == FIELD_DATE)
+            date_iso(rec + f->offset, e->value, sizeof e->value);
+    } else if (rule.kind == RULE_RATING) {
+        const schema_rating_field *rf = schema_rating_of(t->table, f);
+        snprintf(e->value, sizeof e->value, "%d", rf ? (int)rating_value(t->table->save_ratings, rf, rec) : 0);
+    } else if (is_int_type(f->type) && f->count == 1) {
+        long long v = read_int(f, rec);
+        if (f->has_none && v == f->none_value)
+            snprintf(e->value, sizeof e->value, "none");
+        else
+            snprintf(e->value, sizeof e->value, "%lld", v);
+    }
+    if (locked)
+        snprintf(e->locked, sizeof e->locked, "%s", locked);
+    else if (dataset_field_is_old(d, table, rec, f))
+        snprintf(e->locked, sizeof e->locked, "The game does not use this value here");
+    return 1;
+}
+
+/* The row a link field of a row names, or -1. */
+static long linked_row(dataset *d, int table, long row, const char *name, int virtual_link) {
+    if (table < 0 || row < 0 || row >= d->tables[table].rows || !d->tables[table].record)
+        return -1;
+    const schema_field *f = virtual_link ? dataset_virtual_field(d, table, name)
+                                         : schema_find_field(d->tables[table].record, name);
+    char err[256];
+    const unsigned char *rec = dataset_row(d, table, row, err, sizeof err);
+    if (!f || !rec)
+        return -1;
+    return dataset_link(d, table, row, rec, f);
+}
+
+/* The finance row of a club row: row n is club n's (schema.json), checked by its club link. */
+static long finance_row(dataset *d, long club) {
+    int fin = dataset_find_table(d, "finance");
+    if (fin < 0 || !d->tables[fin].record)
+        return -1;
+    if (linked_row(d, fin, club, "club", 0) == club)
+        return club;
+    for (long r = 0; r < d->tables[fin].rows; r++)
+        if (linked_row(d, fin, r, "club", 0) == club)
+            return r;
+    return -1;
+}
+
+int edit_fields(dataset *d, int kind, long row, edit_field **out, int *count, char *err, size_t err_size) {
+    field_list l = {0};
+    int ok = 1;
+    *out = NULL;
+    *count = 0;
+    if (kind == SEARCH_TEAM) {
+        int clubs = dataset_find_table(d, "club");
+        if (clubs < 0 || row < 0 || row >= d->tables[clubs].rows) {
+            snprintf(err, err_size, "There is no club %ld.", row);
+            return 1;
+        }
+        const char *locked = NULL;
+        if (!d->is_save && d->tables[clubs].table->database_id_count > 0) {
+            const dataset_table *t = &d->tables[clubs];
+            for (int k = 0; k < t->span_count; k++)
+                if (row >= t->spans[k].first_row && row < t->spans[k].first_row + t->spans[k].rows &&
+                    t->spans[k].table_id != t->table->database_ids[0])
+                    locked = "A national team. In a database, Edit mode changes clubs only";
+        }
+        ok = add_field(&l, d, clubs, row, "reputation", locked) && add_field(&l, d, clubs, row, "unknown_07f", locked);
+        if (ok && d->is_save)
+            ok = add_field(&l, d, dataset_find_table(d, "finance"), finance_row(d, row), "balance", NULL);
+    } else {
+        int people = dataset_find_table(d, "staff");
+        if (people < 0 || row < 0 || row >= d->tables[people].rows) {
+            snprintf(err, err_size, "There is no person %ld.", row);
+            return 1;
+        }
+        int players = dataset_find_table(d, "player"), others = dataset_find_table(d, "non_player");
+        long player = linked_row(d, people, row, "player", 0), other = linked_row(d, people, row, "non_player", 0);
+        static const char *const ABILITY[] = {"current_ability", "potential_ability", "current_reputation",
+                                              "home_reputation", "world_reputation", NULL};
+        if (kind == SEARCH_PLAYER && player >= 0) {
+            for (int i = 0; ABILITY[i] && ok; i++)
+                ok = add_field(&l, d, players, player, ABILITY[i], NULL);
+            for (int i = 0; PLAYER_ATTRIBUTES[i] && ok; i++)
+                ok = add_field(&l, d, players, player, PLAYER_ATTRIBUTES[i], NULL);
+            for (int i = 0; PLAYER_POSITIONS[i] && ok; i++)
+                ok = add_field(&l, d, players, player, PLAYER_POSITIONS[i], NULL);
+        } else if (kind == SEARCH_STAFF && other >= 0) {
+            for (int i = 0; ABILITY[i] && ok; i++)
+                ok = add_field(&l, d, others, other, ABILITY[i], NULL);
+        }
+        for (int i = 0; STAFF_MENTALS[i] && ok; i++)
+            ok = add_field(&l, d, people, row, STAFF_MENTALS[i], NULL);
+        if (ok && d->is_save) {
+            ok = add_field(&l, d, people, row, "value", NULL);
+            long contract = linked_row(d, people, row, "contract", 1);
+            int contracts = dataset_find_table(d, CONTRACTS);
+            static const char *const CONTRACT[] = {"wage", "end_date", "signing_on_fee", "goal_bonus",
+                                                   "assist_bonus", "clean_sheet_bonus", NULL};
+            for (int i = 0; CONTRACT[i] && ok && contract >= 0; i++)
+                ok = add_field(&l, d, contracts, contract, CONTRACT[i], NULL);
+            if (ok && contract >= 0 && contracts >= 0) {
+                /* The fee counts only with a release clause (check_row). */
+                static const char *const CLAUSES[] = {"clause_non_promotion", "clause_minimum_fee",
+                                                      "clause_non_playing", "clause_relegation",
+                                                      "clause_manager_job"};
+                const schema_record *r = d->tables[contracts].record;
+                char why[256];
+                const unsigned char *rec = r ? dataset_row(d, contracts, contract, why, sizeof why) : NULL;
+                int any = 0;
+                for (int k = 0; rec && k < 5; k++) {
+                    const schema_field *f = schema_find_field(r, CLAUSES[k]);
+                    any |= f && rec[f->offset] == 1;
+                }
+                const schema_field *tf = r ? schema_find_field(r, "type_and_flags") : NULL;
+                if (rec && tf && (rec[tf->offset] & 0x3f) == 6)
+                    any = 0;
+                ok = add_field(&l, d, contracts, contract, "release_clause_fee",
+                               any ? NULL : "The contract has no release clause, so the game would not use a fee");
+            }
+        } else if (ok) {
+            const char *locked = linked_row(d, people, row, "club", 0) < 0
+                                     ? "No club, so a new game gives him no contract and no wage"
+                                     : NULL;
+            ok = add_field(&l, d, people, row, "wage", locked) &&
+                 add_field(&l, d, people, row, "contract_end", locked);
+        }
+    }
+    if (!ok) {
+        free(l.list);
+        snprintf(err, err_size, "Out of memory.");
+        return 1;
+    }
+    *out = l.list;
+    *count = l.count;
+    return 0;
+}
+
+char *edit_default_out(const char *in_path, int database, char *err, size_t err_size) {
+    if (!database) {
+        char *out = default_out(in_path);
+        if (!out)
+            snprintf(err, err_size, "No free name for the edited save next to %s.", in_path);
+        return out;
+    }
+    char *in = absolute_path(in_path);
+    if (!in) {
+        snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_path);
+        return NULL;
+    }
+    char *out = default_db_out(in, err, err_size);
+    free(in);
+    return out;
 }

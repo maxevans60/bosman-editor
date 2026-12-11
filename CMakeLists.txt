@@ -116,7 +116,7 @@ if(BOSMAN_UI)
         VERBATIM
         DEPENDS ${FONT_FILES} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
         COMMENT "Building the fonts into the program")
-    add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/scout_draw.cpp src/ui/file_dialog.cpp
+    add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/scout_draw.cpp src/ui/edit_draw.cpp src/ui/file_dialog.cpp
                    src/ui/tour.cpp src/ui/theme.cpp src/ui/labels.cpp src/ui/platform.cpp ${FONTS_C})
     target_link_libraries(bosman-editor PRIVATE bosman_core imgui)
     if(APPLE)
@@ -199,6 +199,10 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # own reader of index.dat.
     add_test(NAME database_edit COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/database_edit_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    # What the window's Edit screens take from the core (slice 12): --edit-fields and --check, on the made-up save
+    # of move_test.py and the made-up database of database_edit_test.py.
+    add_test(NAME edit_form COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/edit_form_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
@@ -209,4 +213,11 @@ if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME labels COMMAND labels_test)
     add_test(NAME ui_runs_cli COMMAND bosman-editor --version)
     set_tests_properties(ui_runs_cli PROPERTIES PASS_REGULAR_EXPRESSION "^Bosman Editor ")
+    # The Edit screens (slice 12): the window runs an edit script with the code of its clicks and typing, and its
+    # new save and database equal those of --set and --move byte for byte.
+    if(Python3_FOUND)
+        add_test(NAME ui_edit COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/ui_edit_test.py
+                 $<TARGET_FILE:bosman-editor> $<TARGET_FILE:bosman-editor-cli>
+                 ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    endif()
 endif()

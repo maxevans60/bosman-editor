@@ -12,6 +12,7 @@
 
 extern "C" {
 #include "dataset.h"
+#include "edit.h"
 #include "saved.h"
 #include "schema.h"
 #include "search.h"
@@ -29,8 +30,9 @@ class ScoutApp {
     // The settings folder (saved searches, last folders). Empty: none.
     std::string settings;
 
-    // For the screenshot tour (src/ui/tour.cpp).
+    // For the screenshot tour and the edit script (src/ui/tour.cpp).
     friend struct Tour;
+    friend struct Script;
 
   private:
     struct Opened {
@@ -77,6 +79,43 @@ class ScoutApp {
     std::string sort_words() const;
     // The column is one the window hides: a field with no known meaning while show_unknown_ is off.
     bool hide_column(const char *name) const;
+    // Edit mode (edit_draw.cpp): a form for the selected row, the changes and moves to write, and the write. Every
+    // check and every write goes through the core (src/core/edit.c), as --set and --move do.
+    struct Pending {
+        std::string table, field, value; // as edit_change takes them
+        long row = -1;
+        std::string who, label, before; // for the list of changes
+    };
+    struct PendingMove {
+        long staff = -1, club = -1;
+        std::string who, to;
+    };
+    bool editing() const { return mode_ == 1 && opened_; }
+    void load_form();
+    void draw_edit_drawer();
+    void draw_edit_field(int i, float w);
+    void draw_edit_toolbar(float check_x, float write_x, float y);
+    void draw_changes();
+    void draw_move_popup();
+    void draw_write_modal();
+    // The text of a field of the form: a pending change, or the value it holds. Returns false when the text is not a
+    // value the field takes; why says what it takes.
+    bool form_valid(const edit_field &f, const std::string &text, std::string &why) const;
+    // A typed value for field i of the form: a change when it differs from the value now, else none.
+    void form_set(int i, const std::string &text);
+    void add_move(long club);
+    void drop_edits();
+    std::vector<edit_change> change_list() const;
+    std::vector<edit_move> move_list() const;
+    // Runs every check of the write: true when the changes pass, with the lines of the write in check_notes_.
+    bool check_edits();
+    // Writes the changes to target, a new file or folder ("" for the default name). True when written.
+    bool write_edits(const std::string &target);
+    std::string default_target() const;
+    std::string field_key(const edit_field &f) const;
+    std::string field_label(const edit_field &f) const;
+    const char *field_tip(const edit_field &f) const;
+
     // Searches
     void set_kind(int kind);
     void run_from_panel(bool keep_sort = false);
@@ -189,4 +228,23 @@ class ScoutApp {
     bool close_popups_ = false; // the tour closes the menus it opened
     bool columns_menu_ = false; // the Columns button (and the tour) opens the Columns menu
     std::vector<std::pair<int, bool>> pending_enable_; // columns the Columns menu shows or hides, for the table
+
+    // Edit mode
+    int mode_ = 0; // 0 Scout, 1 Edit
+    std::vector<Pending> edits_;
+    std::vector<PendingMove> moves_;
+    long form_row_ = -1;
+    int form_kind_ = -1, form_generation_ = -1;
+    std::vector<edit_field> form_;
+    std::string form_error_;
+    std::map<std::string, std::string> typed_; // field_key: text typed that is not a value the field takes
+    int edit_tab_ = 0;
+    bool move_open_ = false;
+    char move_find_[128] = "";
+    bool write_open_ = false;
+    char write_target_[2048] = "";
+    std::string check_notes_, check_error_, written_, write_error_;
+    bool checked_ok_ = false;
+    int edit_generation_ = 0; // rises with each change of edits_ or moves_; a check is for one generation
+    int checked_generation_ = -1;
 };
