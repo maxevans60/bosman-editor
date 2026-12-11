@@ -596,8 +596,10 @@ static int apply_change(work *w, const edit_change *c, FILE *log, char *err, siz
     return set_field(w, people, person, g, &copy, c->value, log, err, err_size);
 }
 
-/* The year of a database: the year in which most of its people with a club joined it (the 3.9.68 data: 2002).
- * The database holds no date of its own. 0 when no person with a club has a join date. */
+/* The year of a database: the latest year in which at least 1 % of its people with a club joined it (the 3.9.68
+ * data: 2002). The database holds no date of its own, and the 1 % leaves out the few join dates that are typing
+ * faults (3.9.68 holds one in 3002). The most common year would not do: 3.9.68 gives 81,434 people the join date
+ * 2 January 1996, a filler. 0 when no person with a club has a join date. */
 static int database_year(work *w) {
     if (w->db_year)
         return w->db_year;
@@ -609,19 +611,19 @@ static int database_year(work *w) {
         return 0;
     static long counts[400]; /* 1901 to 2300 */
     memset(counts, 0, sizeof counts);
+    long total = 0;
     const dataset_table *t = &w->d.tables[people];
     for (long i = 0; i < t->rows; i++) {
         const unsigned char *rec = t->data + (size_t)i * (size_t)r->size;
         long year = (long)read_le(rec + joined->offset + 2, 2);
-        if ((int32_t)read_le(rec + club->offset, 4) >= 0 && year > 1900 && year <= 2300)
+        if ((int32_t)read_le(rec + club->offset, 4) >= 0 && year > 1900 && year <= 2300) {
             counts[year - 1901]++;
-    }
-    long best = 0;
-    for (int k = 0; k < 400; k++)
-        if (counts[k] > 0 && counts[k] >= best) {
-            best = counts[k];
-            w->db_year = 1901 + k;
+            total++;
         }
+    }
+    for (int k = 399; k >= 0 && !w->db_year; k--)
+        if (counts[k] > 0 && counts[k] * 100 >= total)
+            w->db_year = 1901 + k;
     return w->db_year;
 }
 
@@ -654,8 +656,8 @@ static int check_db_contract(work *w, int table, const edit_change *c, char *err
     }
     int year = database_year(w);
     if (year && ey > year + 10) {
-        snprintf(err, err_size, "staff %ld: the contract would end in %ld. Most people of this database joined their "
-                 "club in %d, and Bosman Editor takes an end at most 10 years after that.", c->row, ey, year);
+        snprintf(err, err_size, "staff %ld: the contract would end in %ld. The latest year in which many people of this "
+                 "database joined their club is %d, and Bosman Editor takes an end at most 10 years after it.", c->row, ey, year);
         return 0;
     }
     return 1;
