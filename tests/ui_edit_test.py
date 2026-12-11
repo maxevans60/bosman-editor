@@ -133,12 +133,12 @@ def save_tests(app, cli, schema_path, schema, work):
     ])
     rc2, out, err = run(cli, "--schema", schema_path, "--save", src, "--set", "player", player, "current_ability=190",
                         "--set", "player", player, "potential_ability=150", "--out", bad)
-    words = err.split("\n")[0]
+    words = err.splitlines()[0] if err else ""
     check("the window refuses what the command line refuses, with its words", rc2 == 1 and
           f"check refused {words}" in lines and f"refused {words}" in lines, (words, lines))
     rc2, out, err = run(cli, "--schema", schema_path, "--save", src, "--set", "player", player, "current_ability=190",
                         "--set", "player", player, "potential_ability=150", "--move", "0", "0", "--out", bad)
-    words = err.split("\n")[0]
+    words = err.splitlines()[0] if err else ""
     check("a refused move is refused in the window as on the command line", rc2 == 1 and f"refused {words}" in lines,
           (words, lines[-2:]))
     check("a refused write leaves no file", not os.path.exists(bad) and et.md5(src) == before)
