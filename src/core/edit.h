@@ -17,12 +17,22 @@ typedef struct {
     const char *value;
 } edit_change;
 
-/* Applies the changes to the save in_path and writes the result to out_path, a file that must not exist yet. With
- * out_path NULL, the new file is "<name> (edited).sav" in the folder of the save (or "(edited 2)" and on). The save
- * in_path is never written. Each change is printed to log as it is made. written gets the path of the new file.
- * Returns 0, or 1 with a message for the player in err: then no file is written. */
+/* One move: a player (a row of the staff table) to a club (a row of the club table). The move takes him out of every
+ * squad and first team of a club that holds him, puts him in the first free place of the club's squad, and names the
+ * club in his staff record and his contract. A move that would leave him in two squads is refused. */
+typedef struct {
+    long staff;
+    long club;
+} edit_move;
+
+/* Applies the moves, then the changes, to the save in_path and writes the result to out_path, a file that must not
+ * exist yet. With out_path NULL, the new file is "<name> (edited).sav" in the folder of the save (or "(edited 2)" and
+ * on). The save in_path is never written. What each move and change did is printed to log once the file is written.
+ * written gets the path of the new file. Returns 0, or 1 with a message for the player in err: then no file is
+ * written. */
 int edit_save(const schema *s, const char *in_path, const char *out_path, const edit_change *changes, int count,
-              FILE *log, char *written, size_t written_size, char *err, size_t err_size);
+              const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size, char *err,
+              size_t err_size);
 
 /* Prints the fields that Edit mode changes, with the values the game accepts. */
 void edit_list_fields(FILE *out, const schema *s);

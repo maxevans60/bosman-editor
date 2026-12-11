@@ -587,6 +587,324 @@ static int check_row(work *w, const edit_change *c, char *err, size_t err_size) 
     return 1;
 }
 
+/* ---- The player move ---- */
+
+static const changed_part *changed_of(const work *w, int part);
+
+/* The bytes of a row as they stand with the changes made so far, for reading: the changed copy of its part when there
+ * is one, else the save's own bytes (no copy is made). */
+static const unsigned char *row_now(work *w, int table, long row, char *err, size_t err_size) {
+    int part;
+    size_t offset;
+    if (!locate_row(w, table, row, &part, &offset, err, err_size))
+        return NULL;
+    const changed_part *c = changed_of(w, part);
+    if (c)
+        return c->data + offset;
+    const unsigned char *data = save_read(&w->d.save, part, err, err_size);
+    return data ? data + offset : NULL;
+}
+
+static int32_t link_at(const unsigned char *rec, const schema_field *f, int k) {
+    return (int32_t)read_le(rec + f->offset + 4 * k, 4);
+}
+
+static void set_link(unsigned char *rec, const schema_field *f, int k, int32_t v) {
+    write_le(rec + f->offset + 4 * k, (uint32_t)v, 4);
+}
+
+/* The tables and fields a move reads and writes, found once. The rows of the club table's first part (club.dat) are
+ * the clubs; the rows of its later parts are national teams, whose squads a move leaves as they are. */
+typedef struct {
+    int people, clubs_table, contracts, offers, held_offers, promises, decisions;
+    long clubs, players;
+    const schema_field *s_club, *s_job, *s_player;
+    const schema_field *c_nation, *c_squad, *c_team;
+    const schema_field *k_staff, *k_club, *k_flags, *k_transfer, *k_status;
+    const schema_field *o_staff, *h_staff, *p_player, *d_staff;
+} move_fields;
+
+static const schema_field *field_of(const dataset *d, int table, const char *name, field_type type, int count) {
+    if (table < 0 || !d->tables[table].record)
+        return NULL;
+    const schema_field *f = schema_find_field(d->tables[table].record, name);
+    return f && f->type == type && (count ? f->count == count : f->count >= 1) ? f : NULL;
+}
+
+/* A section table and its staff link, or -1 when the save has no such table (an older part). */
+static int section_link(const dataset *d, const char *table, const char *field, const schema_field **out) {
+    int t = dataset_find_table(d, table);
+    *out = field_of(d, t, field, FIELD_LINK, 1);
+    return *out ? t : -1;
+}
+
+static int find_move_fields(const dataset *d, move_fields *m, char *err, size_t err_size) {
+    memset(m, 0, sizeof *m);
+    m->people = dataset_find_table(d, "staff");
+    m->clubs_table = dataset_find_table(d, "club");
+    m->contracts = dataset_find_table(d, CONTRACTS);
+    m->s_club = field_of(d, m->people, "club", FIELD_LINK, 1);
+    m->s_job = field_of(d, m->people, "club_job", FIELD_S8, 1);
+    m->s_player = field_of(d, m->people, "player", FIELD_LINK, 1);
+    m->c_nation = field_of(d, m->clubs_table, "nation", FIELD_LINK, 1);
+    m->c_squad = field_of(d, m->clubs_table, "squad", FIELD_LINK, 0);
+    m->c_team = field_of(d, m->clubs_table, "team", FIELD_LINK, 0);
+    m->k_staff = field_of(d, m->contracts, "staff", FIELD_LINK, 1);
+    m->k_club = field_of(d, m->contracts, "club", FIELD_LINK, 1);
+    m->k_flags = field_of(d, m->contracts, "type_and_flags", FIELD_U8, 1);
+    m->k_transfer = field_of(d, m->contracts, "transfer_status", FIELD_U8, 1);
+    m->k_status = field_of(d, m->contracts, "squad_status_and_fluency", FIELD_U8, 1);
+    if (!m->s_club || !m->s_job || !m->s_player || !m->c_nation || !m->c_squad || !m->c_team || !m->k_staff ||
+        !m->k_club || !m->k_flags || !m->k_transfer || !m->k_status) {
+        snprintf(err, err_size, "This save or schema file lacks the squads, staff records or contracts that a move "
+                 "changes, so the app cannot move players in it.");
+        return 0;
+    }
+    const dataset_table *ct = &d->tables[m->clubs_table];
+    m->clubs = ct->present_parts > 0 ? ct->part_rows[0] : 0;
+    int players = dataset_find_table(d, "player");
+    m->players = players >= 0 ? d->tables[players].rows : 0;
+    m->offers = section_link(d, "contract.dat/offers", "staff", &m->o_staff);
+    m->held_offers = section_link(d, "contract.dat/held_offers", "staff", &m->h_staff);
+    m->promises = section_link(d, "contract.dat/squad_status_offers", "player", &m->p_player);
+    m->decisions = section_link(d, "contract.dat/decision_dates", "staff", &m->d_staff);
+    return 1;
+}
+
+/* The first row of a section table whose link names the person, or -1. */
+static long row_naming(work *w, int table, const schema_field *f, int32_t person) {
+    if (table < 0)
+        return -1;
+    char why[256];
+    for (long r = 0; r < w->d.tables[table].rows; r++) {
+        const unsigned char *rec = dataset_row(&w->d, table, r, why, sizeof why);
+        if (rec && link_at(rec, f, 0) == person)
+            return r;
+    }
+    return -1;
+}
+
+static void row_label(work *w, int table, long row, char *out, size_t out_size) {
+    char name[200];
+    dataset_label(&w->d, table, row, name, sizeof name);
+    snprintf(out, out_size, "%s %ld%s%s%s", w->d.tables[table].table->name, row, name[0] ? " (" : "", name,
+             name[0] ? ")" : "");
+}
+
+/* One move, checked against everything that would make the game see the player twice or not at all. Returns 1, or 0
+ * with a message in err. Nothing is changed before every check has passed. */
+static int apply_move(work *w, const move_fields *m, const edit_move *mv, const edit_move *earlier, int earlier_count,
+                      char *err, size_t err_size) {
+    const dataset_table *people = &w->d.tables[m->people], *clubs = &w->d.tables[m->clubs_table];
+    if (mv->staff < 0 || mv->staff >= people->rows) {
+        snprintf(err, err_size, "The table staff has %ld rows, so it has no row %ld.", people->rows, mv->staff);
+        return 0;
+    }
+    if (mv->club < 0 || mv->club >= clubs->rows) {
+        snprintf(err, err_size, "The table club has %ld rows, so it has no row %ld.", clubs->rows, mv->club);
+        return 0;
+    }
+    char who[300], to[300];
+    row_label(w, m->people, mv->staff, who, sizeof who);
+    row_label(w, m->clubs_table, mv->club, to, sizeof to);
+    if (mv->club >= m->clubs) {
+        snprintf(err, err_size, "%s is a national team. A move takes a player to a club; national teams pick their "
+                 "own squads.", to);
+        return 0;
+    }
+    for (int i = 0; i < earlier_count; i++)
+        if (earlier[i].staff == mv->staff) {
+            snprintf(err, err_size, "%s is moved more than once. Give one move for each player.", who);
+            return 0;
+        }
+    const unsigned char *srec = row_now(w, m->people, mv->staff, err, err_size);
+    if (!srec)
+        return 0;
+    int32_t player = link_at(srec, m->s_player, 0), from = link_at(srec, m->s_club, 0);
+    int job = (int8_t)srec[m->s_job->offset];
+    if (player < 0 || player >= m->players) {
+        snprintf(err, err_size, "%s is not a player. A move takes players only.", who);
+        return 0;
+    }
+    if (from < 0 || from >= m->clubs) {
+        snprintf(err, err_size, "%s has no club. A move takes a player under contract at a club.", who);
+        return 0;
+    }
+    if (job != 11) {
+        snprintf(err, err_size, job == 12 || job == 13 || job == 15
+                                    ? "%s is also the manager, assistant manager or a coach of his club. A move takes "
+                                      "players only."
+                                    : "%s does not have the job of a player at his club. A move takes players only.",
+                 who);
+        return 0;
+    }
+    /* His contracts: one that is not a loan, and no loan. */
+    const dataset_table *ct = &w->d.tables[m->contracts];
+    long main_row = -1, loan_row = -1, other = -1;
+    for (long r = 0; r < ct->rows; r++) {
+        const unsigned char *rec = dataset_row(&w->d, m->contracts, r, err, err_size);
+        if (!rec)
+            return 0;
+        if (link_at(rec, m->k_staff, 0) != (int32_t)mv->staff)
+            continue;
+        if ((rec[m->k_flags->offset] & 0x3f) == 6) {
+            if (loan_row < 0)
+                loan_row = r;
+        } else if (main_row < 0) {
+            main_row = r;
+        } else if (other < 0) {
+            other = r;
+        }
+    }
+    if (loan_row >= 0) {
+        snprintf(err, err_size, "%s is on loan (contract row %ld). Move him once the loan has ended in the game.", who,
+                 loan_row);
+        return 0;
+    }
+    if (main_row < 0) {
+        snprintf(err, err_size, "%s has no contract, so the game would not keep him at the new club.", who);
+        return 0;
+    }
+    if (other >= 0) {
+        snprintf(err, err_size, "%s has two contracts that are not loans (rows %ld and %ld), so the app cannot tell "
+                 "which one to move.", who, main_row, other);
+        return 0;
+    }
+    const unsigned char *krec = row_now(w, m->contracts, main_row, err, err_size);
+    if (!krec)
+        return 0;
+    int32_t contract_club = link_at(krec, m->k_club, 0);
+    int reserve = (krec[m->k_flags->offset] & 0x40) != 0;
+    if (!reserve && contract_club != from) {
+        char a[300];
+        if (contract_club >= 0 && contract_club < clubs->rows)
+            row_label(w, m->clubs_table, contract_club, a, sizeof a);
+        else
+            snprintf(a, sizeof a, "no club");
+        snprintf(err, err_size, "%s: his staff record names club %d and his contract (row %ld) names %s, so the save "
+                 "does not agree on his club.", who, from, main_row, a);
+        return 0;
+    }
+    /* Business the game has open with him: it would sign him or promise him a place at a club after the move. */
+    long r = row_naming(w, m->offers, m->o_staff, (int32_t)mv->staff);
+    long held = row_naming(w, m->held_offers, m->h_staff, (int32_t)mv->staff);
+    if (r >= 0 || held >= 0) {
+        snprintf(err, err_size, "%s has a contract offer open in the game (contract.dat/%s row %ld). Move him once the "
+                 "game has settled it.", who, r >= 0 ? "offers" : "held_offers", r >= 0 ? r : held);
+        return 0;
+    }
+    if ((r = row_naming(w, m->decisions, m->d_staff, (int32_t)mv->staff)) >= 0) {
+        snprintf(err, err_size, "The game waits for a decision of %s on an offer (contract.dat/decision_dates row %ld). "
+                 "Move him once the game has settled it.", who, r);
+        return 0;
+    }
+    if ((r = row_naming(w, m->promises, m->p_player, (int32_t)mv->staff)) >= 0) {
+        snprintf(err, err_size, "%s has a promise of squad status open in the game (contract.dat/squad_status_offers "
+                 "row %ld). Move him once the game has settled it.", who, r);
+        return 0;
+    }
+    /* The new club, and every squad that holds him. */
+    const unsigned char *trec = row_now(w, m->clubs_table, mv->club, err, err_size);
+    if (!trec)
+        return 0;
+    if (link_at(trec, m->c_nation, 0) < 0) {
+        snprintf(err, err_size, "%s has no nation. The game takes players out of such a club when it loads the save.",
+                 to);
+        return 0;
+    }
+    for (int k = 0; k < m->c_squad->count; k++)
+        if (link_at(trec, m->c_squad, k) == (int32_t)mv->staff) {
+            snprintf(err, err_size, "%s holds %s in its squad already (place %d). The move would put him in one squad "
+                     "twice, which stops the game at the next match with the match_man..cpp 1225 box.", to, who,
+                     k + 1);
+            return 0;
+        }
+    if (from == (int32_t)mv->club && contract_club == (int32_t)mv->club) {
+        snprintf(err, err_size, "%s plays for %s already.", who, to);
+        return 0;
+    }
+    int place = -1;
+    for (int k = 0; k < m->c_squad->count && place < 0; k++)
+        if (link_at(trec, m->c_squad, k) == -1)
+            place = k;
+    if (place < 0) {
+        snprintf(err, err_size, "The squad of %s is full: it holds %d players. Make room in the game first.", to,
+                 m->c_squad->count);
+        return 0;
+    }
+    /* Every check has passed: the changes. */
+    char left[300];
+    row_label(w, m->clubs_table, from, left, sizeof left);
+    for (long c = 0; c < m->clubs; c++) {
+        const unsigned char *rec = row_now(w, m->clubs_table, c, err, err_size);
+        if (!rec)
+            return 0;
+        int holds = 0;
+        for (int k = 0; k < m->c_squad->count; k++)
+            holds |= link_at(rec, m->c_squad, k) == (int32_t)mv->staff;
+        for (int k = 0; k < m->c_team->count; k++)
+            holds |= link_at(rec, m->c_team, k) == (int32_t)mv->staff;
+        if (!holds)
+            continue;
+        unsigned char *wrec = row_for_change(w, m->clubs_table, c, err, err_size);
+        if (!wrec)
+            return 0;
+        for (int k = 0; k < m->c_squad->count; k++)
+            if (link_at(wrec, m->c_squad, k) == (int32_t)mv->staff)
+                set_link(wrec, m->c_squad, k, -1);
+        for (int k = 0; k < m->c_team->count; k++)
+            if (link_at(wrec, m->c_team, k) == (int32_t)mv->staff)
+                set_link(wrec, m->c_team, k, -1);
+    }
+    unsigned char *wrec = row_for_change(w, m->clubs_table, mv->club, err, err_size);
+    unsigned char *wstaff = wrec ? row_for_change(w, m->people, mv->staff, err, err_size) : NULL;
+    unsigned char *wcontract = wstaff ? row_for_change(w, m->contracts, main_row, err, err_size) : NULL;
+    if (!wcontract)
+        return 0;
+    set_link(wrec, m->c_squad, place, (int32_t)mv->staff);
+    set_link(wstaff, m->s_club, 0, (int32_t)mv->club);
+    set_link(wcontract, m->k_club, 0, (int32_t)mv->club);
+    wcontract[m->k_flags->offset] &= 0xbf;      /* not a reserve of the new club */
+    wcontract[m->k_transfer->offset] = 0;       /* not listed for transfer or loan */
+    wcontract[m->k_status->offset] &= 0x0f;     /* no squad status yet; the fluency stays */
+    note(w, "move %s: %s -> %s, squad place %d\n", who, left, to, place + 1);
+    return 1;
+}
+
+/* The moves as the new file holds them: each player is in one squad of a club, the new club's, in one place, and his
+ * staff record and contract name it. Returns 1, or 0 with a message in err. */
+static int check_moves(dataset *d, const schema *s, const edit_move *moves, int count, char *err, size_t err_size) {
+    move_fields m;
+    if (!find_move_fields(d, &m, err, err_size))
+        return 0;
+    (void)s;
+    const schema_field *link = dataset_virtual_field(d, m.people, "contract");
+    for (int i = 0; i < count; i++) {
+        int32_t who = (int32_t)moves[i].staff;
+        int places = 0, here = 0;
+        for (long c = 0; c < m.clubs; c++) {
+            const unsigned char *rec = dataset_row(d, m.clubs_table, c, err, err_size);
+            if (!rec)
+                return 0;
+            for (int k = 0; k < m.c_squad->count; k++)
+                if (link_at(rec, m.c_squad, k) == who) {
+                    places++;
+                    here += c == moves[i].club;
+                }
+        }
+        const unsigned char *srec = dataset_row(d, m.people, who, err, err_size);
+        int32_t main_row = link ? dataset_link(d, m.people, who, srec, link) : -1;
+        const unsigned char *krec = main_row >= 0 ? dataset_row(d, m.contracts, main_row, err, err_size) : NULL;
+        if (places != 1 || here != 1 || !srec || link_at(srec, m.s_club, 0) != (int32_t)moves[i].club || !krec ||
+            link_at(krec, m.k_club, 0) != (int32_t)moves[i].club) {
+            snprintf(err, err_size, "The new file does not hold the move of staff %d as the app made it (%d squad "
+                     "places), so it was not kept.", who, places);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* ---- The edited part ---- */
 
 static int u32_field(const schema_record *r, const char *name, const schema_field **out) {
@@ -875,14 +1193,15 @@ static char *default_out(const char *in) {
 }
 
 int edit_save(const schema *s, const char *in_path, const char *out_path, const edit_change *changes, int count,
-              FILE *log, char *written, size_t written_size, char *err, size_t err_size) {
+              const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size, char *err,
+              size_t err_size) {
     if (!s->edited_part) {
         snprintf(err, err_size, "This schema file comes from a game release before 0.8.4, which does not know the "
                  "edited part. Update the game to 0.8.4 or later to edit saves.");
         return 1;
     }
-    if (count <= 0) {
-        snprintf(err, err_size, "Give at least one change with --set.");
+    if (count <= 0 && move_count <= 0) {
+        snprintf(err, err_size, "Give at least one change with --set or one move with --move.");
         return 1;
     }
     work w = {0};
@@ -902,6 +1221,15 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
     if (path_kind(target) != PATH_NONE) {
         snprintf(err, err_size, "The file %s is there already. Bosman Editor never writes over a file.", target);
         goto done;
+    }
+    /* The moves first, then the changes: a change of a moved player's contract keeps his new club. */
+    if (move_count > 0) {
+        move_fields mf;
+        if (!find_move_fields(&w.d, &mf, err, err_size))
+            goto done;
+        for (int i = 0; i < move_count; i++)
+            if (!apply_move(&w, &mf, &moves[i], moves, i, err, err_size))
+                goto done;
     }
     /* The ratings last, so that each is worked out with the ability that the save will hold. */
     for (int pass = 0; pass < 2; pass++)
@@ -936,6 +1264,21 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
     if (!check_written(&w, edited, edited_size, tmp, err, err_size)) {
         remove_file(tmp);
         goto done;
+    }
+    if (move_count > 0) {
+        dataset again;
+        char why[1024];
+        int good = 0;
+        if (dataset_open_save(&again, s, tmp, why, sizeof why) == 0) {
+            good = check_moves(&again, s, moves, move_count, err, err_size);
+            dataset_close(&again);
+        } else {
+            snprintf(err, err_size, "The new file does not open again (%s), so it was not kept.", why);
+        }
+        if (!good) {
+            remove_file(tmp);
+            goto done;
+        }
     }
     int moved = move_to_new_name(tmp, target);
     if (moved) {

@@ -191,6 +191,10 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # reader of the container; the schema of 0.8.3 (no edited part) is refused.
     add_test(NAME edit COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/edit_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json ${SCHEMA})
+    # The player move (slice 10): --move on a made-up save with a case for each rule, read back with the test's own
+    # reader of the container.
+    add_test(NAME move COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/move_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
