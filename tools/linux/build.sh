@@ -29,6 +29,14 @@ MOUNTS=(-v "$REPO:/src:ro" -v "$OUT:/out" -v "${LINUX_BUILD_VOLUME:-bosman-edito
 ENVS=()
 if [ -n "$SAVE" ]; then MOUNTS+=(-v "$(cd "$(dirname "$SAVE")" && pwd)/$(basename "$SAVE"):/test/save.sav:ro"); ENVS+=(-e TEST_SAVE=/test/save.sav); fi
 if [ -n "$DATA" ]; then MOUNTS+=(-v "$(cd "$DATA" && pwd):/test/Data:ro"); ENVS+=(-e TEST_DATA=/test/Data); fi
+if [ -n "$WIN" ]; then
+    # The Windows programs must be built from this commit or later, or Wine tests an old build.
+    OLD="$(python3 -c 'import os,sys,glob; t=int(sys.argv[2]); print(" ".join(os.path.basename(f) for f in glob.glob(os.path.join(sys.argv[1],"*.exe")) if os.path.getmtime(f) < t))' "$WIN" "$(git -C "$REPO" log -1 --format=%ct)")"
+    if [ -n "$OLD" ]; then
+        echo "build.sh: $OLD in $WIN is older than the last commit. Run tools/windows/build.sh first." >&2
+        exit 2
+    fi
+fi
 if [ -n "$WIN" ]; then MOUNTS+=(-v "$(cd "$WIN" && pwd):/test/windows:ro"); ENVS+=(-e TEST_WINDOWS=/test/windows); fi
 if [ -n "$ICON" ]; then
     [ -f "$ICON" ] || { echo "build.sh: no icon $ICON." >&2; exit 2; }
