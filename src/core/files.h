@@ -51,6 +51,11 @@ char *settings_folder(char *why, size_t why_size);
  * system gives no place. The caller frees. */
 char *game_search_folder(void);
 
+/* The absolute path of a path, with no separator at the end: on Mac and Linux with the links of the part that is
+ * there resolved, on Windows as GetFullPathName gives it (no "." or ".." left). The path need not exist. NULL when it
+ * cannot be resolved. The caller frees. */
+char *absolute_path(const char *path);
+
 /* The folder Databases in the game's user folder (beside search, above), where the game lists a database folder of
  * the player's own. It need not exist. NULL when the system gives no place. The caller frees. */
 char *game_databases_folder(void);

@@ -12,19 +12,19 @@ the app into one new folder, from players, people and clubs of English clubs (a 
     players    for --rows players: the potential and current ability, three reputations, three attributes, two
                positions, and of his staff record the determination, value, wage and contract end
     people     for --rows / 3 non-players (managers, coaches and others): the abilities and three reputations
-    clubs      the reputation of 10 clubs
+    clubs      the reputation and training facilities of 10 clubs
 Then:
     - the database the app read is unchanged byte for byte (md5 of each file)
     - dry: the app reads the new folder, and each edited field holds the edited value
     - new game: the folder is copied to Databases of a new user folder, settings.txt says database = folder:<name>,
       and the game starts a new game on it (England, Arsenal), goes on holiday and saves at its first human turn. No
-      box, exit 0. The app reads that save: the abilities, attributes, positions, mental values and club reputations
-      hold the edited values, the reputations of people 50 times them (a new game multiplies them), and the person's
+      box, exit 0. The app reads that save: the abilities, attributes, positions, mental values, club reputations and
+      training facilities hold the edited values, the reputations of people 50 times them (a new game multiplies them), and the person's
       contract the edited wage and end
     - season: the same new game at RECOMP_TURBO=6 with RECOMP_CHECKS=1 goes on holiday to 1 July 2002 and saves: no
       box, exit 0, a save, and no line of the game's daily checks
 With --dry-run the check writes the new folder and checks it with the app, and plays no game.
-Each game waits until the 1-minute load is below 24, fewer than 15 games run and the disk has 100 GB free. Exit code
+Each game waits until the 1-minute load is below 48, fewer than 16 games run and the disk has 100 GB free. Exit code
 0 when every check passes, 1 on a failure, 77 when a path is missing. The keep folder holds the new database, the game
 folders and check.txt.
 """
@@ -119,7 +119,7 @@ def edit_set(app, data, rows, rnd):
         changes += [("non_player", n, f, rnd.randint(1, 200)) for f in REPUTATIONS]
     clubs = app.search(data, "team", ("nation",), "nation=England")
     for c in rnd.sample(sorted(clubs), min(10, len(clubs))):
-        changes.append(("club", c, "reputation", rnd.randint(1, 10000)))
+        changes += [("club", c, "reputation", rnd.randint(1, 10000)), ("club", c, "unknown_07f", rnd.randint(1, 20))]
     return changes, picked
 
 
@@ -168,7 +168,7 @@ def wait_for_room(keep):
     while True:
         games = subprocess.run(["pgrep", "-x", "cm0102_recomp"], capture_output=True, text=True).stdout.split()
         free = shutil.disk_usage(keep).free / 1e9
-        if os.getloadavg()[0] < 24 and len(games) < 15 and free >= 100:
+        if os.getloadavg()[0] < 48 and len(games) < 16 and free >= 100:
             return
         time.sleep(30)
 

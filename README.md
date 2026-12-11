@@ -86,7 +86,7 @@ The window refuses a game with no `schema.json` (a game before 0.8.3) and a sche
 
 ## Command line
 
-The command line reads a save or a database and prints its records. Only `--set` and `--move` (see Edit a save) write, and they write a new file.
+The command line reads a save or a database and prints its records. Only `--set` and `--move` (see Edit a save and Edit a database) write, and they write a new file or folder.
 
 ```
 bosman-editor --save <file.sav> --tables
@@ -176,6 +176,34 @@ The app refuses a move, and writes no file, in these cases:
 - His staff record and his contract name different clubs, and he is not a reserve at his club's linked side.
 
 A transfer that the game has agreed but not yet made is in a part of the save that the schema file does not describe, so the app cannot see it. The game still makes such a transfer on its date. A move leaves the date he joined his club as it was, because the schema file gives no game date for a save.
+
+## Edit a database
+
+`--set` with `--database` edits a database before a new game. The edited database goes to a new folder in `Databases` of the game's user folder, and the game lists it as a custom database on Choose Season.
+
+```
+bosman-editor --schema <game> --database <game folder>/Data --set player 27665 finishing=20 --set staff 32699 wage=45000
+bosman-editor --schema <game> --database "<Databases>/May 2026" --set club 867 reputation=9800
+```
+
+| Option | What it does |
+|---|---|
+| `--set <table> <row> <field>=<value>` | As for a save. The rows are those of `--tables` and `--dump` with `--database` |
+| `--out <folder>` | The new folder. It must not exist yet |
+
+Without `--out`, the new folder is `<database> (edited)`, or `(edited 2)` and so on when that name is taken. It goes beside the database when the database is a folder of `Databases` (or one or two folders below one). Otherwise it goes in `Databases` of the game's user folder: `~/Library/Application Support/cm0102/Databases` on a Mac, `%APPDATA%\cm0102\Databases` on Windows, `~/.local/share/cm0102/Databases` on Linux. Start a new game and choose the folder on Choose Season, or put `database = folder:<folder name>` in `settings.txt`.
+
+What it does:
+
+- It never changes the database it reads. The new folder holds a copy of each `.dat` file of the database, with the changes, and `bosman_edited.txt`, which lists them. The game does not read that file.
+- It checks every value before it writes anything. If one change is refused, it writes no folder and says why.
+- A database holds the values that a new game starts from, and some of them have other ranges than in a save. `--list-edits` lists them under "In a database".
+- Players: current and potential ability 1 to 200, the three reputations 1 to 200 (a new game multiplies them by 50, so 150 is 7500 in the game), and each attribute and position 1 to 20. A database holds the rating itself, so 15 is 15 in the game. 0 in a database means that the new game draws the value at random, and the app does not write 0.
+- A player whose potential ability is random (0 or below in the database) cannot get a new current ability alone: give `potential_ability` as well, so that the app can check the current ability is not above it.
+- Non-players: the abilities and reputations, with the same ranges as players.
+- Staff: the value, the eight mental values (1 to 20), and the wage and contract end that a new game makes the person's contract from. The wage and the contract end need a person with a club. The contract end must be on or after the day he joined his club, and in the database's year or up to 8 years after it. A new game keeps only an end in that window and gives a random end in place of another. The database's year is the latest year in which at least 1 % of its people with a club joined their club, for example 2002 for the 3.9.68 data, so there an end from 2002 to 2010 is taken.
+- Clubs: the reputation (1 to 10000) and the training facilities (1 to 20). A national team is not edited, because in a database its row holds no reputation.
+- A move of a player (`--move`) works in a save only. In a database, edit him in a save of the new game.
 
 ## Search
 

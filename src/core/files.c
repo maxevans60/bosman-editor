@@ -517,6 +517,54 @@ char *game_search_folder(void) {
     return place;
 }
 
+char *absolute_path(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide(path);
+    DWORD n = w ? GetFullPathNameW(w, 0, NULL, NULL) : 0;
+    wchar_t *full = n ? malloc((size_t)n * sizeof *full) : NULL;
+    char *out = NULL;
+    if (full && GetFullPathNameW(w, n, full, NULL) > 0 && GetFullPathNameW(w, n, full, NULL) < n)
+        out = narrow(full);
+    free(full);
+    free(w);
+    if (out) {
+        char *t = trimmed(out);
+        free(out);
+        out = t;
+    }
+    return out;
+#else
+    char *p = trimmed(path);
+    if (!p)
+        return NULL;
+    char *real = realpath(p, NULL);
+    if (real) {
+        free(p);
+        return real;
+    }
+    /* A path that is not there yet: the absolute path of the folder above it, and its name. */
+    char *slash = strrchr(p, '/'), *above = NULL, *out = NULL;
+    const char *leaf = p;
+    if (!slash) {
+        above = realpath(".", NULL);
+    } else if (slash == p) {
+        above = malloc(2);
+        if (above)
+            strcpy(above, "/");
+        leaf = p + 1;
+    } else {
+        *slash = 0;
+        above = absolute_path(p);
+        leaf = slash + 1;
+    }
+    if (above && *leaf && strcmp(leaf, ".") != 0 && strcmp(leaf, "..") != 0)
+        out = path_join(above, leaf);
+    free(above);
+    free(p);
+    return out;
+#endif
+}
+
 char *game_databases_folder(void) {
     char *search = game_search_folder();
     if (!search)
@@ -676,7 +724,7 @@ int move_folder_to_new_name(const char *from, const char *to) {
 #ifdef _WIN32
     wchar_t *a = wide(from), *b = wide(to);
     int ok = a && b && MoveFileExW(a, b, 0) != 0; /* no REPLACE_EXISTING: refuses a file or folder there */
-    DWORD e = GetLastError();
+    DWORD e = a && b ? GetLastError() : ERROR_NOT_ENOUGH_MEMORY;
     free(a);
     free(b);
     return ok ? 0 : (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS) ? 1 : 2;

@@ -85,8 +85,11 @@ static const edit_rule RULES[] = {
 /* The fields with a rule of their own in a database (--database), from the same research and the reads of the
  * 3.9.68 data: a database holds reputations 0 to 200, which a new game multiplies by 50 (0x536e96), its attributes
  * and positions are the ratings 1 to 20 themselves (0 means random), and its staff records hold the wage and the
- * contract end that a new game makes each contract from. The club's training facilities are not here: a new game
- * sets them from the reputation (reputation / 500). */
+ * contract end that a new game makes each contract from. A new game keeps a contract end of the window 1999 to
+ * 2010 of a 2001 start, moved by the start year less 2001, and gives a random end in place of one outside it
+ * (0x535d81, game tools/recomp/setup_years.py); it keeps training facilities of 1 to 20 and sets others from the
+ * reputation (0x829960 step 0x23). A national team's row holds no reputation of 1 to 10000 (3.9.68: -32480 to
+ * 32456), so its rows are not edited. */
 static const edit_rule DB_RULES[] = {
     {"player", "current_ability", RULE_NUMBER, 1, 200, NULL},
     {"player", "potential_ability", RULE_NUMBER, 1, 200, NULL},
@@ -100,8 +103,9 @@ static const edit_rule DB_RULES[] = {
     {"non_player", "world_reputation", RULE_NUMBER, 1, 200, NULL},
     {"staff", "value", RULE_NUMBER, 0, 500000000, NULL},
     {"staff", "wage", RULE_NUMBER, 0, 2000000, NULL},
-    {"staff", "contract_end", RULE_DATE, 0, 10, NULL}, /* years after the database's year (check_row) */
+    {"staff", "contract_end", RULE_DATE, 0, 8, NULL}, /* years after the database's year (check_db_contract) */
     {"club", "reputation", RULE_NUMBER, 1, 10000, NULL},
+    {"club", "unknown_07f", RULE_NUMBER, 1, 20, NULL}, /* a new game keeps 1 to 20, and sets others from reputation */
 };
 
 /* What --list-edits says about a field whose schema name does not say it. */
@@ -551,17 +555,16 @@ static int apply_change(work *w, const edit_change *c, FILE *log, char *err, siz
     const schema_field *f = schema_find_field(t->record, c->field);
     edit_rule rule;
     int database = !w->d.is_save;
-    if (database && strcmp(c->table, "club") == 0 && strcmp(c->field, "unknown_07f") == 0) {
-        snprintf(err, err_size, "A new game sets a club's training facilities (club unknown_07f) from the reputation, "
-                 "so an edit in a database would not last. Change club reputation instead.");
-        return 0;
-    }
-    if (database && strcmp(c->table, "club") == 0 && t->span_count > 1 && c->row >= t->spans[1].first_row) {
-        /* The rows of the second table id are the national teams (nat_club.dat), whose field there is not a
-         * reputation of 1 to 10000 (the 3.9.68 data holds -32480 to 32456). */
-        snprintf(err, err_size, "club %ld is a national team. In a database, Edit mode changes the reputation of a "
-                 "club only.", c->row);
-        return 0;
+    if (database && strcmp(c->table, "club") == 0 && t->table->database_id_count > 0) {
+        /* The rows of the club table's first table id are the clubs; those of the next (nat_club.dat) are the
+         * national teams. */
+        for (int k = 0; k < t->span_count; k++)
+            if (c->row >= t->spans[k].first_row && c->row < t->spans[k].first_row + t->spans[k].rows &&
+                t->spans[k].table_id != t->table->database_ids[0]) {
+                snprintf(err, err_size, "club %ld is a national team. In a database, Edit mode changes clubs only.",
+                         c->row);
+                return 0;
+            }
     }
     if (!f || !find_rule(c->table, c->field, t->table, database, &rule)) {
         snprintf(err, err_size, "Edit mode does not change %s %s. --list-edits lists the fields it changes.",
@@ -628,7 +631,9 @@ static int database_year(work *w) {
 }
 
 /* The checks of a person's wage and contract end in a database, which a new game makes the contract from: the person
- * has a club, and the end is on or after the day he joined it and at most 10 years after the database's year. */
+ * has a club, and the end is in the database's year or up to 8 years after it (in a 3.9.68 start of 2001: 2002 to
+ * 2010, in the window 1999 to 2010 that a new game keeps, and after the start, which an end within 8 weeks of moves
+ * on by a year, 0x4c776d) and on or after the day he joined his club. */
 static int check_db_contract(work *w, int table, const edit_change *c, char *err, size_t err_size) {
     const schema_record *r = w->d.tables[table].record;
     const schema_field *club = schema_find_field(r, "club"), *joined = schema_find_field(r, "date_joined"),
@@ -643,6 +648,13 @@ static int check_db_contract(work *w, int table, const edit_change *c, char *err
     if (strcmp(c->field, "contract_end") != 0 || !end || end->type != FIELD_DATE)
         return 1;
     long ey = (long)read_le(rec + end->offset + 2, 2), ed = (int16_t)read_le(rec + end->offset, 2);
+    int year = database_year(w);
+    if (year && (ey < year || ey > year + 8)) {
+        snprintf(err, err_size, "staff %ld: the contract would end in %ld. A new game keeps a contract end from %d to "
+                 "%d in this database (%d is the latest year in which at least 1 %% of its people joined their club), "
+                 "and gives a random end in place of another.", c->row, ey, year, year + 8, year);
+        return 0;
+    }
     if (joined && joined->type == FIELD_DATE) {
         long jy = (long)read_le(rec + joined->offset + 2, 2), jd = (int16_t)read_le(rec + joined->offset, 2);
         if (jy > 1900 && (ey < jy || (ey == jy && ed < jd))) {
@@ -653,12 +665,6 @@ static int check_db_contract(work *w, int table, const edit_change *c, char *err
                      c->row, a, b);
             return 0;
         }
-    }
-    int year = database_year(w);
-    if (year && ey > year + 10) {
-        snprintf(err, err_size, "staff %ld: the contract would end in %ld. The latest year in which many people of this "
-                 "database joined their club is %d, and Bosman Editor takes an end at most 10 years after it.", c->row, ey, year);
-        return 0;
     }
     return 1;
 }
@@ -1469,7 +1475,7 @@ static int is_sep_char(char c) {
 /* A copy of the path with no separator at the end. The caller frees. */
 static char *path_trimmed(const char *path) {
     size_t n = strlen(path);
-    while (n > 1 && is_sep_char(path[n - 1]))
+    while (n > 1 && is_sep_char(path[n - 1]) && !(n == 3 && path[1] == ':'))
         n--;
     char *p = malloc(n + 1);
     if (p) {
@@ -1486,6 +1492,15 @@ static const char *last_name(const char *path) {
         if (is_sep_char(*p))
             name = p + 1;
     return name;
+}
+
+static int strncasecmp_ascii(const char *a, const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        int x = tolower((unsigned char)a[i]), y = tolower((unsigned char)b[i]);
+        if (x != y || !x)
+            return x - y;
+    }
+    return 0;
 }
 
 static int same_name(const char *a, const char *b) {
@@ -1613,6 +1628,14 @@ static db_out_file *db_files(work *w, const char *in, int *count, char *err, siz
     for (int i = 0; ok && i < n; i++) {
         if (entries[i].is_folder || !ends_with_dat(entries[i].name))
             continue;
+        for (int k = 0; k < made; k++)
+            if (same_name(files[k].name, entries[i].name)) {
+                snprintf(err, err_size, "The database holds both %s and %s. The game reads one of them; keep one and "
+                         "try again.", files[k].name, entries[i].name);
+                ok = 0;
+            }
+        if (!ok)
+            break;
         char *p = path_join(in, entries[i].name);
         db_out_file *f = &files[made];
         f->data = p ? read_file(p, &f->size, why, sizeof why) : NULL;
@@ -1739,13 +1762,83 @@ int edit_database(const schema *s, const char *in_folder, const char *out_folder
         return 1;
     int result = 1, file_count = 0;
     db_out_file *files = NULL;
-    char *out = out_folder ? path_trimmed(out_folder) : default_db_out(in_folder, err, err_size);
+    char *in = absolute_path(in_folder), *out = NULL, *place = NULL;
     char *tmp = NULL, why[256];
-    if (!out)
+    int made_place = 0;
+    if (!in) {
+        snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_folder);
         goto done;
+    }
+    if (out_folder) {
+        char *given = path_trimmed(out_folder);
+        if (given && path_kind(given) != PATH_NONE) {
+            snprintf(err, err_size, "%s is there already. Bosman Editor never writes over a file or a folder.", given);
+            free(given);
+            goto done;
+        }
+        free(given);
+        out = absolute_path(out_folder);
+        if (!out) {
+            snprintf(err, err_size, "The app cannot work out where the folder %s would be. Give a folder in a folder "
+                     "that is there.", out_folder);
+            goto done;
+        }
+    } else {
+        out = default_db_out(in, err, err_size);
+        if (!out)
+            goto done;
+    }
     if (path_kind(out) != PATH_NONE) {
         snprintf(err, err_size, "%s is there already. Bosman Editor never writes over a file or a folder.", out);
         goto done;
+    }
+    {
+        /* The new folder is never the database or inside it: the database stays as it is. */
+        size_t n = strlen(in);
+        if (strncasecmp_ascii(out, in, n) == 0 && (out[n] == 0 || is_sep_char(out[n]) || is_sep_char(in[n - 1]))) {
+            snprintf(err, err_size, "The new folder %s would be inside the database %s, which Bosman Editor never "
+                     "changes. Give a folder outside it.", out, in);
+            goto done;
+        }
+    }
+    /* The folder that gets the new folder. Only the game's Databases folder is made when it is not there yet, and
+     * only in the game's user folder. */
+    place = path_trimmed(out);
+    if (!place) {
+        snprintf(err, err_size, "Out of memory.");
+        goto done;
+    }
+    {
+        char *cut = (char *)last_name(place);
+        if (cut - 1 == place)
+            cut[0] = 0; /* the folder is in the root: keep "/" */
+        else if (cut > place)
+            cut[-1] = 0;
+        if (cut > place && cut - place == 3 && place[1] == ':') {
+            cut[-1] = '\\'; /* "C:\" */
+            cut[0] = 0;
+        }
+    }
+    if (path_kind(place) != PATH_FOLDER) {
+        char *game_dbs = game_databases_folder();
+        char *user = game_dbs ? path_trimmed(game_dbs) : NULL;
+        if (user)
+            *(char *)last_name(user) = 0;
+        int is_game_dbs = !out_folder && game_dbs && same_name(place, game_dbs) && user &&
+                          path_kind(user) == PATH_FOLDER;
+        free(game_dbs);
+        free(user);
+        if (!is_game_dbs) {
+            snprintf(err, err_size, "The folder %s is not there. Bosman Editor makes the new folder only in a folder "
+                     "that is there%s.", place, out_folder ? "" : ". Start the game once, or give the new folder with "
+                     "--out");
+            goto done;
+        }
+        if (make_folders(place, why, sizeof why)) {
+            snprintf(err, err_size, "The folder %s cannot be made: %s.", place, why);
+            goto done;
+        }
+        made_place = 1;
     }
     for (int i = 0; i < count; i++)
         if (!apply_change(&w, &changes[i], log, err, err_size))
@@ -1753,13 +1846,13 @@ int edit_database(const schema *s, const char *in_folder, const char *out_folder
     for (int i = 0; i < count; i++)
         if (!check_row(&w, &changes[i], err, err_size))
             goto done;
-    files = db_files(&w, in_folder, &file_count, err, err_size);
+    files = db_files(&w, in, &file_count, err, err_size);
     if (!files)
         goto done;
     /* The note of the edits, for whoever reads the folder later. The game does not read it. */
     {
         const char *head = "Bosman Editor " BOSMAN_VERSION " made this database from the database in\n";
-        size_t n = strlen(head) + strlen(in_folder) + 32 + (w.text ? w.text_len : 0);
+        size_t n = strlen(head) + strlen(in) + 32 + (w.text ? w.text_len : 0);
         db_out_file *grown = realloc(files, (size_t)(file_count + 1) * sizeof *files);
         if (!grown) {
             snprintf(err, err_size, "Out of memory.");
@@ -1777,31 +1870,11 @@ int edit_database(const schema *s, const char *in_folder, const char *out_folder
         }
         file_count++;
         strcpy(f->name, "bosman_edited.txt");
-        f->size = (size_t)snprintf((char *)f->data, n, "%s%s\nwith these changes:\n%s", head, in_folder,
+        f->size = (size_t)snprintf((char *)f->data, n, "%s%s\nwith these changes:\n%s", head, in,
                                    w.text ? w.text : "");
     }
     /* The folder is made under a temporary name beside the new one, checked there, and only then takes its name,
      * which a file or folder of that name refuses. A stop half way leaves no database under the new name. */
-    {
-        char *parent = path_trimmed(out);
-        if (!parent) {
-            snprintf(err, err_size, "Out of memory.");
-            goto done;
-        }
-        char *cut = (char *)last_name(parent);
-        if (cut > parent) {
-            if (cut - 1 == parent)
-                cut[0] = 0; /* the folder is in the root: keep "/" */
-            else
-                cut[-1] = 0;
-            if (make_folders(parent, why, sizeof why)) {
-                snprintf(err, err_size, "The folder %s cannot be made: %s.", parent, why);
-                free(parent);
-                goto done;
-            }
-        }
-        free(parent);
-    }
     tmp = malloc(strlen(out) + 40);
     if (!tmp) {
         snprintf(err, err_size, "Out of memory.");
@@ -1831,9 +1904,13 @@ int edit_database(const schema *s, const char *in_folder, const char *out_folder
     snprintf(written, written_size, "%s", out);
     result = 0;
 done:
+    if (result && made_place)
+        remove_folder(place); /* only when it is still empty */
     db_files_free(files, file_count);
     free(tmp);
     free(out);
+    free(in);
+    free(place);
     free(w.text);
     free(w.rows);
     dataset_close(&w.d);
@@ -1875,12 +1952,14 @@ void edit_list_fields(FILE *out, const schema *s) {
     for (size_t i = 0; i < sizeof DB_RULES / sizeof DB_RULES[0]; i++) {
         const edit_rule *r = &DB_RULES[i];
         if (r->kind == RULE_DATE)
-            fprintf(out, "%-24s %-22s a date YYYY-MM-DD, from the day he joined his club to 10 years after the "
-                    "database's year\n", r->table, r->field);
+            fprintf(out, "%-24s %-22s a date YYYY-MM-DD in the database's year or up to 8 years after it, not before "
+                    "he joined his club. The database's year is the latest year in which at least 1 %% of its people "
+                    "with a club joined it (3.9.68: 2002)\n", r->table, r->field);
         else
             fprintf(out, "%-24s %-22s %lld to %lld%s\n", r->table, r->field, r->min, r->max,
                     strcmp(r->field, "wage") == 0 ? ", for a person with a club"
-                    : strcmp(r->table, "club") == 0 ? ", not a national team" : "");
+                    : strcmp(r->table, "club") == 0 && strcmp(r->field, "reputation") == 0 ? ", not a national team"
+                    : strcmp(r->field, "unknown_07f") == 0 ? " (training facilities), not a national team" : "");
     }
     for (int i = 0; PLAYER_ATTRIBUTES[i]; i++)
         fprintf(out, "%-24s %-22s 1 to 20\n", "player", PLAYER_ATTRIBUTES[i]);
