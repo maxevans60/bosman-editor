@@ -85,7 +85,8 @@ static const edit_rule RULES[] = {
 /* The fields with a rule of their own in a database (--database), from the same research and the reads of the
  * 3.9.68 data: a database holds reputations 0 to 200, which a new game multiplies by 50 (0x536e96), its attributes
  * and positions are the ratings 1 to 20 themselves (0 means random), and its staff records hold the wage and the
- * contract end that a new game makes each contract from. A new game keeps a contract end of the window 1999 to
+ * contract end that a new game makes each contract from. The value is not here: a new game works out every value
+ * again (the game check of 11 December 2026 found no value of the 3.9.68 data kept). A new game keeps a contract end of the window 1999 to
  * 2010 of a 2001 start, moved by the start year less 2001, and gives a random end in place of one outside it
  * (0x535d81, game tools/recomp/setup_years.py); it keeps training facilities of 1 to 20 and sets others from the
  * reputation (0x829960 step 0x23). A national team's row holds no reputation of 1 to 10000 (3.9.68: -32480 to
@@ -101,8 +102,7 @@ static const edit_rule DB_RULES[] = {
     {"non_player", "home_reputation", RULE_NUMBER, 1, 200, NULL},
     {"non_player", "current_reputation", RULE_NUMBER, 1, 200, NULL},
     {"non_player", "world_reputation", RULE_NUMBER, 1, 200, NULL},
-    {"staff", "value", RULE_NUMBER, 0, 500000000, NULL},
-    {"staff", "wage", RULE_NUMBER, 0, 2000000, NULL},
+    {"staff", "wage", RULE_NUMBER, 0, 2000000, NULL}, /* a player's: at most 750 x his current reputation (check) */
     {"staff", "contract_end", RULE_DATE, 0, 8, NULL}, /* years after the database's year (check_db_contract) */
     {"club", "reputation", RULE_NUMBER, 1, 10000, NULL},
     {"club", "unknown_07f", RULE_NUMBER, 1, 20, NULL}, /* a new game keeps 1 to 20, and sets others from reputation */
@@ -555,6 +555,11 @@ static int apply_change(work *w, const edit_change *c, FILE *log, char *err, siz
     const schema_field *f = schema_find_field(t->record, c->field);
     edit_rule rule;
     int database = !w->d.is_save;
+    if (database && strcmp(c->table, "staff") == 0 && strcmp(c->field, "value") == 0) {
+        snprintf(err, err_size, "A new game works out the value of every person again, so an edit of staff value in "
+                 "a database would not last. Edit it in a save of the new game.");
+        return 0;
+    }
     if (database && strcmp(c->table, "club") == 0 && t->table->database_id_count > 0) {
         /* The rows of the club table's first table id are the clubs; those of the next (nat_club.dat) are the
          * national teams. */
@@ -644,6 +649,35 @@ static int check_db_contract(work *w, int table, const edit_change *c, char *err
     if (!club || (int32_t)read_le(rec + club->offset, 4) < 0) {
         snprintf(err, err_size, "staff %ld has no club, so a new game gives him no contract and no wage.", c->row);
         return 0;
+    }
+    if (strcmp(c->field, "wage") == 0) {
+        /* The first contract of a new game keeps the database wage of a player only when it is at most 15 times his
+         * current reputation in the game (0x85eb84), which is 50 times the database's: 750 times the database's.
+         * Else it works out a wage of its own. Found in the game check: every edited wage followed this. */
+        const schema_field *pl = schema_find_field(r, "player"), *wage = schema_find_field(r, "wage");
+        int players = dataset_find_table(&w->d, "player");
+        int32_t p = pl ? (int32_t)read_le(rec + pl->offset, 4) : -1;
+        if (!wage || players < 0 || p < 0 || p >= w->d.tables[players].rows)
+            return 1;
+        const schema_record *pr = w->d.tables[players].record;
+        const schema_field *cur = schema_find_field(pr, "current_reputation");
+        if (!cur || !is_int_type(cur->type))
+            return 1;
+        long long reputation = read_int(cur, w->d.tables[players].data + (size_t)p * (size_t)pr->size);
+        long long v = read_int(wage, rec);
+        if (reputation < 1 && v > 0) {
+            snprintf(err, err_size, "staff %ld: the player's current reputation is %lld in the database, which a new "
+                     "game fills at random, so the app cannot check the wage against it. Set his current_reputation "
+                     "as well (player %d).", c->row, reputation, p);
+            return 0;
+        }
+        if (v > 750 * reputation) {
+            snprintf(err, err_size, "staff %ld: a new game keeps a player's wage only up to 750 times his current "
+                     "reputation in the database, here %lld (player %d current_reputation %lld), and works out a "
+                     "wage of its own above it.", c->row, 750 * reputation, p, reputation);
+            return 0;
+        }
+        return 1;
     }
     if (strcmp(c->field, "contract_end") != 0 || !end || end->type != FIELD_DATE)
         return 1;
@@ -1957,7 +1991,8 @@ void edit_list_fields(FILE *out, const schema *s) {
                     "with a club joined it (3.9.68: 2002)\n", r->table, r->field);
         else
             fprintf(out, "%-24s %-22s %lld to %lld%s\n", r->table, r->field, r->min, r->max,
-                    strcmp(r->field, "wage") == 0 ? ", for a person with a club"
+                    strcmp(r->field, "wage") == 0 ? ", for a person with a club, a player's at most 750 times his "
+                                                    "current reputation"
                     : strcmp(r->table, "club") == 0 && strcmp(r->field, "reputation") == 0 ? ", not a national team"
                     : strcmp(r->field, "unknown_07f") == 0 ? " (training facilities), not a national team" : "");
     }

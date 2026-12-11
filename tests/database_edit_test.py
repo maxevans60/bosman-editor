@@ -110,7 +110,7 @@ def make(schema, folder):
     setv("staff", 1, "contract_end", (31, 1900, 0))
     # Player 0: current 100, potential 150. Player 1: a potential the game draws at random (-2), current 0.
     for name, value in (("current_ability", 100), ("potential_ability", 150), ("pace", 12), ("goalkeeper", 1),
-                        ("home_reputation", 80)):
+                        ("home_reputation", 80), ("current_reputation", 10)):
         setv("player", 0, name, value)
     setv("player", 1, "potential_ability", -2)
     setv("non_player", 0, "current_ability", 90)
@@ -144,6 +144,8 @@ def more_staff(schema, folder):
         for link in ("player", "non_player", "nation", "first_name", "second_name", "common_name"):
             put(rec, row, 0, link, -1)
         put(rec, row, 0, "club", 1)
+        if k == 0:
+            put(rec, row, 0, "player", 1)   # staff 2: a player of club 1 whose current reputation is random (0)
         put(rec, row, 0, "date_joined", (1, 1996, 1) if k < 150 else (100, 2009, 0) if k == 197 else (200, 2002, 0))
         put(rec, row, 0, "contract_end", (31, 1900, 0))
         data += row
@@ -199,7 +201,7 @@ def tests(app, schema_path, schema, work):
     rc, o, e = edit(out, "player 0 pace=17", "player 0 goalkeeper=20", "player 0 current_ability=140",
                     "player 0 potential_ability=180", "player 0 home_reputation=150", "player 0 world_reputation=1",
                     "non_player 0 current_ability=110", "non_player 0 potential_ability=130",
-                    "non_player 0 current_reputation=200", "staff 0 determination=20", "staff 0 value=2500000",
+                    "non_player 0 current_reputation=200", "player 0 current_reputation=20", "staff 0 determination=20",
                     "staff 0 wage=12000", "staff 0 contract_end=2007-06-30", "club 0 reputation=9500",
                     "club 0 unknown_07f=20")
     check("an edit of each kind is written", rc == 0 and "Edited database written to" in o and names(o, out), o + e)
@@ -208,7 +210,7 @@ def tests(app, schema_path, schema, work):
             ("player", 0, "potential_ability"): 180, ("player", 0, "home_reputation"): 150,
             ("player", 0, "world_reputation"): 1, ("non_player", 0, "current_ability"): 110,
             ("non_player", 0, "potential_ability"): 130, ("non_player", 0, "current_reputation"): 200,
-            ("staff", 0, "determination"): 20, ("staff", 0, "value"): 2500000, ("staff", 0, "wage"): 12000,
+            ("player", 0, "current_reputation"): 20, ("staff", 0, "determination"): 20, ("staff", 0, "wage"): 12000,
             ("staff", 0, "contract_end"): (180, 2007), ("club", 0, "reputation"): 9500,
             ("club", 0, "unknown_07f"): 20}
     for (table, row, name), v in want.items():
@@ -300,6 +302,16 @@ def tests(app, schema_path, schema, work):
     refused("a mental value of 21", ["staff 0 determination=21"], "1 to 20")
     refused("a wage above the limit", ["staff 0 wage=2000001"], "0 to 2000000")
     refused("a wage for a person with no club", ["staff 1 wage=100"], "no club")
+    refused("a wage above 750 times the player's current reputation (10)", ["staff 0 wage=7501"], "750 times")
+    refused("a wage of a player whose current reputation is random", ["staff 2 wage=100"], "at random")
+    refused("a staff value, which a new game works out again", ["staff 0 value=1000"], "works out the value")
+    wage = os.path.join(work, "wage")
+    rc, o, e = edit(wage, "staff 0 wage=7500")
+    check("a wage of 750 times the current reputation is written", rc == 0 and
+          value(schema, wage, "staff", 0, "wage") == 7500, o + e)
+    wage2 = os.path.join(work, "wage2")
+    rc, o, e = edit(wage2, "staff 0 wage=15000", "player 0 current_reputation=20")
+    check("the wage rule takes the current reputation of the same command", rc == 0, o + e)
     refused("a contract end for a person with no club", ["staff 1 contract_end=2004-06-30"], "no club")
     refused("a contract end before the day he joined", ["staff 0 contract_end=2002-06-30"], "before he joined")
     refused("a contract end after the window a new game keeps (2002 to 2010: the year is 2002, not 1996 or 2009)",

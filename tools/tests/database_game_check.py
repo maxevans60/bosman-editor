@@ -18,9 +18,11 @@ Then:
     - dry: the app reads the new folder, and each edited field holds the edited value
     - new game: the folder is copied to Databases of a new user folder, settings.txt says database = folder:<name>,
       and the game starts a new game on it (England, Arsenal), goes on holiday and saves at its first human turn. No
-      box, exit 0. The app reads that save: the abilities, attributes, positions, mental values, club reputations and
-      training facilities hold the edited values, the reputations of people 50 times them (a new game multiplies them), and the person's
-      contract the edited wage and end
+      box, exit 0. The app reads that save and finds each edited person by name and date of birth and each club by
+      name (the new game keeps only part of the database and numbers it again; at most a quarter may be left out).
+      The values a new game keeps (KEPT) hold the edit: a player's current ability, current and world reputation (50
+      times the database's), determination and contract wage and end, a non-player's abilities, a club's reputation
+      and training facilities. The other edited values are counted
     - season: the same new game at RECOMP_TURBO=6 with RECOMP_CHECKS=1 goes on holiday to 1 July 2002 and saves: no
       box, exit 0, a save, and no line of the game's daily checks
 With --dry-run the check writes the new folder and checks it with the app, and plays no game.
@@ -42,6 +44,14 @@ NAME = "Bosman Edited"
 ATTRIBUTES = ("finishing", "pace", "heading")
 POSITIONS = ("attacker", "defender")
 REPUTATIONS = ("home_reputation", "current_reputation", "world_reputation")
+# The values that a new game keeps as the database gives them (the game check of 11 December 2026 on the 3.9.68 data:
+# 97 to 100 % of the unedited values). The others are inputs that the new game works on: it rates finishing and heading
+# against the ability, sets the best position to 20, lowers some potentials, moves home reputations and the
+# reputations of non-players, and changes pace by a point. The check counts those and does not fail on them.
+KEPT = {"player": {"current_ability", "current_reputation", "world_reputation", "determination", "contract.wage",
+                   "contract.end_date"},
+        "staff": {"current_ability", "potential_ability"},
+        "team": {"reputation", "unknown_07f"}}
 HOLIDAY = ["2500 click 45 165", "4500 click 150 427", "7000 click 705 572"]   # manager menu, Go on Holiday, Yes
 SEASON_DAYS = 353    # from the first human turn on 14 July 2001 to 1 July 2002 (long_test.py of the game repo)
 
@@ -94,6 +104,17 @@ class App:
         return rows
 
 
+def club_rows(data):
+    """The records of table id 0 (club.dat) in the index.dat of the database (entries of 67 bytes after 8)."""
+    import struct
+    index = open(os.path.join(data, "index.dat"), "rb").read()
+    for k in range((len(index) - 8) // 67):
+        tid, count = struct.unpack_from("<ii", index, 8 + k * 67 + 51)
+        if tid == 0:
+            return count
+    raise SystemExit("index.dat lists no table id 0")
+
+
 def edit_set(app, data, rows, rnd):
     """[(table, row, field, value)] for the players, people and clubs, and the staff rows of the players."""
     players = app.search(data, "player", ("player", "current_ability", "potential_ability", "date_joined", "club"),
@@ -108,8 +129,9 @@ def edit_set(app, data, rows, rnd):
         changes += [("player", p, f, rnd.randint(1, 20)) for f in ATTRIBUTES + POSITIONS]
         joined = int(players[s]["date_joined"][:4]) if players[s]["date_joined"][:4].isdigit() else 2001
         end = f"{rnd.randint(max(joined + 1, 2003), 2008)}-06-30"
-        changes += [("staff", s, "determination", rnd.randint(1, 20)), ("staff", s, "value", rnd.randint(0, 20) * 250000),
-                    ("staff", s, "wage", rnd.randint(1, 400) * 250), ("staff", s, "contract_end", end)]
+        current = next(v for t, r, f, v in changes if t == "player" and r == p and f == "current_reputation")
+        changes += [("staff", s, "determination", rnd.randint(1, 20)),
+                    ("staff", s, "wage", rnd.randint(1, 750 * current // 250) * 250), ("staff", s, "contract_end", end)]
     people = app.search(data, "staff", ("non_player", "current_ability", "potential_ability", "club_job"),
                         "club.nation=England", "non_player>=0", "potential_ability>0", "current_ability>0")
     for s in rnd.sample(sorted(people), min(max(rows // 3, 1), len(people))):
@@ -118,17 +140,28 @@ def edit_set(app, data, rows, rnd):
         changes += [("non_player", n, "potential_ability", pa), ("non_player", n, "current_ability", rnd.randint(1, pa))]
         changes += [("non_player", n, f, rnd.randint(1, 200)) for f in REPUTATIONS]
     clubs = app.search(data, "team", ("nation",), "nation=England")
-    for c in rnd.sample(sorted(clubs), min(10, len(clubs))):
+    # The club rows of club.dat come first; the rows after them are the national teams of nat_club.dat.
+    first_national = club_rows(data)
+    clubs = [c for c in sorted(clubs) if c < first_national]
+    for c in rnd.sample(clubs, min(10, len(clubs))):
         changes += [("club", c, "reputation", rnd.randint(1, 10000)), ("club", c, "unknown_07f", rnd.randint(1, 20))]
     return changes, picked
 
 
+def identities(app, source, kind):
+    """{row: identity} of a search: a person by name and date of birth, a club by name. A new game keeps only the
+    records of the loaded nations and numbers them again, so a row of the database is not the row of the save."""
+    cols = ("name",) if kind == "team" else ("name", "born")
+    return {r: tuple(v[c] for c in cols) for r, v in app.search(source, kind, cols).items()}
+
+
 def expected(app, data, changes):
-    """What the game's new save must show, by search kind and row (the staff row of a player or a non-player, the
-    row of a club): {(kind, row): {column: text}}."""
+    """What the game's new save must show, by search kind and identity (a person's name and date of birth, a club's
+    name): {(kind, identity): {column: text}}."""
     player_staff = {int(v["player"]): r for r, v in app.search(data, "player", ("player",)).items()}
     people_staff = {int(v["non_player"]): r for r, v in app.search(data, "staff", ("non_player",),
                                                                    "non_player>=0").items()}
+    who = {k: identities(app, data, k) for k in ("player", "staff", "team")}
     want = {}
     for t, r, f, v in changes:
         if t == "player":
@@ -145,23 +178,30 @@ def expected(app, data, changes):
             key, col = ("player", r), f
         else:
             key, col = ("team", r), f
-        want.setdefault(key, {})[col] = str(v)
+        want.setdefault((key[0], who[key[0]][key[1]]), {})[col] = str(v)
     return want
 
 
 def compare(app, source, want):
-    """[(kind, row, column, want, got)] of the values that differ in a save or a database."""
-    wrong = []
+    """[(kind, identity, column, want, got)] of the values that differ in a save, and the identities it lacks."""
+    wrong, missing = [], []
     for kind in ("player", "staff", "team"):
         cols = sorted({c for (k, _), cs in want.items() if k == kind for c in cs})
         if not cols:
             continue
         got = app.search(source, kind, cols)
-        for (k, r), cs in sorted(want.items()):
-            if k == kind:
-                wrong += [(k, r, c, v, got.get(r, {}).get(c)) for c, v in sorted(cs.items())
-                          if got.get(r, {}).get(c) != v]
-    return wrong
+        rows = {}
+        for r, i in identities(app, source, kind).items():
+            rows.setdefault(i, []).append(r)
+        for (k, i), cs in sorted(want.items()):
+            if k != kind:
+                continue
+            if len(rows.get(i, [])) != 1:
+                missing.append((k, i, len(rows.get(i, []))))
+                continue
+            r = rows[i][0]
+            wrong += [(k, i, c, v, got.get(r, {}).get(c)) for c, v in sorted(cs.items()) if got.get(r, {}).get(c) != v]
+    return wrong, missing
 
 
 def wait_for_room(keep):
@@ -290,7 +330,20 @@ def main(argv):
         if code != 0 or boxes or not save:
             fail(f"new game: exit {code}, boxes {boxes[:3]}, save {'there' if save else 'missing'}")
         else:
-            wrong = compare(app, save, want)
+            wrong, missing = compare(app, save, want)
+            # A new game with England loaded keeps only part of the database: an edited person it leaves out is not
+            # in the game. Most must be there.
+            note(f"{'ok   ' if len(missing) * 4 <= len(want) else 'FAIL '} new game: {len(want) - len(missing)} of "
+                 f"{len(want)} edited people and clubs are in the new game ({len(missing)} left out by the new game's "
+                 f"trim, first {missing[:3]})")
+            if len(missing) * 4 > len(want):
+                fails.append("new game: too many edited people left out")
+            processed = [w for w in wrong if w[2] not in KEPT[w[0]]]
+            wrong = [w for w in wrong if w[2] in KEPT[w[0]]]
+            counts = {}
+            for w in processed:
+                counts[w[2]] = counts.get(w[2], 0) + 1
+            note(f"info  new game: values the new game works on, and how many differ from the edit: {counts}")
             with open(os.path.join(keep, "new-game", "differ.tsv"), "w") as f:
                 f.write("".join("\t".join(map(str, w)) + "\n" for w in wrong))
             if wrong:
@@ -298,7 +351,8 @@ def main(argv):
                 fail(f"new game: {len(wrong)} values differ in the new game's save (fields {cols}), first {wrong[:5]}")
             else:
                 note(f"ok    new game: the game started a new game on the folder in {took:.0f} s with no box, and its "
-                     f"save holds all {sum(len(v) for v in want.values())} edited values")
+                     f"save holds every edited value that a new game keeps "
+                     f"({sum(1 for (k, _), cs in want.items() for c in cs if c in KEPT[k])} values of {sorted(set().union(*KEPT.values()))})")
         code, boxes, checks, save = season.result()
         took = time.time() - start
         if code != 0 or boxes or checks or not save:
