@@ -4,7 +4,7 @@ no error box.
 
 Usage:
     python3 tools/tests/edit_game_check.py <bosman-editor-cli> <schema.json> <game program> <game folder>
-        <game repo> <save> --keep <folder> [--year 2008] [--rows 200] [--only <set>,...]
+        <game repo> <save> --keep <folder> [--year 2008] [--rows 200] [--only <set>,...] [--dry-run]
 
 <save> is a July checkpoint of the game release of the schema (for example cp-2008.sav of the 0.8.4 turbo 6 sweep,
 with its .shapes notes beside it). <game repo> is the game's checkout: the check plays the game with its own season
@@ -14,12 +14,19 @@ tools (tests/seasons/soak_run.py and fanout_run.py). The edit sets:
     clubs      reputation and training facilities of --rows clubs, and their finance balance, three at the limits
     contracts  wage, fees, bonuses (some none) and end date of --rows contracts, two wages at the limits
     twice      players, then clubs and contracts on the result: an edit of an edited save (count 2)
+    moves      --rows / 2 player moves (--move): into and out of the human manager's club, reserves of a linked
+               side, a reserve to the club of his contract, and players of any club to clubs of a league
 For each set the check runs the app (every change, one file), then:
     - the save it read is unchanged byte for byte (md5)
     - load: the game loads the edited save and saves at once (day 0, no box). The app reads the game's save: every
       edited field holds the edited value, and the edited part is the same bytes
     - season: the edited save is the checkpoint of a fan-out leg of one season at RECOMP_TURBO=6 with RECOMP_CHECKS=1
       (fanout_run.py): no box, no net line, exit 0, a July save, which holds the same edited part
+    - moves only: after the load each moved player is in the new club's squad once, not in his old club's, and his
+      staff record and contract name the new club; the game's load repair of squads and its daily checks
+      (RECOMP_CHECKS) print nothing in the load or the season. Before the games, a move into a squad that holds the
+      player already is refused, writes no file and leaves the save as it was.
+With --dry-run the check writes the edited saves and checks them with the app, and plays no game.
 Each game waits for the fan-out start gate (load, games, disk). Exit code 0 when every check passes, 1 on a failure,
 77 when a path is missing. The keep folder holds the edited saves, the leg folders and check.txt.
 """
@@ -35,7 +42,7 @@ import sys
 import time
 
 SKIP = 77
-SETS = ("players", "people", "clubs", "contracts", "twice")
+SETS = ("players", "people", "clubs", "contracts", "twice", "moves")
 
 
 def arg(argv, name, default=None):
@@ -159,11 +166,119 @@ def edit_set(name, app, save, rows, rnd):
     return changes
 
 
+def dump_all(app, save, table, rows):
+    return {r: v for (_, r), v in app.dump(save, [(table, r) for r in rows]).items()}
+
+
+def link(v):
+    """The row of a link as a dump prints it, or None."""
+    return int(v) if v.lstrip("-").isdigit() and int(v) >= 0 else None
+
+
+def move_set(app, save, rows, rnd):
+    """[("move", staff, club, old club)] of the moves set: players the app accepts, to clubs of a league with room."""
+    t = app.tables(save)
+    staff_rows, club_rows = t["staff"], app.parts(save)["club.dat"] // 581
+    # The human managers are the last 16 staff rows; their clubs.
+    humans = {link(v["club"]) for v in dump_all(app, save, "staff", range(staff_rows - 16, staff_rows)).values()}
+    humans.discard(None)
+    # People with business open in the game: the app refuses them.
+    busy = set()
+    for table, f in (("contract.dat/offers", "staff"), ("contract.dat/held_offers", "staff"),
+                     ("contract.dat/decision_dates", "staff"), ("contract.dat/squad_status_offers", "player")):
+        busy |= {link(v[f]) for v in dump_all(app, save, table, range(t.get(table, 0))).values()}
+    clubs = dump_all(app, save, "club", range(club_rows))
+    squads = {c: v["squad"].split() for c, v in clubs.items()}
+    room = {c: squads[c].count("none") for c in clubs}
+    league = [c for c, v in clubs.items() if link(v["nation"]) is not None and link(v["division"]) is not None
+              and room[c] >= 3 and c not in humans]
+    # Candidates: a sample of all people and every player of the human clubs.
+    pick = set(rnd.sample(range(staff_rows - 16), min(staff_rows - 16, 6000)))
+    for h in humans:
+        pick |= {int(x) for x in squads[h] if x.isdigit() and int(x) < staff_rows}
+    people = dump_all(app, save, "staff", sorted(pick))
+    ok = {r: v for r, v in people.items() if link(v["player"]) is not None and link(v["club"]) is not None and
+          link(v["club"]) < club_rows and v["club_job"] == "11" and v["loan"] == "none" and
+          link(v["contract"]) is not None and r not in busy}
+    deals = dump_all(app, save, "contract.dat/contracts", sorted({link(v["contract"]) for v in ok.values()}))
+    reserves, plain = [], []
+    for r, v in sorted(ok.items()):
+        k = deals[link(v["contract"])]
+        flags = int(k["type_and_flags"])
+        if flags & 0x3F == 6:
+            continue
+        if flags & 0x40:
+            reserves.append((r, link(v["club"]), link(k["club"])))
+        elif link(k["club"]) == link(v["club"]):
+            plain.append((r, link(v["club"]), link(k["club"])))
+    rnd.shuffle(reserves)
+    rnd.shuffle(plain)
+    moves, used = [], set()
+
+    def add(r, old, to):
+        if r in used or to is None or to == old or room.get(to, 0) <= 0 or str(r) in squads[to]:
+            return False
+        room[to] -= 1
+        used.add(r)
+        moves.append(("move", r, to, old))
+        return True
+
+    n = max(rows // 2, 20)
+    for h in sorted(humans):
+        for r, old, _ in plain[:max(0, min(5, room[h] - 1))]:    # into the human club, keeping one place free
+            add(r, old, h)
+        for r, old, _ in [p for p in plain if p[1] == h][:5]:   # out of it
+            add(r, old, rnd.choice(league))
+    for r, old, home in reserves[:2]:          # a reserve to the club of his contract
+        if home in clubs and link(clubs[home]["nation"]) is not None:
+            add(r, old, home)
+    for r, old, _ in reserves[2:max(4, n // 5)]:
+        add(r, old, rnd.choice(league))
+    for r, old, _ in plain:
+        if len(moves) >= n:
+            break
+        add(r, old, rnd.choice(league))
+    return moves
+
+
 def run_edit(app, src, out, changes):
     args = ["--save", src, "--out", out]
-    for t, r, f, v in changes:
-        args += ["--set", t, str(r), f"{f}={v}"]
+    for c in changes:
+        if c[0] == "move":
+            args += ["--move", str(c[1]), str(c[2])]
+        else:
+            t, r, f, v = c
+            args += ["--set", t, str(r), f"{f}={v}"]
     return app.run(*args)
+
+
+def check_moves(app, saved, moves):
+    """The moves as a save holds them: a text for each one that is wrong."""
+    people = dump_all(app, saved, "staff", sorted({m[1] for m in moves}))
+    clubs = dump_all(app, saved, "club", sorted({m[2] for m in moves} | {m[3] for m in moves}))
+    deals = dump_all(app, saved, "contract.dat/contracts",
+                     sorted({link(v["contract"]) for v in people.values() if link(v["contract"]) is not None}))
+    wrong = []
+    for _, r, to, old in moves:
+        v = people[r]
+        k = deals.get(link(v["contract"]), {})
+        here = clubs[to]["squad"].split().count(str(r))
+        there = clubs[old]["squad"].split().count(str(r))
+        if link(v["club"]) != to or link(k.get("club", "none")) != to or here != 1 or there:
+            wrong.append(f"staff {r}: club {v['club']}, contract club {k.get('club')}, {here} places at {to}, "
+                         f"{there} at {old}")
+    return wrong
+
+
+def game_lines(folder):
+    """The lines of the game's load repair and daily checks in the stderr files under a folder."""
+    out = []
+    for root, _, files in os.walk(folder):
+        for f in files:
+            if f == "stderr.txt":
+                with open(os.path.join(root, f), errors="replace") as h:
+                    out += [line.strip() for line in h if "check failed" in line or "load repair" in line]
+    return out
 
 
 def expected(changes):
@@ -181,6 +296,9 @@ def main(argv):
     year = int(arg(argv, "--year", "2008"))
     rows = int(arg(argv, "--rows", "200"))
     only = arg(argv, "--only")
+    dry = "--dry-run" in argv
+    if dry:
+        argv.remove("--dry-run")
     if len(argv) != 7 or not keep:
         print(__doc__)
         return 2
@@ -220,6 +338,24 @@ def main(argv):
                 ch2 = edit_set("clubs", app, first, rows, rnd) + edit_set("contracts", app, first, rows, rnd)
             rc2, o2, e2 = run_edit(app, first, out, ch2) if rc == 0 else (1, "", "")
             changes, rc, err = ch1 + ch2, rc or rc2, e + e2
+        elif name == "moves":
+            changes = move_set(app, save, rows, rnd)
+            rc, o, err = run_edit(app, save, out, changes)
+            if rc == 0:
+                wrong = check_moves(app, out, changes)
+                if wrong:
+                    fails.append(f"moves: the app's save does not hold {len(wrong)} moves")
+                    note(f"FAIL  moves: the app's save does not hold {len(wrong)} moves, first {wrong[:3]}")
+            # A move into a squad that holds the player already: his own club.
+            r, old = changes[0][1], changes[0][3]
+            bad = os.path.join(folder, "refused.sav")
+            rc2, o2, e2 = run_edit(app, save, bad, [("move", r, old, old)])
+            if rc2 == 1 and "1225" in e2 and not os.path.exists(bad) and md5(save) == before:
+                note(f"ok    moves: a move of staff {r} into the squad that holds him (club {old}) is refused and "
+                     f"writes no file")
+            else:
+                fails.append("moves: the duplicate move was not refused")
+                note(f"FAIL  moves: a move into the squad that holds the player: exit {rc2}, {e2.strip()[:300]}")
         else:
             changes = edit_set(name, app, save, rows, rnd)
             rc, o, err = run_edit(app, save, out, changes)
@@ -229,7 +365,7 @@ def main(argv):
             continue
         if os.path.exists(save + ".shapes"):
             shutil.copyfile(save + ".shapes", out + ".shapes")
-        with open(os.path.join(folder, "changes.tsv"), "w") as f:
+        with open(os.path.join(folder, "changes.tsv"), "w") as f:  # a move is: move, staff, club, old club
             for c in changes:
                 f.write("\t".join(map(str, c)) + "\n")
         made[name] = (out, changes)
@@ -239,6 +375,11 @@ def main(argv):
         note("FAIL  the save the app read changed")
     else:
         note("ok    the save the app read is unchanged byte for byte")
+    if dry:
+        with open(os.path.join(keep, "check.txt"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        print(f"{len(fails)} failures (dry run, no game)" if fails else "all passed (dry run, no game)")
+        return 1 if fails else 0
 
     o = dict(program=os.path.abspath(program), game=os.path.abspath(game), first=year, last=year + 1, seed=1,
              timeout=3600, keep=keep)
@@ -278,6 +419,16 @@ def main(argv):
             if box or code or not os.path.exists(saved):
                 fails.append(f"{name} load: code {code}, box {box}")
                 note(f"FAIL  {name} load: code {code}, box {box!r}, save {'there' if os.path.exists(saved) else 'missing'}")
+            elif name == "moves":
+                moves = [c for c in changes if c[0] == "move"]
+                wrong = check_moves(app, saved, moves)
+                said = game_lines(os.path.join(keep, name, "load"))
+                if wrong or said:
+                    fails.append(f"{name} load: {len(wrong)} moves differ, {len(said)} game lines")
+                    note(f"FAIL  {name} load: {len(wrong)} moves differ, first {wrong[:3]}; game lines {said[:3]}")
+                else:
+                    note(f"ok    {name} load: the game loaded the save in {took:.0f} s with no box and no repair, and "
+                         f"its save holds all {len(moves)} moves")
             else:
                 want = expected(changes)
                 got = app.dump(saved, sorted(want))
@@ -303,6 +454,10 @@ def main(argv):
             if rc or not leg or leg[2] != "ok":
                 fails.append(f"{name} season: {leg}")
                 note(f"FAIL  {name} season: fanout exit {rc}, leg {leg}")
+            elif name == "moves" and game_lines(os.path.join(keep, name, "fan")):
+                said = game_lines(os.path.join(keep, name, "fan"))
+                fails.append(f"{name} season: {len(said)} check lines")
+                note(f"FAIL  {name} season: the game's checks printed {len(said)} lines, first {said[:3]}")
             elif part_bytes(july, edited_name, repo) != part_bytes(out, edited_name, repo):
                 fails.append(f"{name} season: the July save lost the edited part")
                 note(f"FAIL  {name} season: the July save does not hold the same {edited_name}")
