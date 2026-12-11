@@ -1630,7 +1630,7 @@ static db_out_file *db_files(work *w, const char *in, int *count, char *err, siz
             continue;
         for (int k = 0; k < made; k++)
             if (same_name(files[k].name, entries[i].name)) {
-                snprintf(err, err_size, "The database holds both %s and %s. The game reads one of them; keep one and "
+                snprintf(err, err_size, "The database holds both %s and %s. The game reads only one of them. Keep one and "
                          "try again.", files[k].name, entries[i].name);
                 ok = 0;
             }

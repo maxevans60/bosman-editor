@@ -198,12 +198,12 @@ What it does:
 - It never changes the database it reads. The new folder holds a copy of each `.dat` file of the database, with the changes, and `bosman_edited.txt`, which lists them. The game does not read that file.
 - It checks every value before it writes anything. If one change is refused, it writes no folder and says why.
 - A database holds the values that a new game starts from, and some of them have other ranges than in a save. `--list-edits` lists them under "In a database".
-- Players: current and potential ability 1 to 200, the three reputations 1 to 200 (a new game multiplies them by 50, so 150 is 7500 in the game), and each attribute and position 1 to 20. A database holds the rating itself, so 15 is 15 in the game. 0 in a database means that the new game draws the value at random, and the app does not write 0.
-- A player whose potential ability is random (0 or below in the database) cannot get a new current ability alone: give `potential_ability` as well, so that the app can check the current ability is not above it.
-- Non-players: the abilities and reputations, with the same ranges as players.
-- Staff: the value, the eight mental values (1 to 20), and the wage and contract end that a new game makes the person's contract from. The wage and the contract end need a person with a club. The contract end must be on or after the day he joined his club, and in the database's year or up to 8 years after it. A new game keeps only an end in that window and gives a random end in place of another. The database's year is the latest year in which at least 1 % of its people with a club joined their club, for example 2002 for the 3.9.68 data, so there an end from 2002 to 2010 is taken.
-- Clubs: the reputation (1 to 10000) and the training facilities (1 to 20). A national team is not edited, because in a database its row holds no reputation.
-- A move of a player (`--move`) works in a save only. In a database, edit him in a save of the new game.
+- A player's current and potential ability take 1 to 200, his three reputations 1 to 200, and each attribute and position 1 to 20. A new game multiplies the reputations by 50, so 150 is 7500 in the game. A database holds the attribute rating itself, so 15 is 15 in the game. A 0 in a database means that the new game draws the value at random, and the app does not write 0.
+- A player whose potential ability is random (0 or below in the database) cannot get a new current ability alone. Give `potential_ability` as well, so that the app can check that the current ability is not above it.
+- A non-player's abilities and reputations take the same ranges as a player's.
+- A staff record takes the value, the eight mental values (1 to 20), and the wage and contract end that a new game makes the person's contract from. The wage and the contract end need a person with a club. The contract end must be on or after the day he joined his club, and in the database's year or up to 8 years after it. A new game keeps only an end in that window and gives a random end in place of another. The database's year is the latest year in which at least 1 % of its people with a club joined their club. For the 3.9.68 data it is 2002, so an end from 2002 to 2010 is taken.
+- A club takes the reputation (1 to 10000) and the training facilities (1 to 20). The app does not edit a national team, because in a database its row holds no reputation.
+- `--move` works in a save only. To move a player, start the new game and move him in a save of it.
 
 ## Search
 
