@@ -273,8 +273,9 @@ def tests(app, schema_path, schema, work):
     if windows and os.environ.get("WINEPREFIX"):
         # Under Wine the program takes APPDATA from Wine's own profile.
         import getpass
-        users = [os.path.join(os.environ["WINEPREFIX"], "drive_c", "users", getpass.getuser(), "AppData", "Roaming",
-                              "cm0102")]
+        profile = os.path.join(os.environ["WINEPREFIX"], "drive_c", "users", getpass.getuser())
+        users = [os.path.join(profile, "AppData", "Roaming", "cm0102"),          # newer Wine
+                 os.path.join(profile, "Application Data", "cm0102")]            # older Wine
     for u in users:
         os.makedirs(u, exist_ok=True)
     rc, o, e = run(app, "--schema", schema_path, "--database", src, "--set", "club", "0", "reputation=400", env=env)
