@@ -17,7 +17,7 @@ Each game release from 0.8.3 puts a file called `schema.json` in its game folder
 
 Releases before 0.8.3 have no `schema.json`. If you point the app at such a game, it tells you to update the game. A save does not record which game release wrote it, so open each save with the `schema.json` of the game you play it with.
 
-The app also holds the `schema.json` of release 0.8.3, byte for byte. It uses that file only when you choose no game, for example when it finds no game on this computer, and it says so in the window. A game's own `schema.json` always comes first.
+The app also holds the `schema.json` of release 0.8.4, byte for byte. It uses that file only when you choose no game, for example when it finds no game on this computer, and it says so in the window. A game's own `schema.json` always comes first.
 
 A later game release can change the schema version. If the app does not know that version, it refuses the file and sends you to the [releases page](https://github.com/maxevans60/bosman-editor/releases) for a later Bosman Editor. When the schema file names the first app version that reads it, the message names that version too.
 
@@ -46,7 +46,7 @@ On Windows, `bosman-editor-cli.exe` in the same folder is the command line. On a
 | Windows | The folder where the game's installer put the game, then `C:\Program Files` |
 | Linux | A game AppImage in your home folder, `~/Applications`, `~/Downloads`, `~/Desktop` or `/opt`. The app reads `schema.json` out of the AppImage and runs nothing in it |
 
-   If the game is somewhere else, click Browse and choose the game app, the game's AppImage or the game folder. If the app finds no game, it says "Using the built-in schema of Bosman Edition 0.8.3".
+   If the game is somewhere else, click Browse and choose the game app, the game's AppImage or the game folder. If the app finds no game, it says "Using the built-in schema of Bosman Edition 0.8.4".
 3. Choose your saved game (`.sav`) and click Open. The game keeps its saves in `~/Library/Application Support/cm0102` (macOS), `%APPDATA%\cm0102` (Windows) and `~/.local/share/cm0102` (Linux).
 
 Scout mode below says what the window does next.
@@ -86,7 +86,7 @@ The window refuses a game with no `schema.json` (a game before 0.8.3) and a sche
 
 ## Command line
 
-The command line reads a save or a database and prints its records. It never writes to them.
+The command line reads a save or a database and prints its records. Only `--set` (see Edit a save) writes, and it writes a new file.
 
 ```
 bosman-editor --save <file.sav> --tables
@@ -97,7 +97,7 @@ bosman-editor --schema <game folder> --database <game folder>/Data --dump nation
 
 | Option | What it does |
 |---|---|
-| `--schema` | The game (its folder, its Mac app or its Linux AppImage) or its `schema.json`, or `built-in`. With no `--schema`, the app finds the game as the window does, and with no game it uses the built-in schema of 0.8.3. It says which on the error output |
+| `--schema` | The game (its folder, its Mac app or its Linux AppImage) or its `schema.json`, or `built-in`. With no `--schema`, the app finds the game as the window does, and with no game it uses the built-in schema of 0.8.4. It says which on the error output |
 | `--find-game` | Prints the game that the app finds by itself |
 | `--save` | A saved game (`.sav`) |
 | `--database` | A database folder, the folder that holds `index.dat` |
@@ -121,6 +121,37 @@ Values in the output:
 A later game release can add a part to a save, within the same schema version. A save from an earlier release does not hold that part, so the app reads its table as having only the rows of the parts before it, and `--tables` says which part the save does not hold. The app ignores keys of the schema file that it does not know.
 
 Exit codes: 0 when it worked, 1 when a file is refused or cannot be read, 2 for a wrong command.
+
+From game release 0.8.4, each save holds the schema version of the game that wrote it. The app refuses a save of a schema version it does not read, and sends you to the releases page for a later Bosman Editor. A save from 0.8.3 or earlier has no such mark, so the app reads it with the schema file you give.
+
+## Edit a save
+
+Edit mode is on the command line for now. The window gets it in the Edit beta.
+
+```
+bosman-editor --schema <game> --save Arsenal.sav --set player 43052 finishing=17 --set player 43052 pace=15
+bosman-editor --schema <game> --save Arsenal.sav --set contract.dat/contracts 49089 wage=60000 --out "Arsenal 2.sav"
+bosman-editor --schema <game> --list-edits
+```
+
+| Option | What it does |
+|---|---|
+| `--set <table> <row> <field>=<value>` | Changes one field of one row. Give `--set` again for each change. The table and row are those of `--tables` and `--dump` |
+| `--out <file>` | The new file. Without it, the app writes `<save> (edited).sav` next to the save, or `(edited 2)` and so on when that name is taken |
+| `--list-edits` | Lists the fields that `--set` changes, with the values the game accepts |
+
+What it does:
+
+- It never changes the save it reads, and never writes over a file. The edited save is a new file, which the game lists with your other saves.
+- It checks every value before it writes anything. If one change is refused, it writes no file and says why.
+- It changes players (abilities, reputations, attributes and positions), the value of staff, the abilities and reputations of non-players, clubs (reputation and training facilities), finance balances and contracts (wage, fees, bonuses and end date).
+- Ranges are those the game itself keeps to in a save. For example, ability is 1 to 200, and the current ability can never be above the potential.
+- An attribute that the game works out from the current ability, such as finishing or passing, takes the rating you see in the game, 1 to 20. The app works out the value that gives it. Some ratings are out of reach for a given ability: at ability 200 the lowest rating is 4. The app then refuses the change and gives the ratings it can reach. Changes of ability come first, so a rating in the same command fits the new ability.
+- A change of a contract's wage or end date also changes the copy in the person's staff record.
+- The new save holds the part `bosman_edited.dat` with the app version and the number of times Bosman Editor changed the save. From game release 0.8.4 the game says in its error box and display report that the save is edited, so a fault report shows it.
+- Edits need the `schema.json` of game release 0.8.4 or later.
+
+A player's row in the `player` table is the `player` link of the person's `staff` row: `--dump staff <row>` prints it.
 
 ## Search
 

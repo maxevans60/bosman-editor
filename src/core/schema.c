@@ -550,6 +550,45 @@ static int parse_sectioned(ctx *c, schema *s, const json_value *sp) {
     return 1;
 }
 
+/* The schema mark and the edited part (save.schema_mark, save.edited_part, save.own_parts; game release 0.8.4). A
+ * schema without the keys (0.8.3) leaves the names NULL. Each part starts with a u32 part version and a u32 length. */
+static int parse_own_part(ctx *c, const json_value *sv, const json_value *key, char **name, schema_record *r) {
+    const char *part = json_string(json_get(key, "part"));
+    const json_value *own = json_get(sv, "own_parts");
+    if (!part || !*part || !own || own->kind != JSON_OBJECT) {
+        bad(c, "the save part names an own part with no name or no own_parts");
+        return 0;
+    }
+    char where[300];
+    snprintf(where, sizeof where, "own_parts.%s", part);
+    if (!parse_record(c, where, json_get(own, part), r))
+        return 0;
+    const schema_field *v = schema_find_field(r, "part_version"), *n = schema_find_field(r, "length");
+    if (!v || v->offset != 0 || v->type != FIELD_U32 || !n || n->offset != 4 || n->type != FIELD_U32) {
+        bad(c, "%s does not start with a u32 part_version and a u32 length", where);
+        return 0;
+    }
+    *name = str_copy(part);
+    return 1;
+}
+
+static int parse_own_parts(ctx *c, schema *s, const json_value *sv) {
+    const json_value *mark = json_get(sv, "schema_mark"), *edited = json_get(sv, "edited_part");
+    if (mark) {
+        if (!parse_own_part(c, sv, mark, &s->mark_part, &s->mark_record))
+            return 0;
+        const char *f = json_string(json_get(mark, "field"));
+        s->mark_field = f ? schema_find_field(&s->mark_record, f) : NULL;
+        if (!s->mark_field || s->mark_field->type != FIELD_U32 || s->mark_field->count != 1) {
+            bad(c, "save.schema_mark names no u32 field of %s", s->mark_part);
+            return 0;
+        }
+    }
+    if (edited && !parse_own_part(c, sv, edited, &s->edited_part, &s->edited_record))
+        return 0;
+    return 1;
+}
+
 static int parse_save(ctx *c, schema *s, const json_value *sv) {
     if (!sv || sv->kind != JSON_OBJECT) {
         bad(c, "it has no save part");
@@ -612,7 +651,7 @@ static int parse_save(ctx *c, schema *s, const json_value *sv) {
     for (int i = 0; i < count && s->compressed_count < 8; i++)
         s->compressed_versions[s->compressed_count++] = list[i];
     free(list);
-    return parse_sectioned(c, s, json_get(sv, "sectioned_parts"));
+    return parse_own_parts(c, s, sv) && parse_sectioned(c, s, json_get(sv, "sectioned_parts"));
 }
 
 /* The size of a file, or -1. */
@@ -845,6 +884,10 @@ void schema_free(schema *s) {
         free_sections(s->sectioned[i].sections, s->sectioned[i].section_count);
     }
     free(s->sectioned);
+    free(s->mark_part);
+    free_record(&s->mark_record);
+    free(s->edited_part);
+    free_record(&s->edited_record);
     memset(s, 0, sizeof *s);
 }
 

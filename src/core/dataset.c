@@ -11,6 +11,7 @@
 #include "files.h"
 #include "sections.h"
 #include "text.h"
+#include "version.h"
 
 static int32_t s32_at(const unsigned char *p) {
     return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
@@ -288,12 +289,55 @@ static int add_section_tables(dataset *d, char *err, size_t err_size) {
     return 1;
 }
 
+/* The schema mark of a save (save.schema_mark of the schema file, from game release 0.8.4): the schema version of the
+ * game that wrote the save. A save with a version this app does not read, or with another version than the schema
+ * file, is refused. A save with no mark comes from 0.8.3 or earlier and is read with the schema file given. */
+static int check_mark(dataset *d, const schema *s, char *err, size_t err_size) {
+    if (!s->mark_part)
+        return 1;
+    int p = save_find(&d->save, s->mark_part);
+    if (p < 0 || d->save.parts[p].merged_in >= 0)
+        return 1;
+    const unsigned char *data = save_read(&d->save, p, err, err_size);
+    if (!data)
+        return 0;
+    size_t size = d->save.parts[p].size;
+    const schema_field *f = s->mark_field;
+    uint32_t length = size >= 8 ? (uint32_t)s32_at(data + 4) : 0;
+    if (size < 8 || length > size || (size_t)f->offset + 4 > length) {
+        snprintf(err, err_size, "The schema mark of this save (the part %s) is broken, so the app cannot tell "
+                 "which schema version wrote the save.", s->mark_part);
+        return 0;
+    }
+    uint32_t version = (uint32_t)s32_at(data + f->offset);
+    char release[64] = "";
+    const schema_field *g = schema_find_field(&s->mark_record, "game_release");
+    if (g && g->type == FIELD_TEXT && (size_t)g->offset + (size_t)g->size <= length)
+        text_to_utf8(data + g->offset, (size_t)g->size, release, sizeof release, 1);
+    char from[96] = "the game";
+    if (release[0])
+        snprintf(from, sizeof from, "game release %s", release);
+    if (version > SCHEMA_VERSION_KNOWN) {
+        snprintf(err, err_size, "This save comes from %s, which writes schema version %u. This Bosman Editor reads "
+                 "schema version %d. Get a later Bosman Editor from %s", from, (unsigned)version,
+                 SCHEMA_VERSION_KNOWN, BOSMAN_RELEASES_URL);
+        return 0;
+    }
+    if (version != (uint32_t)s->version) {
+        snprintf(err, err_size, "This save comes from %s, which writes schema version %u, but the schema file is "
+                 "version %d. Open the save with the schema.json of the game release that wrote it.", from,
+                 (unsigned)version, s->version);
+        return 0;
+    }
+    return 1;
+}
+
 int dataset_open_save(dataset *d, const schema *s, const char *path, char *err, size_t err_size) {
     memset(d, 0, sizeof *d);
     d->is_save = 1;
     if (save_open(path, s, &d->save, err, err_size))
         return 1;
-    if (!alloc_tables(d, s, err, err_size))
+    if (!alloc_tables(d, s, err, err_size) || !check_mark(d, s, err, err_size))
         goto fail;
     for (int i = 0; i < s->table_count; i++) {
         dataset_table *t = &d->tables[i];

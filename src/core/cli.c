@@ -10,6 +10,7 @@
 
 #include "dataset.h"
 #include "dump.h"
+#include "edit.h"
 #include "files.h"
 #include "saved.h"
 #include "gamefind.h"
@@ -35,6 +36,8 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --save <file> --search ... --save-search <name>\n"
     "       bosman-editor --schema <...> --save <file> --run-search <name> [--limit <n>] [--csv <file>] [--pls <file>]\n"
     "       bosman-editor --saved-searches | --delete-search <name>\n"
+    "       bosman-editor --schema <...> --save <file> --set <table> <row> <field>=<value>... [--out <file>]\n"
+    "       bosman-editor --schema <...> --list-edits\n"
     "       bosman-editor --find-game | --version\n"
     "\n"
     "  --schema        the game (its folder, its Mac app or its Linux AppImage) or its schema.json, or built-in.\n"
@@ -65,7 +68,14 @@ static const char USAGE[] =
     "  --delete-search removes a kept search\n"
     "  --settings      the folder of the kept searches (default: the app's settings folder, which the window\n"
     "                  app uses as well)\n"
-    "The app only reads. It never changes a save or a database.\n";
+    "  --set           Edit mode: changes a field of a row of the save, for example --set player 1234 finishing=15.\n"
+    "                  Give --set again for each change. The app checks each value, makes every change or none,\n"
+    "                  and writes the edited save to a new file. Your save stays as it is\n"
+    "  --out           the new file of --set (default: \"<save> (edited).sav\" next to the save). It must not\n"
+    "                  exist yet\n"
+    "  --list-edits    lists the fields that --set changes, with the values the game accepts\n"
+    "Without --set, the app only reads. It never changes a save or a database, and --set never changes the save it\n"
+    "reads.\n";
 
 typedef enum { ACT_TABLES, ACT_PARTS, ACT_DUMP, ACT_SEARCH } action_kind;
 
@@ -360,13 +370,23 @@ static int delete_saved(const char *folder, const char *name) {
 /* The kept searches and the settings folder of this run, freed by cli_main. */
 static saved_list g_kept;
 static char *g_settings;
+/* The changes of --set, freed by cli_main. */
+static edit_change *g_edits;
+static int g_edit_count;
 
 static int cli_run(int argc, char **argv);
 
 int cli_main(int argc, char **argv) {
     memset(&g_kept, 0, sizeof g_kept);
     g_settings = NULL;
+    g_edits = NULL;
+    g_edit_count = 0;
     int code = cli_run(argc, argv);
+    for (int i = 0; i < g_edit_count; i++)
+        free((char *)g_edits[i].field);
+    free(g_edits);
+    g_edits = NULL;
+    g_edit_count = 0;
     saved_list_free(&g_kept);
     free(g_settings);
     g_settings = NULL;
@@ -388,8 +408,18 @@ static int cli_run(int argc, char **argv) {
         return 1;
     action *actions = calloc((size_t)argc + 1, sizeof *actions);
     int action_count = 0;
-    if (!actions)
+    if (!actions) {
+        free(q.where);
         return 1;
+    }
+    g_edits = calloc((size_t)argc + 1, sizeof *g_edits);
+    int list_edits = 0;
+    const char *out_path = NULL;
+    if (!g_edits) {
+        free(actions);
+        free(q.where);
+        return 1;
+    }
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY); /* the same bytes as on the Mac and Linux: UTF-8, lines end with \n */
     SetConsoleOutputCP(CP_UTF8);
@@ -436,6 +466,37 @@ static int cli_run(int argc, char **argv) {
                free(q.where);
                 return usage("--format is text, tsv or csv.");
             }
+        } else if (strcmp(a, "--set") == 0 && more >= 3) {
+            edit_change *e = &g_edits[g_edit_count];
+            char *end;
+            errno = 0;
+            e->row = strtol(argv[i + 2], &end, 10);
+            const char *eq = strchr(argv[i + 3], '=');
+            if (*end || !argv[i + 2][0] || errno || e->row < 0 || !eq || eq == argv[i + 3]) {
+                free(actions);
+                free(q.where);
+                return usage("--set needs a table, a row number and field=value, for example --set player 12 "
+                             "finishing=15.");
+            }
+            e->table = argv[i + 1];
+            /* The field name ends at the =; argv stays as it is, so the name is copied. */
+            size_t n = (size_t)(eq - argv[i + 3]);
+            char *name = malloc(n + 1);
+            if (!name) {
+                free(actions);
+                free(q.where);
+                return 1;
+            }
+            memcpy(name, argv[i + 3], n);
+            name[n] = 0;
+            e->field = name;
+            e->value = eq + 1;
+            g_edit_count++;
+            i += 3;
+        } else if (strcmp(a, "--out") == 0 && more >= 1) {
+            out_path = argv[++i];
+        } else if (strcmp(a, "--list-edits") == 0) {
+            list_edits = 1;
         } else if (strcmp(a, "--tables") == 0) {
             actions[action_count++].kind = ACT_TABLES;
         } else if (strcmp(a, "--parts") == 0) {
@@ -510,6 +571,25 @@ static int cli_run(int argc, char **argv) {
             free(actions);
            free(q.where);
             return usage(what);
+        }
+    }
+    /* Edit mode: --set with --save and nothing else that reads or writes. */
+    if (g_edit_count || out_path || list_edits) {
+        const char *bad = NULL;
+        if (list_edits && (g_edit_count || out_path || save_path || db_path))
+            bad = "Give --list-edits alone, with --schema if you like.";
+        else if (out_path && !g_edit_count)
+            bad = "--out names the new file of --set.";
+        else if (!list_edits && !save_path)
+            bad = db_path ? "--set edits a save. Edits of a database come in a later Bosman Editor."
+                          : "--set needs --save.";
+        else if (action_count || q.kind >= 0 || q.where_count || q.columns || q.sort || q.csv || q.pls ||
+                 q.compare || q.list_columns || save_name || run_name || delete_name || list_kept)
+            bad = "Give --set without --tables, --parts, --dump, --search and the saved search options.";
+        if (bad) {
+            free(actions);
+            free(q.where);
+            return usage(bad);
         }
     }
     /* Saved searches. */
@@ -626,6 +706,28 @@ static int cli_run(int argc, char **argv) {
         free(actions);
         free(q.where);
         return 1;
+    }
+    if (list_edits || g_edit_count) {
+        int code = 0;
+        if (list_edits) {
+            edit_list_fields(stdout, &s);
+        } else {
+            char written[4200], why[2048];
+            if (edit_save(&s, save_path, out_path, g_edits, g_edit_count, stdout, written, sizeof written, why,
+                          sizeof why)) {
+                fprintf(stderr, "%s\nNo file was written.\n", why);
+                code = 1;
+            } else {
+                printf("Edited save written to %s\n", written);
+            }
+        }
+        if (fflush(stdout) != 0 && !code)
+            code = 1;
+        schema_free(&s);
+        free(found);
+        free(actions);
+        free(q.where);
+        return code;
     }
     if (!save_path && !db_path) {
         printf("%s: schema version %d, %d records, %d tables\n", schema_path, s.version, s.record_count,

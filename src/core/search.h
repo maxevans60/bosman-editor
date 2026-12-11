@@ -129,4 +129,7 @@ int search_csv_path_check(const char *csv, const char *source, char *err, size_t
 /* Lowercase, with the accents of windows-1252 letters taken off (é to e, ß to ss), for text matches. */
 void search_fold(const char *utf8, char *out, size_t out_size);
 
+/* The rating 1 to 20 that the game shows for a relative attribute byte of a save record (the table's save ratings). */
+double rating_value(const schema_ratings *q, const schema_rating_field *rf, const unsigned char *rec);
+
 #endif

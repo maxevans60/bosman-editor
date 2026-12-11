@@ -823,6 +823,24 @@
     "stored_versions": [1, 3],
     "compressed_versions": [2, 4],
     "compression": "run length, part by part: a byte below 0x81 is itself; a byte b of 0x81 or more is followed by one byte that comes b - 0x80 times",
+    "schema_mark": {"part": "bosman_schema.dat", "field": "schema_version", "note": "from 0.8.4 the game writes this part into every save. Its schema_version is the schema version of the game that wrote the save: an app refuses a save whose version it does not know. A save with no such part comes from 0.8.3 or earlier (or, rarely, from a later game that could not add it), and an app reads it with the schema file that the player names."},
+    "edited_part": {"part": "bosman_edited.dat", "note": "Bosman Editor adds or replaces this part in each save it changes, with the part version 1 and its own release, count and schema version. Any part of this name marks the save as edited: the game then says so in its error box and display report, and writes the same bytes into each later save of that game; a save that 0.8.3 or earlier writes again has no such part. The game never makes the part itself, except for a part it could not read: it writes a part of version 1 with the app 'unknown', the count 1 and the schema version 0 in its place."},
+    "own_parts": {
+      "note": "The parts of the Bosman Edition that Bosman Editor reads or writes. The game adds other parts of its own (bosman_season.dat and others), which this file does not describe. The original game never reads a part whose name does not end in .tmp unless it asks for it by name, so 0.8.3 loads a save with these parts. Each starts with its part version and its length; a later version only adds fields after these and makes the length larger, so a reader takes the fields it knows that lie inside the length.",
+      "bosman_schema.dat": {"size": 44, "fields": [
+        {"name": "part_version", "offset": 0, "size": 4, "type": "u32", "count": 1, "note": "1"},
+        {"name": "length", "offset": 4, "size": 4, "type": "u32", "count": 1},
+        {"name": "schema_version", "offset": 8, "size": 4, "type": "u32", "count": 1},
+        {"name": "game_release", "offset": 12, "size": 32, "type": "text", "count": 1, "note": "the game release that wrote the save, for example 0.8.4"}
+      ]},
+      "bosman_edited.dat": {"size": 48, "fields": [
+        {"name": "part_version", "offset": 0, "size": 4, "type": "u32", "count": 1, "note": "1"},
+        {"name": "length", "offset": 4, "size": 4, "type": "u32", "count": 1},
+        {"name": "app_release", "offset": 8, "size": 32, "type": "text", "count": 1, "note": "the Bosman Editor release that made the last change"},
+        {"name": "edit_count", "offset": 40, "size": 4, "type": "u32", "count": 1, "note": "the times Bosman Editor wrote the save, 1 or more"},
+        {"name": "schema_version", "offset": 44, "size": 4, "type": "u32", "count": 1, "note": "the schema version that Bosman Editor used for the last change, 0 when not known"}
+      ]}
+    },
     "merged_parts": "a part whose name ends in .parts holds other parts: the 8 bytes BEPARTS1, a u32 count, then for each file a u32 name length, the name, a u32 size and the bytes. Only temporary files (.tmp) are merged, never the parts in the tables above.",
     "sectioned_parts_note": "a part of sectioned_parts is a row of sections, read in order. A section with value is one value of that type. A section with record holds records of that layout: count names the type of a count that comes just before the section's records, rows is a fixed number, count_field (section.field) is a field of the one record of an earlier section of the same group. A section with group repeats its sections count times; count_field and if_field refer to the same repeat. if_field and if_at_least: the section is in the part only when that field is at least that number. optional: the part may end before the section. The bytes of a part end with its last section",
     "sectioned_parts": {

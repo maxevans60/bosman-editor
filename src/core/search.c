@@ -353,7 +353,7 @@ static void set_text(search_value *v, const char *t) {
         v->kind = VALUE_NONE;
 }
 
-static double rating_value(const schema_ratings *q, const schema_rating_field *rf, const unsigned char *rec) {
+double rating_value(const schema_ratings *q, const schema_rating_field *rf, const unsigned char *rec) {
     double raw = (double)(int8_t)rec[rf->field->offset];
     char ability[64], when[64];
     /* The ability and when_field are whole numbers of the record (schema.c checks), read as the dump reads them. */

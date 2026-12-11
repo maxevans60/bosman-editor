@@ -1,8 +1,14 @@
 # Changes
 
+## Unreleased
+
+- Edit mode on the command line: `--set` changes players, staff, non-players, clubs, finance balances and contracts, and writes a new save next to yours. Every value is checked against the range the game keeps to, and one refused change stops them all. `--list-edits` lists the fields. Edits need game release 0.8.4 or later.
+- The app reads the schema mark that game release 0.8.4 writes into each save, and refuses a save of a schema version it does not read.
+- The built-in schema is now the one of game release 0.8.4.
+
 ## 0.1.0
 
-The Scout beta, the first download of Bosman Editor. It searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database, and only reads: it never changes a save.
+This is the Scout beta, the first release of Bosman Editor. It searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database. It only reads, and it never changes a save.
 
 It needs Bosman Edition 0.8.3 or later. Those game releases put `schema.json` in the game folder, and the app reads every save through it. A game without it is refused with a message.
 

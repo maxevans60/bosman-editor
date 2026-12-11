@@ -133,6 +133,13 @@ typedef struct {
     /* Save parts that are a row of sections. A sectioned part that this app cannot read is left out. */
     int sectioned_count;
     schema_sectioned_part *sectioned;
+    /* The parts of the Bosman Edition that the app reads and writes (save.schema_mark, save.edited_part and their
+     * layouts in save.own_parts, from game release 0.8.4). NULL names: the schema does not describe the part. */
+    char *mark_part;
+    schema_record mark_record;
+    const schema_field *mark_field; /* the schema version in the mark */
+    char *edited_part;
+    schema_record edited_record;
 } schema;
 
 /* Result of schema_load. */

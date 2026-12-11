@@ -8,7 +8,7 @@ Each case is one way a player keeps the game:
   - the Mac app (CM 01-02 Bosman Edition.app, schema in Contents/Resources/game),
   - the Windows install folder (schema in game),
   - the Linux AppImage (tests/data/game-fixture.AppImage, made by tools/tests/make_appimage_fixtures.sh),
-  - no game: the schema built into the app, the schema.json of game release 0.8.3 byte for byte.
+  - no game: the schema built into the app, the schema.json of game release 0.8.4 byte for byte.
 The app finds a game in the folders of BOSMAN_GAME_PLACES. Under Wine (BOSMAN_TEST_SYSTEM=windows) the test also
 writes the game's registry value (HKLM\\Software\\CM0102BosmanEdition, InstallDir) and finds the game through it.
 Exit code 0 when every check passes.
@@ -29,10 +29,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 FIXTURE = os.path.join(HERE, "data", "game-fixture.AppImage")
 OLD_FIXTURE = os.path.join(HERE, "data", "old-game-fixture.AppImage")
-BUILTIN = os.path.join(REPO, "src", "core", "builtin", "schema-0.8.3.json")
-# sha256 of packaging/schema.json at the game's tag v0.8.3 (git show v0.8.3:packaging/schema.json).
-BUILTIN_SHA = "9b1874caefcbb9c255f57da55c9f8fef7d03713639d2adaca1ace253e5c36a1d"
-BUILTIN_NOTE = "Using the built-in schema of Bosman Edition 0.8.3"
+BUILTIN = os.path.join(REPO, "src", "core", "builtin", "schema-0.8.4.json")
+# sha256 of packaging/schema.json at the game's tag v0.8.4 (git show v0.8.4:packaging/schema.json).
+BUILTIN_SHA = "14c13fed63356c5dbc4a67b94f74152336970f6d456e7f31bccb30f4cf1a5934"
+BUILTIN_NOTE = "Using the built-in schema of Bosman Edition 0.8.4"
 SYSTEM = os.environ.get("BOSMAN_TEST_SYSTEM") or {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
 SEP = ";" if SYSTEM == "windows" else ":"
 # The runs with no --schema still give one option: the window program (Contents/MacOS/bosman-editor in the Mac app)
@@ -74,9 +74,9 @@ def tests(app, schema_path, work):
     more["records"]["game_test_extra"] = more["records"][first]
     records = len(schema["records"])
 
-    # The built-in schema is the 0.8.3 file, byte for byte.
+    # The built-in schema is the 0.8.4 file, byte for byte.
     with open(BUILTIN, "rb") as f:
-        check("built-in: the 0.8.3 file", hashlib.sha256(f.read()).hexdigest() == BUILTIN_SHA)
+        check("built-in: the 0.8.4 file", hashlib.sha256(f.read()).hexdigest() == BUILTIN_SHA)
 
     # No game: the app says so and uses the built-in schema.
     c, o, e = run(app, [], "--find-game")

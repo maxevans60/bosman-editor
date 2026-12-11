@@ -35,14 +35,14 @@ target_compile_definitions(zstd_decode PRIVATE ZSTD_DISABLE_ASM=1 ZSTD_MULTITHRE
 
 # The schema.json of the game release in BOSMAN_BUILTIN_GAME_RELEASE (src/core/version.h), byte for byte: the app
 # uses it when it cannot find the game.
-set(BUILTIN_SCHEMA ${CMAKE_SOURCE_DIR}/src/core/builtin/schema-0.8.3.json)
+set(BUILTIN_SCHEMA ${CMAKE_SOURCE_DIR}/src/core/builtin/schema-0.8.4.json)
 set(BUILTIN_C ${CMAKE_BINARY_DIR}/builtin_schema.c)
 add_custom_command(OUTPUT ${BUILTIN_C}
     COMMAND ${CMAKE_COMMAND} "-DOUT=${BUILTIN_C}" "-DNAMES=builtin_schema" "-DFILES=${BUILTIN_SCHEMA}"
             -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
     VERBATIM
     DEPENDS ${BUILTIN_SCHEMA} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
-    COMMENT "Building the 0.8.3 schema into the program")
+    COMMENT "Building the 0.8.4 schema into the program")
 
 add_library(bosman_core STATIC
     ${BUILTIN_C}
@@ -52,6 +52,7 @@ add_library(bosman_core STATIC
     src/core/container.c
     src/core/dataset.c
     src/core/dump.c
+    src/core/edit.c
     src/core/files.c
     src/core/json.c
     src/core/schema.c
@@ -186,6 +187,10 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # Saved searches (slice 6): keep, list, run again, replace and delete, with the made-up save of cli_test.py.
     add_test(NAME saved COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/saved_test.py
              $<TARGET_FILE:bosman-editor-cli> ${SCHEMA})
+    # Edit mode (slice 9): --set on made-up saves with the schema mark of game 0.8.4, read back with the test's own
+    # reader of the container; the schema of 0.8.3 (no edited part) is refused.
+    add_test(NAME edit COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/edit_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json ${SCHEMA})
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
