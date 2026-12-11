@@ -144,13 +144,16 @@ def edit_set(name, app, save, rows, rnd):
         # Contracts of a person (staff link 0 or more) that are not loans.
         n = t[C]
         sample = app.dump(save, [(C, r) for r in rnd.sample(range(n), min(n, rows * 3))])
-        good = [r for (_, r), v in sorted(sample.items()) if v["staff"] not in ("none", "-1") and v["type"] != "loan"]
+        # The app takes an end at most 10 years after the start, so a row must reach 2010 within that cap.
+        good = [r for (_, r), v in sorted(sample.items()) if v["staff"] not in ("none", "-1") and v["type"] != "loan"
+                and int(v["start_date"][:4]) + 10 >= 2010]
         for k, r in enumerate(good[:rows]):
+            last = min(2014, int(sample[(C, r)]["start_date"][:4]) + 10)
             wage = [0, 2000000][k] if k < 2 else rnd.randint(0, 150000)
             changes += [(C, r, "wage", wage), (C, r, "signing_on_fee", rnd.randint(0, 5000000)),
                         (C, r, "goal_bonus", rnd.choice(["none", rnd.randint(0, 50000)])),
                         (C, r, "clean_sheet_bonus", rnd.choice(["none", rnd.randint(0, 50000)])),
-                        (C, r, "end_date", f"{rnd.randint(2010, 2014)}-06-30")]
+                        (C, r, "end_date", f"{rnd.randint(2010, last)}-06-30")]
             if sample[(C, r)].get("clauses"):        # a release clause fee needs a clause in the contract
                 changes.append((C, r, "release_clause_fee", rnd.choice([0, 500000000, rnd.randint(0, 50000000)])))
     return changes
