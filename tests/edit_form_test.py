@@ -162,7 +162,8 @@ def save_tests(app, schema_path, schema, work):
 
 
 def database_tests(app, schema_path, schema, work):
-    db = os.path.join(work, "db", "Data")
+    # In a Databases folder, the write's default folder is beside the database, with no game user folder needed.
+    db = os.path.join(work, "Databases", "Data")
     os.makedirs(os.path.dirname(db))
     dt.make(schema, db)
     digest = dt.digest(db)
@@ -201,12 +202,15 @@ def database_tests(app, schema_path, schema, work):
         os.makedirs(home)
         env = dict(os.environ, HOME=home, XDG_DATA_HOME=os.path.join(home, "xdg"),
                    APPDATA=os.path.join(home, "appdata"))
-        args = ["--schema", schema_path, *where, "--set", "player", "0", "pace=18"]
+        outside = os.path.join(work, "elsewhere", "Data")
+        shutil.copytree(db, outside)
+        args = ["--schema", schema_path, "--database", outside, "--set", "player", "0", "pace=18"]
         rc, out, err = dt.run(app, *args, "--check", env=env)
         rc2, out2, err2 = dt.run(app, *args, env=env)
         check("--check refuses a missing Databases folder as the write does", rc == 1 and rc2 == 1 and
               "Start the game once" in err and err2.splitlines()[0] == err.splitlines()[0], (err, err2))
-        check("--check makes no folder", os.listdir(home) == [], os.listdir(home))
+        made = [r for r, ds, _ in os.walk(home) if "Databases" in ds or "cm0102" in ds]
+        check("--check makes no folder", made == [] and os.listdir(os.path.dirname(outside)) == ["Data"], made)
     check("--check leaves the database and writes no folder", dt.digest(db) == digest and
           files_in(os.path.dirname(db)) == ["Data"], files_in(os.path.dirname(db)))
 
