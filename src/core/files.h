@@ -56,6 +56,9 @@ int make_folders(const char *path, char *why, size_t why_size);
 
 /* Moves the file from over the file to, in one step where the system allows it. Returns 0, or 1 (errno says why). */
 int replace_file(const char *from, const char *to);
+/* Gives the file from the name to, only when no file has that name: never replaces one. Both must be in one folder.
+ * Returns 0, 1 when to is there already, or 2 on another error. */
+int move_to_new_name(const char *from, const char *to);
 /* Removes a file. Returns 0, or 1. */
 int remove_file(const char *path);
 

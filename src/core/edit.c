@@ -4,6 +4,8 @@
 #include "edit.h"
 
 #include <math.h>
+#include <ctype.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,11 +26,12 @@
  * The ranges are those the game itself keeps to in a save, from the research of 11 December 2026 on the original's
  * code (game repo: new game 0x535a80, normalisation 0x538bc0, training 0x8b2be0, sign_contract 0x4cf720):
  * - ability 1 to 200 with the current ability never above the potential; reputations 1 to 10000
- * - the relative attribute bytes -125 to 125; the other attributes, positions and mental values 1 to 20
+ * - the relative attribute bytes -125 to 125; the other attributes and mental values 1 to 20; positions 0 to 20
  * - club reputation 1 to 10000; training facilities (unknown_07f) 1 to 20
  * - finance balance -2,147,483,647 to 17,000,000,000: the game sets no limit, but some readers fail beyond
- * - contract wage 0 to 2,000,000 a week, fees 0 to 500,000,000, a bonus none or 0 and up; the end not before
- *   the start. The contract is the truth: staff.wage is a copy that sign_contract writes, and staff.contract_end is
+ * - contract wage 0 to 2,000,000 a week, fees 0 to 500,000,000 (a release clause fee only with a clause), a bonus
+ *   none or 0 and up; the end from the start to 10 years after (the game's own contracts are shorter).
+ * The contract is the truth: staff.wage is a copy that sign_contract writes, and staff.contract_end is
  *   read only at a new game, so an edit of a person's contract also writes both. */
 typedef enum { RULE_NUMBER, RULE_RATING, RULE_DATE } rule_kind;
 
@@ -76,7 +79,7 @@ static const edit_rule RULES[] = {
     {CONTRACTS, "goal_bonus", RULE_NUMBER, 0, INT32_MAX, NULL},
     {CONTRACTS, "assist_bonus", RULE_NUMBER, 0, INT32_MAX, NULL},
     {CONTRACTS, "clean_sheet_bonus", RULE_NUMBER, 0, INT32_MAX, NULL},
-    {CONTRACTS, "end_date", RULE_DATE, 1900, 9999, "contract_end"},
+    {CONTRACTS, "end_date", RULE_DATE, 0, 10, "contract_end"}, /* years after the start (check_row) */
 };
 /* What --list-edits says about a field whose schema name does not say it. */
 static const struct {
@@ -114,8 +117,9 @@ static int find_rule(const char *table, const char *field, const schema_table *t
         return 1;
     }
     if (strcmp(table, "player") == 0 && in_list(PLAYER_POSITIONS, field)) {
+        /* 0 is in real saves (a keeper's outfield positions), so a position can go back to it. */
         out->kind = RULE_NUMBER;
-        out->min = 1;
+        out->min = 0;
         out->max = 20;
         return 1;
     }
@@ -222,6 +226,20 @@ static int parse_date(const char *text, long *year, unsigned char out[8]) {
     return 1;
 }
 
+/* The index of a part of the save's header (not a file inside a merged part) with this name, case ignored, or -1. */
+static int header_find(const save_file *f, const char *name) {
+    for (int k = 0; k < f->header_parts; k++) {
+        const char *a = f->parts[k].name, *b = name;
+        while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
+            a++;
+            b++;
+        }
+        if (!*a && !*b)
+            return k;
+    }
+    return -1;
+}
+
 /* ---- The save in work ---- */
 
 typedef struct {
@@ -235,7 +253,28 @@ typedef struct {
     dataset d;
     changed_part *changed;
     int changed_count;
+    char *text; /* the lines of the changes, printed only when the file is written */
+    size_t text_len, text_cap;
 } work;
+
+static void note(work *w, const char *fmt, ...) {
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    size_t n = strlen(line);
+    if (w->text_len + n + 1 > w->text_cap) {
+        size_t cap = (w->text_cap + n + 1) * 2;
+        char *grown = realloc(w->text, cap);
+        if (!grown)
+            return;
+        w->text = grown;
+        w->text_cap = cap;
+    }
+    memcpy(w->text + w->text_len, line, n + 1);
+    w->text_len += n;
+}
 
 /* The bytes of a part to change: a copy of its decoded bytes, made once. */
 static unsigned char *part_for_change(work *w, int part, char *err, size_t err_size) {
@@ -363,11 +402,7 @@ static int set_field(work *w, int table, long row, const schema_field *f, const 
             snprintf(err, err_size, "%s %s: \"%s\" is not a date. Write it as YYYY-MM-DD.", tname, f->name, value);
             return 0;
         }
-        if (year < rule->min || year > rule->max) {
-            snprintf(err, err_size, "%s %s: the year must be from %lld to %lld.", tname, f->name, rule->min,
-                     rule->max);
-            return 0;
-        }
+        (void)year;
         memcpy(rec + f->offset, bytes, 8);
     } else if (rule->kind == RULE_RATING) {
         const schema_ratings *q = t->table->save_ratings;
@@ -382,8 +417,10 @@ static int set_field(work *w, int table, long row, const schema_field *f, const 
         /* The middle byte of those that give the rating with the ability as it stands (the rating rises with the
          * byte), so a small change of the ability in the game does not move the rating at once. */
         unsigned char copy[1024];
-        if ((size_t)t->record->size > sizeof copy)
+        if ((size_t)t->record->size > sizeof copy) {
+            snprintf(err, err_size, "%s records are larger than this app works out ratings for.", tname);
             return 0;
+        }
         memcpy(copy, rec, (size_t)t->record->size);
         int best = 1000, first = 1000, last = -1000, lo = 1000, hi = -1000;
         for (long long raw = rule->min; raw <= rule->max; raw++) {
@@ -435,8 +472,8 @@ static int set_field(work *w, int table, long row, const schema_field *f, const 
                                                                     schema_rating_of(t->table, f), rec));
     else
         field_text(w, f, rec, after, sizeof after);
-    if (log)
-        fprintf(log, "%s %ld%s%s%s %s: %s -> %s\n", tname, row, label[0] ? " (" : "", label, label[0] ? ")" : "",
+    (void)log;
+    note(w, "%s %ld%s%s%s %s: %s -> %s\n", tname, row, label[0] ? " (" : "", label, label[0] ? ")" : "",
                 f->name, before, after);
     return 1;
 }
@@ -494,7 +531,7 @@ static int apply_change(work *w, const edit_change *c, FILE *log, char *err, siz
 static int check_row(work *w, const edit_change *c, char *err, size_t err_size) {
     int table = dataset_find_table(&w->d, c->table);
     const schema_record *r = w->d.tables[table].record;
-    if (strcmp(c->table, "player") == 0 &&
+    if ((strcmp(c->table, "player") == 0 || strcmp(c->table, "non_player") == 0) &&
         (strcmp(c->field, "current_ability") == 0 || strcmp(c->field, "potential_ability") == 0)) {
         const schema_field *ca = schema_find_field(r, "current_ability"), *pa = schema_find_field(r,
                                                                                                 "potential_ability");
@@ -502,8 +539,26 @@ static int check_row(work *w, const edit_change *c, char *err, size_t err_size) 
         if (!rec)
             return 0;
         if (ca && pa && is_int_type(ca->type) && is_int_type(pa->type) && read_int(ca, rec) > read_int(pa, rec)) {
-            snprintf(err, err_size, "player %ld: the current ability %lld would be above the potential ability "
-                     "%lld, which the game never allows. Change both.", c->row, read_int(ca, rec), read_int(pa, rec));
+            snprintf(err, err_size, "%s %ld: the current ability %lld would be above the potential ability "
+                     "%lld, which the game never allows. Change both.", c->table, c->row, read_int(ca, rec), read_int(pa, rec));
+            return 0;
+        }
+    } else if (strcmp(c->table, CONTRACTS) == 0 && strcmp(c->field, "release_clause_fee") == 0) {
+        /* The fee counts only with a clause in the contract (a clause byte of 1), and a loan has none. */
+        static const char *const CLAUSES[] = {"clause_non_promotion", "clause_minimum_fee", "clause_non_playing",
+                                              "clause_relegation", "clause_manager_job"};
+        unsigned char *rec = row_for_change(w, table, c->row, err, err_size);
+        const schema_field *tf = schema_find_field(r, "type_and_flags");
+        if (!rec)
+            return 0;
+        int any = 0;
+        for (int k = 0; k < 5; k++) {
+            const schema_field *f = schema_find_field(r, CLAUSES[k]);
+            any |= f && rec[f->offset] == 1;
+        }
+        if (!any || (tf && (rec[tf->offset] & 0x3f) == 6)) {
+            snprintf(err, err_size, "%s %ld: the contract has no release clause, so the game would not use a fee.",
+                     CONTRACTS, c->row);
             return 0;
         }
     } else if (strcmp(c->table, CONTRACTS) == 0 && strcmp(c->field, "end_date") == 0) {
@@ -514,6 +569,11 @@ static int check_row(work *w, const edit_change *c, char *err, size_t err_size) 
         if (start && end && start->type == FIELD_DATE && end->type == FIELD_DATE) {
             long sy = (long)read_le(rec + start->offset + 2, 2), ey = (long)read_le(rec + end->offset + 2, 2);
             long sd = (int16_t)read_le(rec + start->offset, 2), ed = (int16_t)read_le(rec + end->offset, 2);
+            if (ey > sy + 10) {
+                snprintf(err, err_size, "%s %ld: the contract would run from %ld to %ld. Bosman Editor takes an end "
+                         "at most 10 years after the start.", CONTRACTS, c->row, sy, ey);
+                return 0;
+            }
             if (ey < sy || (ey == sy && ed < sd)) {
                 char a[32], b[32];
                 date_text(rec + start->offset, a, sizeof a);
@@ -547,8 +607,8 @@ static unsigned char *edited_part(work *w, size_t *size, char *err, size_t err_s
         return NULL;
     }
     uint32_t count = 0;
-    int p = save_find(&w->d.save, s->edited_part);
-    if (p >= 0 && w->d.save.parts[p].merged_in < 0) {
+    int p = header_find(&w->d.save, s->edited_part);
+    if (p >= 0) {
         const unsigned char *old = save_read(&w->d.save, p, err, err_size);
         if (!old)
             return NULL;
@@ -632,9 +692,7 @@ static int write_save(work *w, const unsigned char *edited, size_t edited_size, 
                       size_t err_size) {
     const schema *s = w->s;
     save_file *f = &w->d.save;
-    int edited_at = save_find(f, s->edited_part);
-    if (edited_at >= 0 && f->parts[edited_at].merged_in >= 0)
-        edited_at = -1; /* a merged file of the name is not the part */
+    int edited_at = header_find(f, s->edited_part); /* a merged file of the name is not the part */
     int count = f->header_parts + (edited_at < 0);
     if (count > s->max_entries) {
         snprintf(err, err_size, "The save holds %d parts, the most a save can hold, so the edited part does not fit.",
@@ -730,8 +788,7 @@ static int write_save(work *w, const unsigned char *edited, size_t edited_size, 
     int made = create_new_file(path);
     if (made) {
         free(order);
-        snprintf(err, err_size, made == 1 ? "The file %s is there already. Bosman Editor never writes over a file."
-                                          : "The file %s cannot be made.", path);
+        snprintf(err, err_size, "The file %s cannot be made in that folder.", path);
         goto done;
     }
     out = open_write(path);
@@ -744,7 +801,7 @@ static int write_save(work *w, const unsigned char *edited, size_t edited_size, 
     out = NULL;
     if (!good) {
         remove_file(path);
-        snprintf(err, err_size, "The file %s cannot be written. Check that the disk has room.", path);
+        snprintf(err, err_size, "The edited save cannot be written next to %s. Check that the disk has room.", path);
         goto done;
     }
     ok = 1;
@@ -763,15 +820,15 @@ static int check_written(work *w, const unsigned char *edited, size_t edited_siz
     dataset again;
     char why[1024];
     if (dataset_open_save(&again, w->s, path, why, sizeof why)) {
-        snprintf(err, err_size, "The new file does not open again (%s), so it was removed.", why);
+        snprintf(err, err_size, "The new file does not open again (%s), so it was not kept.", why);
         return 0;
     }
     save_file *a = &again.save, *f = &w->d.save;
     int ok = a->version == f->version, edited_seen = 0;
     for (int k = 0; ok && k < a->header_parts; k++) {
-        int is_edited = strcmp(a->parts[k].name, w->s->edited_part) == 0;
+        int is_edited = header_find(a, w->s->edited_part) == k;
         int old = k < f->header_parts ? k : -1;
-        if (old >= 0 && strcmp(a->parts[k].name, f->parts[old].name) != 0) {
+        if (old >= 0 && !is_edited && strcmp(a->parts[k].name, f->parts[old].name) != 0) {
             ok = 0;
             break;
         }
@@ -787,17 +844,20 @@ static int check_written(work *w, const unsigned char *edited, size_t edited_siz
                  memcmp(a->blob + a->parts[k].offset, f->blob + f->parts[old].offset, f->parts[old].raw_length) == 0;
         }
     }
-    ok = ok && edited_seen == 1 && a->part_count == f->part_count + (save_find(f, w->s->edited_part) < 0);
+    ok = ok && edited_seen == 1 && a->part_count == f->part_count + (header_find(f, w->s->edited_part) < 0);
     dataset_close(&again);
     if (!ok)
-        snprintf(err, err_size, "The new file does not hold what the app wrote, so it was removed.");
+        snprintf(err, err_size, "The new file does not hold what the app wrote, so it was not kept.");
     return ok;
 }
 
 /* "<folder>/<name> (edited).sav", or "(edited 2)" and on, the first that is not there. */
 static char *default_out(const char *in) {
     size_t n = strlen(in);
-    size_t stem = n >= 4 && (strcmp(in + n - 4, ".sav") == 0 || strcmp(in + n - 4, ".SAV") == 0) ? n - 4 : n;
+    size_t stem = n >= 4 && in[n - 4] == '.' && tolower((unsigned char)in[n - 3]) == 's' &&
+                          tolower((unsigned char)in[n - 2]) == 'a' && tolower((unsigned char)in[n - 1]) == 'v'
+                      ? n - 4
+                      : n;
     char *out = malloc(stem + 32);
     if (!out)
         return NULL;
@@ -833,6 +893,7 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
     char *out = out_path ? NULL : default_out(in_path);
     const char *target = out_path ? out_path : out;
     unsigned char *edited = NULL;
+    char *tmp = NULL;
     size_t edited_size = 0;
     if (!target) {
         snprintf(err, err_size, "No free name for the edited save next to %s. Give one with --out.", in_path);
@@ -860,16 +921,37 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
         if (!check_row(&w, &changes[i], err, err_size))
             goto done;
     edited = edited_part(&w, &edited_size, err, err_size);
-    if (!edited || !write_save(&w, edited, edited_size, target, err, err_size))
+    if (!edited)
         goto done;
-    if (!check_written(&w, edited, edited_size, target, err, err_size)) {
-        remove_file(target);
+    /* The save goes to a temporary name in the same folder, is checked there, and only then takes its name, which a
+     * file of that name refuses. A stop half way leaves no save under the new name. */
+    tmp = malloc(strlen(target) + 40);
+    if (!tmp) {
+        snprintf(err, err_size, "Out of memory.");
         goto done;
     }
+    snprintf(tmp, strlen(target) + 40, "%s.bosman-%ld.part", target, process_id());
+    if (!write_save(&w, edited, edited_size, tmp, err, err_size))
+        goto done;
+    if (!check_written(&w, edited, edited_size, tmp, err, err_size)) {
+        remove_file(tmp);
+        goto done;
+    }
+    int moved = move_to_new_name(tmp, target);
+    if (moved) {
+        remove_file(tmp);
+        snprintf(err, err_size, moved == 1 ? "The file %s is there already. Bosman Editor never writes over a file."
+                                           : "The edited save cannot take the name %s.", target);
+        goto done;
+    }
+    if (log && w.text)
+        fputs(w.text, log);
     snprintf(written, written_size, "%s", target);
     result = 0;
 done:
     free(edited);
+    free(tmp);
+    free(w.text);
     free(out);
     for (int i = 0; i < w.changed_count; i++)
         free(w.changed[i].data);
@@ -890,11 +972,12 @@ void edit_list_fields(FILE *out, const schema *s) {
             if (strcmp(MEANINGS[k].table, r->table) == 0 && strcmp(MEANINGS[k].field, r->field) == 0)
                 snprintf(what, sizeof what, " (%s)", MEANINGS[k].meaning);
         if (r->kind == RULE_DATE)
-            fprintf(out, "%-24s %-22s a date YYYY-MM-DD, not before the start%s%s%s\n", r->table, r->field, what,
-                    r->pair ? "; the person's staff.": "", r->pair ? r->pair : "");
+            fprintf(out, "%-24s %-22s a date YYYY-MM-DD, from the start to 10 years after%s%s%s\n", r->table, r->field, what,
+                    r->pair ? "; also the person's staff." : "", r->pair ? r->pair : "");
         else
             fprintf(out, "%-24s %-22s %lld to %lld%s%s%s%s\n", r->table, r->field, r->min, r->max,
-                    strstr(r->field, "bonus") ? " or none" : "", what, r->pair ? "; the person's staff." : "",
+                    strstr(r->field, "bonus") ? " or none" : strstr(r->field, "release") ? ", with a clause" : "",
+                    what, r->pair ? "; also the person's staff." : "",
                     r->pair ? r->pair : "");
     }
     const schema_table *player = schema_find_table(s, "player");
@@ -905,7 +988,7 @@ void edit_list_fields(FILE *out, const schema *s) {
                 f && schema_rating_of(player, f) ? "a rating 1 to 20, as the game shows it" : "1 to 20");
     }
     for (int i = 0; PLAYER_POSITIONS[i]; i++)
-        fprintf(out, "%-24s %-22s 1 to 20\n", "player", PLAYER_POSITIONS[i]);
+        fprintf(out, "%-24s %-22s 0 to 20\n", "player", PLAYER_POSITIONS[i]);
     for (int i = 0; STAFF_MENTALS[i]; i++)
         fprintf(out, "%-24s %-22s 1 to 20\n", "staff", STAFF_MENTALS[i]);
 }

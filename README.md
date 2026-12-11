@@ -144,8 +144,8 @@ What it does:
 
 - It never changes the save it reads, and never writes over a file. The edited save is a new file, which the game lists with your other saves.
 - It checks every value before it writes anything. If one change is refused, it writes no file and says why.
-- It changes players (abilities, reputations, attributes and positions), the value of staff, the abilities and reputations of non-players, clubs (reputation and training facilities), finance balances and contracts (wage, fees, bonuses and end date).
-- Ranges are those the game itself keeps to in a save. For example, ability is 1 to 200, and the current ability can never be above the potential.
+- It changes players (abilities, reputations, attributes and positions), the value and mental values of staff, the abilities and reputations of non-players, clubs (reputation and training facilities), finance balances and contracts (wage, fees, bonuses and end date).
+- Ranges are those the game itself keeps to in a save. For example, ability is 1 to 200, and the current ability can never be above the potential. A contract ends at most 10 years after it starts, and a release clause fee needs a release clause in the contract.
 - An attribute that the game works out from the current ability, such as finishing or passing, takes the rating you see in the game, 1 to 20. The app works out the value that gives it. Some ratings are out of reach for a given ability: at ability 200 the lowest rating is 4. The app then refuses the change and gives the ratings it can reach. Changes of ability come first, so a rating in the same command fits the new ability.
 - A change of a contract's wage or end date also changes the copy in the person's staff record.
 - The new save holds the part `bosman_edited.dat` with the app version and the number of times Bosman Editor changed the save. From game release 0.8.4 the game says in its error box and display report that the save is edited, so a fault report shows it.

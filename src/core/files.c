@@ -640,6 +640,23 @@ int replace_file(const char *from, const char *to) {
 #endif
 }
 
+int move_to_new_name(const char *from, const char *to) {
+#ifdef _WIN32
+    wchar_t *a = wide(from), *b = wide(to);
+    int ok = a && b && MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH) != 0; /* no REPLACE_EXISTING: refuses a file there */
+    DWORD e = GetLastError();
+    free(a);
+    free(b);
+    return ok ? 0 : (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS) ? 1 : 2;
+#else
+    /* link refuses a name that is there; then the temporary name goes. */
+    if (link(from, to) != 0)
+        return errno == EEXIST ? 1 : 2;
+    unlink(from);
+    return 0;
+#endif
+}
+
 int remove_file(const char *path) {
 #ifdef _WIN32
     wchar_t *w = wide(path);

@@ -262,6 +262,18 @@ def tests(app, schema_path, old_schema_path, schema, work):
     rc, out, err = run(app, "--schema", schema_path, "--save", game_part, "--set", "club", "0", "reputation=51")
     check("default name: the next is (edited 2)", rc == 0 and os.path.exists(os.path.join(work, "game-part (edited 2).sav")), err)
 
+    # A position can go back to 0, and a national team (a row of nat_club.dat) is a club like the others.
+    pos = os.path.join(work, "pos.sav")
+    rc, out, err = run(app, "--schema", schema_path, "--save", src, "--out", pos, "--set", "player", "2",
+                       "defender=0", "--set", "club", "4", "reputation=6000")
+    check("position 0 and a national team: exit 0", rc == 0, err)
+    if rc == 0:
+        g = by_name(pos)
+        check("position 0 written", g["player.dat"][2 * P["size"] + field(schema, "player", "defender")["offset"]] == 0)
+        check("national team reputation in nat_club.dat row 1", struct.unpack_from(
+            "<h", g["nat_club.dat"], C["size"] + field(schema, "club", "reputation")["offset"])[0] == 6000)
+    check("no temporary file is left after an edit", not [n for n in os.listdir(work) if n.endswith(".part")])
+
     # A stored container (version 3) stays stored.
     stored = os.path.join(work, "stored.sav")
     make_save(schema, stored, version=3)
@@ -299,6 +311,20 @@ def tests(app, schema_path, old_schema_path, schema, work):
     refused("not a number", ["--set", "player", "0", "pace=fast"], "not a whole number")
     refused("current ability above potential", ["--set", "player", "1", "potential_ability=100", "--set", "player",
                                                  "1", "current_ability=120"], "above the potential")
+    refused("non-player current ability above potential", ["--set", "non_player", "1", "potential_ability=10",
+                                                           "--set", "non_player", "1", "current_ability=150"],
+            "above the potential")
+    refused("a release clause fee with no clause", ["--set", "contract.dat/contracts", "3", "release_clause_fee=5"],
+            "no release clause")
+    refused("a release clause fee on a loan", ["--set", "contract.dat/contracts", "1", "release_clause_fee=5"],
+            "no release clause")
+    refused("a contract of more than 10 years", ["--set", "contract.dat/contracts", "0", "end_date=2016-06-30"],
+            "at most 10 years")
+    rc, out, err = run(app, "--schema", schema_path, "--save", src, "--out", os.path.join(work, "r.sav"), "--set",
+                       "player", "0", "pace=5", "--set", "player", "0", "pace=50")
+    check("refused: no change line is printed", "pace" not in out and "->" not in out, out)
+    check("refused: no temporary file is left", not [n for n in os.listdir(work) if n.endswith(".part")],
+          os.listdir(work))
     refused("contract end before start", ["--set", "contract.dat/contracts", "0", "end_date=2004-01-01"],
             "before it starts")
     refused("a date that does not exist", ["--set", "contract.dat/contracts", "0", "end_date=2009-02-29"],
