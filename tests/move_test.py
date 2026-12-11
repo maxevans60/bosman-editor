@@ -174,8 +174,6 @@ def expect_move(schema, parts, who, to):
             f = field(schema, "contract", "type_and_flags")
             out["contract.dat"][at + f["offset"]] &= 0xBF
             put(con, out["contract.dat"], at, "transfer_status", 0)
-            f = field(schema, "contract", "squad_status_and_fluency")
-            out["contract.dat"][at + f["offset"]] &= 0x0F
     return {n: bytes(d) for n, d in out.items()}
 
 
@@ -223,9 +221,9 @@ def tests(app, schema_path, schema, work):
     check("the dump of the new save shows the move", got[("staff", 0)]["club"] == "1" and
           got[(C, 0)]["club"] == "1" and got[("club", 1)]["squad"].split()[:6] == ["1", "2", "3", "6", "9", "0"],
           o)
-    check("a moved player is no longer transfer listed, has no squad status and keeps his fluency",
+    check("a moved player is no longer transfer listed, and keeps his squad status and fluency",
           got[(C, 0)]["transfer_listed"] == "0" and got[(C, 0)]["transfer_status"] == "0" and
-          got[(C, 0)]["squad_status_and_fluency"] == str(0x0A), got[(C, 0)])
+          got[(C, 0)]["squad_status_and_fluency"] == str(0x1A), got[(C, 0)])
 
     # The reserve: his contract is with club 0 and he plays for club 1, its linked side. A move to club 3 takes him
     # out of the squad of club 1, clears the reserve bit and names club 3 in the contract and the staff record.

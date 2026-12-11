@@ -163,7 +163,7 @@ bosman-editor --schema <game> --save Arsenal.sav --move 1297 215 --move 4467 215
 
 `--move <player row> <club row>` moves a player to another club. The player row is the row a player search shows (his `staff` row), and the club row is the row a team search shows. Give `--move` again for each player. Moves and `--set` changes go into one new file, and the moves come first.
 
-A move takes the player out of every club squad and first team that holds him, and puts him in the first free place of the new club's squad. It changes his contract and his staff record to the new club, takes him off the transfer and loan lists, and clears his squad status. His fluency, wage and contract dates stay as they are, and so do national team squads and the rest of the save.
+A move takes the player out of every club squad and first team that holds him, and puts him in the first free place of the new club's squad. It changes his contract and his staff record to the new club, takes him off the transfer and loan lists. His squad status, fluency, wage and contract dates stay as they are, and so do national team squads and the rest of the save.
 
 The app refuses a move, and writes no file, in these cases:
 

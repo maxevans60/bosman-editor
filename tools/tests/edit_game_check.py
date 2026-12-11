@@ -22,10 +22,12 @@ For each set the check runs the app (every change, one file), then:
       edited field holds the edited value, and the edited part is the same bytes
     - season: the edited save is the checkpoint of a fan-out leg of one season at RECOMP_TURBO=6 with RECOMP_CHECKS=1
       (fanout_run.py): no box, no net line, exit 0, a July save, which holds the same edited part
-    - moves only: after the load each moved player is in the new club's squad once, not in his old club's, and his
-      staff record and contract name the new club; the game's load repair of squads and its daily checks
-      (RECOMP_CHECKS) print nothing in the load or the season. Before the games, a move into a squad that holds the
-      player already is refused, writes no file and leaves the save as it was.
+    - moves only: the set holds moves into and out of the human club and moves of reserves. After the load each moved
+      player is in one club squad, the new club's, in one place, and his staff record and contract name the new
+      club; the game's load repair of squads (F322) prints nothing, and its save holds the same edited part. In the
+      season the game's daily checks (RECOMP_CHECKS: squad_twice, contract_no_club and the others) print nothing. The
+      load leg runs no daily checks: it saves at day 0. Before the games, a move into a squad that holds the player
+      already is refused, writes no file and leaves the save as it was.
 With --dry-run the check writes the edited saves and checks them with the app, and plays no game.
 Each game waits for the fan-out start gate (load, games, disk). Exit code 0 when every check passes, 1 on a failure,
 77 when a path is missing. The keep folder holds the edited saves, the leg folders and check.txt.
@@ -253,9 +255,9 @@ def run_edit(app, src, out, changes):
 
 
 def check_moves(app, saved, moves):
-    """The moves as a save holds them: a text for each one that is wrong."""
+    """The moves as a save holds them: a text for each one that is wrong. Every club squad is read."""
     people = dump_all(app, saved, "staff", sorted({m[1] for m in moves}))
-    clubs = dump_all(app, saved, "club", sorted({m[2] for m in moves} | {m[3] for m in moves}))
+    clubs = dump_all(app, saved, "club", range(app.parts(saved)["club.dat"] // 581))
     deals = dump_all(app, saved, "contract.dat/contracts",
                      sorted({link(v["contract"]) for v in people.values() if link(v["contract"]) is not None}))
     wrong = []
@@ -263,11 +265,22 @@ def check_moves(app, saved, moves):
         v = people[r]
         k = deals.get(link(v["contract"]), {})
         here = clubs[to]["squad"].split().count(str(r))
-        there = clubs[old]["squad"].split().count(str(r))
-        if link(v["club"]) != to or link(k.get("club", "none")) != to or here != 1 or there:
+        places = sum(c["squad"].split().count(str(r)) for c in clubs.values())
+        if link(v["club"]) != to or link(k.get("club", "none")) != to or here != 1 or places != 1:
             wrong.append(f"staff {r}: club {v['club']}, contract club {k.get('club')}, {here} places at {to}, "
-                         f"{there} at {old}")
+                         f"{places} in all club squads (old club {old})")
     return wrong
+
+
+def move_kinds(app, save, moves):
+    """How many moves of each kind the set holds: into and out of a human club, and of reserves."""
+    t = app.tables(save)
+    humans = {link(v["club"]) for v in dump_all(app, save, "staff", range(t["staff"] - 16, t["staff"])).values()}
+    people = dump_all(app, save, "staff", sorted({m[1] for m in moves}))
+    deals = dump_all(app, save, "contract.dat/contracts", sorted({link(v["contract"]) for v in people.values()}))
+    reserve = sum(1 for m in moves if int(deals[link(people[m[1]]["contract"])]["type_and_flags"]) & 0x40)
+    return {"into the human club": sum(m[2] in humans for m in moves),
+            "out of the human club": sum(m[3] in humans for m in moves), "reserves": reserve}
 
 
 def game_lines(folder):
@@ -340,6 +353,12 @@ def main(argv):
             changes, rc, err = ch1 + ch2, rc or rc2, e + e2
         elif name == "moves":
             changes = move_set(app, save, rows, rnd)
+            kinds = move_kinds(app, save, changes)
+            if not changes or not all(kinds.values()):
+                fails.append(f"moves: the set lacks a kind of move: {kinds}")
+                note(f"FAIL  moves: the set lacks a kind of move: {kinds}")
+                continue
+            note(f"ok    moves: the set holds {len(changes)} moves, {kinds}")
             rc, o, err = run_edit(app, save, out, changes)
             if rc == 0:
                 wrong = check_moves(app, out, changes)
@@ -423,6 +442,8 @@ def main(argv):
                 moves = [c for c in changes if c[0] == "move"]
                 wrong = check_moves(app, saved, moves)
                 said = game_lines(os.path.join(keep, name, "load"))
+                if part_bytes(saved, edited_name, repo) != part_bytes(out, edited_name, repo):
+                    wrong.append(f"the game's save does not hold the same {edited_name}")
                 if wrong or said:
                     fails.append(f"{name} load: {len(wrong)} moves differ, {len(said)} game lines")
                     note(f"FAIL  {name} load: {len(wrong)} moves differ, first {wrong[:3]}; game lines {said[:3]}")

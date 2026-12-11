@@ -620,7 +620,7 @@ typedef struct {
     long clubs, players;
     const schema_field *s_club, *s_job, *s_player;
     const schema_field *c_nation, *c_squad, *c_team;
-    const schema_field *k_staff, *k_club, *k_flags, *k_transfer, *k_status;
+    const schema_field *k_staff, *k_club, *k_flags, *k_transfer;
     const schema_field *o_staff, *h_staff, *p_player, *d_staff;
 } move_fields;
 
@@ -653,9 +653,8 @@ static int find_move_fields(const dataset *d, move_fields *m, char *err, size_t 
     m->k_club = field_of(d, m->contracts, "club", FIELD_LINK, 1);
     m->k_flags = field_of(d, m->contracts, "type_and_flags", FIELD_U8, 1);
     m->k_transfer = field_of(d, m->contracts, "transfer_status", FIELD_U8, 1);
-    m->k_status = field_of(d, m->contracts, "squad_status_and_fluency", FIELD_U8, 1);
     if (!m->s_club || !m->s_job || !m->s_player || !m->c_nation || !m->c_squad || !m->c_team || !m->k_staff ||
-        !m->k_club || !m->k_flags || !m->k_transfer || !m->k_status) {
+        !m->k_club || !m->k_flags || !m->k_transfer) {
         snprintf(err, err_size, "This save or schema file lacks the squads, staff records or contracts that a move "
                  "changes, so the app cannot move players in it.");
         return 0;
@@ -866,7 +865,6 @@ static int apply_move(work *w, const move_fields *m, const edit_move *mv, const 
     set_link(wcontract, m->k_club, 0, (int32_t)mv->club);
     wcontract[m->k_flags->offset] &= 0xbf;      /* not a reserve of the new club */
     wcontract[m->k_transfer->offset] = 0;       /* not listed for transfer or loan */
-    wcontract[m->k_status->offset] &= 0x0f;     /* no squad status yet; the fluency stays */
     note(w, "move %s: %s -> %s, squad place %d\n", who, left, to, place + 1);
     return 1;
 }
