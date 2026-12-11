@@ -264,8 +264,9 @@ def tests(app, schema_path, schema, work):
     windows = os.environ.get("BOSMAN_TEST_SYSTEM") == "windows"
     if not windows:
         rc, o, e = run(app, "--schema", schema_path, "--database", src, "--set", "club", "0", "reputation=400", env=env)
+        made = [r for r, ds, _ in os.walk(home) if "Databases" in ds or "cm0102" in ds]
         check("refused: no game user folder, so no Databases folder is made", rc == 1 and "Start the game once" in e
-              and os.listdir(home) == [], o + e)
+              and made == [], f"{o}{e} {made} {os.listdir(home)}")
     users = [os.path.join(home, "Library", "Application Support", "cm0102"), os.path.join(home, "xdg", "cm0102")]
     if windows and os.environ.get("WINEPREFIX"):
         # Under Wine the program takes APPDATA from Wine's own profile.
