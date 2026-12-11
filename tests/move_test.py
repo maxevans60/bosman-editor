@@ -26,7 +26,8 @@ C = "contract.dat/contracts"
 
 CLUBS = 5          # club.dat rows: 0 to 4. Rows 5 to 7 are national teams (nat_club.dat).
 NATIONAL = 3
-STAFF = 60
+STAFF = 61
+SQUAD_END = 60     # staff 10 to 59 fill club 2
 FULL = 2           # club 2 has all 50 squad places taken by staff 10 to 59
 EMPTY = 3          # club 3 has an empty squad
 NO_NATION = 4      # club 4 has no nation
@@ -65,6 +66,7 @@ PEOPLE = {
     14: (2, 11, True),    # two contracts that are not loans
     15: (2, 11, True),    # his contract is with club 1, with no reserve bit: the save does not agree on his club
     16: (2, 11, True),    # a promise of squad status names him
+    60: (EMPTY, 11, True),  # plays for club 3 under contract, though its squad does not hold him
 }
 
 
@@ -89,9 +91,10 @@ def contracts():
         {"staff": 15, "club": 1, "wage": 100, "type_and_flags": 2},
         {"staff": 16, "club": 2, "wage": 100, "type_and_flags": 2},
     ]
-    for s in range(10, STAFF):
+    for s in range(10, SQUAD_END):
         if s not in (13, 14, 15, 16):
             rows.append({"staff": s, "club": FULL, "wage": 50, "type_and_flags": 2})
+    rows.append({"staff": 60, "club": EMPTY, "wage": 50, "type_and_flags": 2})
     return rows
 
 
@@ -128,7 +131,7 @@ def make_save(schema, path):
     set_links(clubs, 0, team, [7, 8, -1, 0])
     set_links(clubs, CS, squad, [1, 2, 3, 6, 9])               # club 1: the loanee 3 and 9 again
     set_links(clubs, CS, team, [1, 2])
-    set_links(clubs, FULL * CS, squad, range(10, STAFF))       # club 2: full
+    set_links(clubs, FULL * CS, squad, range(10, SQUAD_END))       # club 2: full
     set_links(nat, 0, squad, [0, 1])                           # national team 5
     parts["club.dat"], parts["nat_club.dat"] = bytes(clubs), bytes(nat)
     people = bytearray()
@@ -274,24 +277,25 @@ def tests(app, schema_path, schema, work):
 
     # Refusals: the save stays as it is and no file is written.
     refused("a move into a squad that holds the player already (the 1225 duplicate)", [(9, 1)], "1225")
-    refused("a move to his own club", [(1, 1)], "already")
-    refused("a move into a full squad", [(0, FULL)], "full")
-    refused("a move to a club with no nation", [(0, NO_NATION)], "nation")
-    refused("a move to a national team", [(0, CLUBS)], "national team")
+    refused("a move to his own club, whose squad holds him", [(1, 1)], "1225")
+    refused("a move to his own club, whose squad does not hold him", [(60, EMPTY)], "plays for")
+    refused("a move into a full squad", [(0, FULL)], "is full")
+    refused("a move to a club with no nation", [(0, NO_NATION)], "has no nation")
+    refused("a move to a national team", [(0, CLUBS)], "is a national team")
     refused("a club row past the clubs", [(0, CLUBS + NATIONAL)], "no row")
     refused("a staff row past the people", [(STAFF, 1)], "no row")
-    refused("a player on loan", [(3, EMPTY)], "loan")
-    refused("a free player", [(4, EMPTY)], "no club")
-    refused("a person who is not a player", [(5, EMPTY)], "not a player")
-    refused("a player-manager", [(6, EMPTY)], "manager")
-    refused("a player with a contract offer", [(7, EMPTY)], "offer")
-    refused("a player with a decision date", [(8, EMPTY)], "decision")
-    refused("a player with no contract", [(13, EMPTY)], "no contract")
-    refused("a player with two contracts", [(14, EMPTY)], "two contracts")
-    refused("a player whose contract and staff record name other clubs", [(15, EMPTY)], "club")
-    refused("a player with a promise of squad status", [(16, EMPTY)], "squad status")
-    refused("the same player twice in one run", [(0, EMPTY), (0, 1)], "once")
-    refused("a good move with a refused one: nothing is written", [(0, EMPTY), (3, EMPTY)], "loan")
+    refused("a player on loan", [(3, EMPTY)], "is on loan")
+    refused("a free player", [(4, EMPTY)], "has no club")
+    refused("a person who is not a player", [(5, EMPTY)], "is not a player")
+    refused("a player-manager", [(6, EMPTY)], "assistant manager")
+    refused("a player with a contract offer", [(7, EMPTY)], "contract offer open")
+    refused("a player with a decision date", [(8, EMPTY)], "waits for a decision")
+    refused("a player with no contract", [(13, EMPTY)], "has no contract")
+    refused("a player with two contracts", [(14, EMPTY)], "two contracts that are not loans")
+    refused("a player whose contract and staff record name other clubs", [(15, EMPTY)], "does not agree")
+    refused("a player with a promise of squad status", [(16, EMPTY)], "promise of squad status")
+    refused("the same player twice in one run", [(0, EMPTY), (0, 1)], "moved more than once")
+    refused("a good move with a refused one: nothing is written", [(0, EMPTY), (3, EMPTY)], "is on loan")
     refused("a good move with a refused --set", [(0, EMPTY)], "outside", extra=("--set", C, "0", "wage=-5"))
     # Wrong commands: exit code 2.
     for name, args in (("--move with no club", ["--move", "0"]), ("--move with a word", ["--move", "a", "1"]),

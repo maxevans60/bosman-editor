@@ -871,17 +871,22 @@ static int apply_move(work *w, const move_fields *m, const edit_move *mv, const 
     return 1;
 }
 
-/* The moves as the new file holds them: each player is in one squad of a club, the new club's, in one place, and his
- * staff record and contract name it. Returns 1, or 0 with a message in err. */
-static int check_moves(dataset *d, const schema *s, const edit_move *moves, int count, char *err, size_t err_size) {
+/* The moves as the new file holds them: each player is in one squad of a club, the new club's, in one place, and in no
+ * other club's first team; his staff record and his contract name the new club, and the contract is no reserve's.
+ * Returns 1, or 0 with a message in err. */
+static int check_moves(dataset *d, const edit_move *moves, int count, char *err, size_t err_size) {
     move_fields m;
     if (!find_move_fields(d, &m, err, err_size))
         return 0;
-    (void)s;
     const schema_field *link = dataset_virtual_field(d, m.people, "contract");
+    if (!link) {
+        snprintf(err, err_size, "The new file holds no contract links, so the moves cannot be checked. It was not "
+                 "kept.");
+        return 0;
+    }
     for (int i = 0; i < count; i++) {
         int32_t who = (int32_t)moves[i].staff;
-        int places = 0, here = 0;
+        int places = 0, here = 0, teams = 0;
         for (long c = 0; c < m.clubs; c++) {
             const unsigned char *rec = dataset_row(d, m.clubs_table, c, err, err_size);
             if (!rec)
@@ -891,14 +896,16 @@ static int check_moves(dataset *d, const schema *s, const edit_move *moves, int 
                     places++;
                     here += c == moves[i].club;
                 }
+            for (int k = 0; k < m.c_team->count; k++)
+                teams += c != moves[i].club && link_at(rec, m.c_team, k) == who;
         }
         const unsigned char *srec = dataset_row(d, m.people, who, err, err_size);
-        int32_t main_row = link ? dataset_link(d, m.people, who, srec, link) : -1;
+        int32_t main_row = srec ? dataset_link(d, m.people, who, srec, link) : -1;
         const unsigned char *krec = main_row >= 0 ? dataset_row(d, m.contracts, main_row, err, err_size) : NULL;
-        if (places != 1 || here != 1 || !srec || link_at(srec, m.s_club, 0) != (int32_t)moves[i].club || !krec ||
-            link_at(krec, m.k_club, 0) != (int32_t)moves[i].club) {
+        if (places != 1 || here != 1 || teams || !srec || link_at(srec, m.s_club, 0) != (int32_t)moves[i].club ||
+            !krec || link_at(krec, m.k_club, 0) != (int32_t)moves[i].club || (krec[m.k_flags->offset] & 0x40)) {
             snprintf(err, err_size, "The new file does not hold the move of staff %d as the app made it (%d squad "
-                     "places), so it was not kept.", who, places);
+                     "places, %d first team places at other clubs), so it was not kept.", who, places, teams);
             return 0;
         }
     }
@@ -1270,7 +1277,7 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
         char why[1024];
         int good = 0;
         if (dataset_open_save(&again, s, tmp, why, sizeof why) == 0) {
-            good = check_moves(&again, s, moves, move_count, err, err_size);
+            good = check_moves(&again, moves, move_count, err, err_size);
             dataset_close(&again);
         } else {
             snprintf(err, err_size, "The new file does not open again (%s), so it was not kept.", why);
