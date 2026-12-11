@@ -20,7 +20,7 @@ Then:
       and the game starts a new game on it (England, Arsenal), goes on holiday and saves at its first human turn. No
       box, exit 0. The app reads that save and finds each edited person by name and date of birth and each club by
       name (the new game keeps only part of the database and numbers it again; at most a quarter may be left out).
-      The values a new game keeps (KEPT) hold the edit: a player's current ability, current and world reputation (50
+      The values a new game keeps (KEPT) hold the edit (a reputation within 10 %, as it moves from the first day): a player's current ability, current and world reputation (50
       times the database's), determination and contract wage and end, a non-player's abilities, a club's reputation
       and training facilities. The other edited values are counted
     - season: the same new game at RECOMP_TURBO=6 with RECOMP_CHECKS=1 goes on holiday to 1 July 2002 and saves: no
@@ -339,7 +339,13 @@ def main(argv):
             if len(missing) * 4 > len(want):
                 fails.append("new game: too many edited people left out")
             processed = [w for w in wrong if w[2] not in KEPT[w[0]]]
-            wrong = [w for w in wrong if w[2] in KEPT[w[0]]]
+            # A reputation moves in the running game from the first day (Mark Schwarzer, an international: 1600 to
+            # 1757 by the save of 14 July in game3), so a kept reputation may differ by up to 10 %.
+            near = [w for w in wrong if w[2] in KEPT[w[0]] and w[2] in REPUTATIONS and w[4] and w[4].isdigit() and
+                    abs(int(w[4]) - int(w[3])) * 10 <= int(w[3])]
+            if near:
+                note(f"info  new game: {len(near)} kept reputations moved by less than 10 % in the first days: {near[:3]}")
+            wrong = [w for w in wrong if w[2] in KEPT[w[0]] and w not in near]
             counts = {}
             for w in processed:
                 counts[w[2]] = counts.get(w[2], 0) + 1
