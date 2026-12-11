@@ -653,7 +653,7 @@ static int cli_run(int argc, char **argv) {
             bad = "--set needs --save or --database, and --move needs --save.";
         else if (action_count || q.kind >= 0 || q.where_count || q.columns || q.sort || q.csv || q.pls ||
                  q.compare || q.list_columns || save_name || run_name || delete_name || list_kept)
-            bad = "Give --set and --move without --tables, --parts, --dump, --search and the saved search options.";
+            bad = "Give --set and --move without --tables, --parts, --dump, --edit-fields, --search and the saved search options.";
         if (bad) {
             free(actions);
             free(q.where);

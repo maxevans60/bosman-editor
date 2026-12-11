@@ -1,7 +1,7 @@
-Bosman Editor @VERSION@ (Scout beta)
+Bosman Editor @VERSION@ (Edit beta)
 
-Bosman Editor searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database. This beta only
-reads: it never changes a save.
+Bosman Editor searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database, and edits
+them. Edit mode writes a new save or a new database folder. It never changes the save or database you open.
 
 It reads saves of Bosman Edition 0.8.3 and later. Those game releases put a file called schema.json in the game
 folder, and the app reads every save through it.
@@ -10,10 +10,12 @@ To open a save:
 1. Start bosman-editor. It looks for the game in the folder where the game's installer put it, then in
    C:\Program Files, and shows what it found under the Game field.
 2. If the game is somewhere else, click Browse and choose the game folder. With no game, the app uses the
-   schema.json of game release 0.8.3 that it holds, and says so.
+   schema.json of game release 0.8.4 that it holds, and says so.
 3. Choose a saved game (.sav) and click Open.
 
-bosman-editor-cli runs the same searches from a command prompt. Give it --help for its options.
+To edit, open a save of Bosman Edition 0.8.4 or later and click Edit in the top bar.
+
+bosman-editor-cli runs the same searches and edits from a command prompt. Give it --help for its options.
 
 The full guide, the source code and later versions:
 https://github.com/maxevans60/bosman-editor

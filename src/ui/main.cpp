@@ -147,10 +147,10 @@ static int run_window() {
                 continue;
             }
             ImGui_ImplSDL2_ProcessEvent(&event);
-            if (event.type == SDL_QUIT)
+            if (event.type == SDL_QUIT && app->may_quit())
                 done = true;
             if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE &&
-                event.window.windowID == SDL_GetWindowID(window))
+                event.window.windowID == SDL_GetWindowID(window) && app->may_quit())
                 done = true;
             if (event.type == SDL_DROPFILE) {
                 app->dropped(event.drop.file);
@@ -181,15 +181,13 @@ static int run_window() {
         ImGui::NewFrame();
         theme::smooth_scroll(wheel);
         app->draw();
+        if (app->quit_now())
+            done = true;
         ImGui::Render();
         SDL_SetRenderDrawColor(renderer, 0xf5, 0xf6, 0xf8, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
         if (!shot.empty()) {
-            if (std::getenv("BOSMAN_DEBUG_SHOT"))
-                std::fprintf(stderr, "shot: window %d, output %d, display %.0f x %.0f, fb scale %.1f\n", ww, rw,
-                             ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y,
-                             ImGui::GetIO().DisplayFramebufferScale.x);
             take_shot(renderer, shot);
         }
         SDL_RenderPresent(renderer);

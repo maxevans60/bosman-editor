@@ -1800,34 +1800,11 @@ static int check_db_written(work *w, const db_out_file *files, int count, const 
     return ok;
 }
 
-/* Every check of the changes of edit_database, and no folder: notes gets the lines the write would print. */
-static int database_check(const schema *s, const char *in_folder, const edit_change *changes, int count, char **notes,
-                          char *err, size_t err_size) {
-    work w = {0};
-    w.s = s;
-    if (dataset_open_database(&w.d, s, in_folder, err, err_size))
-        return 1;
-    int result = 1;
-    for (int i = 0; i < count; i++)
-        if (!apply_change(&w, &changes[i], NULL, err, err_size))
-            goto done;
-    for (int i = 0; i < count; i++)
-        if (!check_row(&w, &changes[i], err, err_size))
-            goto done;
-    *notes = w.text ? w.text : calloc(1, 1);
-    w.text = NULL;
-    result = *notes ? 0 : 1;
-    if (result)
-        snprintf(err, err_size, "Out of memory.");
-done:
-    free(w.text);
-    free(w.rows);
-    dataset_close(&w.d);
-    return result;
-}
-
-int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
-                  int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size) {
+/* edit_database, or with check_only every check of it and no folder: notes then gets the lines the write would
+ * print. The check looks at the folder the write would make with no --out, and makes no folder. */
+static int db_run(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
+                  int count, FILE *log, char *written, size_t written_size, int check_only, char **notes, char *err,
+                  size_t err_size) {
     if (count <= 0) {
         snprintf(err, err_size, "Give at least one change with --set.");
         return 1;
@@ -1910,11 +1887,13 @@ int edit_database(const schema *s, const char *in_folder, const char *out_folder
                      "--out");
             goto done;
         }
-        if (make_folders(place, why, sizeof why)) {
-            snprintf(err, err_size, "The folder %s cannot be made: %s.", place, why);
-            goto done;
+        if (!check_only) {
+            if (make_folders(place, why, sizeof why)) {
+                snprintf(err, err_size, "The folder %s cannot be made: %s.", place, why);
+                goto done;
+            }
+            made_place = 1;
         }
-        made_place = 1;
     }
     for (int i = 0; i < count; i++)
         if (!apply_change(&w, &changes[i], log, err, err_size))
@@ -1925,6 +1904,15 @@ int edit_database(const schema *s, const char *in_folder, const char *out_folder
     files = db_files(&w, in, &file_count, err, err_size);
     if (!files)
         goto done;
+    if (check_only) {
+        *notes = w.text ? w.text : calloc(1, 1);
+        w.text = NULL;
+        if (*notes)
+            result = 0;
+        else
+            snprintf(err, err_size, "Out of memory.");
+        goto done;
+    }
     /* The note of the edits, for whoever reads the folder later. The game does not read it. */
     {
         const char *head = "Bosman Editor " BOSMAN_VERSION " made this database from the database in\n";
@@ -1993,6 +1981,11 @@ done:
     return result;
 }
 
+int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
+                  int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size) {
+    return db_run(s, in_folder, out_folder, changes, count, log, written, written_size, 0, NULL, err, err_size);
+}
+
 void edit_list_fields(FILE *out, const schema *s) {
     (void)s;
     for (size_t i = 0; i < sizeof RULES / sizeof RULES[0]; i++) {
@@ -2056,11 +2049,8 @@ int edit_check(const schema *s, const char *in_path, int database, const edit_ch
             snprintf(err, err_size, "Edit mode does not move players in a database.");
             return 1;
         }
-        if (count <= 0) {
-            snprintf(err, err_size, "No change to check.");
-            return 1;
-        }
-        return database_check(s, in_path, changes, count, notes, err, err_size);
+        char written[8];
+        return db_run(s, in_path, NULL, changes, count, NULL, written, sizeof written, 1, notes, err, err_size);
     }
     return save_run(s, in_path, NULL, changes, count, moves, move_count, NULL, NULL, 0, 1, notes, err, err_size);
 }
@@ -2074,7 +2064,7 @@ static void rule_words(const edit_rule *r, const schema_field *f, int database, 
         else
             snprintf(out, out_size, "A date from the start of the contract to %lld years after it", r->max);
     } else if (r->kind == RULE_RATING) {
-        snprintf(out, out_size, "A rating 1 to 20, as the game shows it");
+        snprintf(out, out_size, "A rating, as the game shows it");
     } else {
         snprintf(out, out_size, "%lld to %lld%s", r->min, r->max, f && f->has_none ? ", or none" : "");
         if (database && strcmp(r->table, "staff") == 0 && strcmp(r->field, "wage") == 0)
@@ -2123,10 +2113,17 @@ static int add_field(field_list *l, dataset *d, int table, long row, const char 
     e->row = row;
     snprintf(e->field, sizeof e->field, "%s", name);
     e->kind = rule.kind == RULE_DATE ? EDIT_DATE : rule.kind == RULE_RATING ? EDIT_RATING : EDIT_NUMBER;
-    e->min = rule.kind == RULE_RATING ? 1 : rule.min;
-    e->max = rule.kind == RULE_RATING ? 20 : rule.max;
+    e->min = rule.min;
+    e->max = rule.max;
+    if (rule.kind == RULE_RATING) {
+        const schema_ratings *q = t->table->save_ratings; /* the range set_field takes */
+        e->min = q ? (long long)q->min : 1;
+        e->max = q ? (long long)q->max : 20;
+    }
     e->none = rule.kind == RULE_NUMBER && f->has_none;
     rule_words(&rule, f, database, e->rule, sizeof e->rule);
+    if (rule.kind == RULE_RATING)
+        snprintf(e->rule, sizeof e->rule, "A rating %lld to %lld, as the game shows it", e->min, e->max);
     if (rule.kind == RULE_DATE) {
         if (f->type == FIELD_DATE)
             date_iso(rec + f->offset, e->value, sizeof e->value);

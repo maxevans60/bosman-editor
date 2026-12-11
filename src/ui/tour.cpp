@@ -268,7 +268,7 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         std::snprintf(a.data_, sizeof a.data_, "%s", path.c_str());
         a.data_is_save_ = kind == "save";
         a.open_files();
-        o << (a.opened_ ? "opened " + path : "refused " + a.open_title_ + ": " + a.open_error_) << "\n";
+        o << (a.opened_ ? "opened " + path : "open refused " + a.open_title_ + ": " + a.open_error_) << "\n";
     } else if (cmd == "mode") {
         a.mode_ = rest == "edit" && a.opened_ ? 1 : 0;
         o << "mode " << a.mode_ << "\n";
@@ -290,16 +290,25 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
             if (rest == NAMES[k])
                 a.edit_tab_ = k;
     } else if (cmd == "type") {
-        std::string field = rest.substr(0, rest.find(' ')), text;
+        // "type <field> <text>", or "type <table>.<field> <text>" where two tables of the form have the field.
+        std::string field = rest.substr(0, rest.find(' ')), text, table;
+        if (field.find('.') != std::string::npos && field.find('.') == field.rfind('.') &&
+            field.find('/') == std::string::npos) {
+            table = field.substr(0, field.find('.'));
+            field = field.substr(field.find('.') + 1);
+        }
         if (rest.find(' ') != std::string::npos)
             text = rest.substr(rest.find(' ') + 1);
         a.load_form();
         int at = -1;
+        int found = 0;
         for (int i = 0; i < (int)a.form_.size(); i++)
-            if (field == a.form_[i].field)
+            if (field == a.form_[i].field && (table.empty() || table == a.form_[i].table)) {
                 at = i;
-        if (at < 0) {
-            o << "no field " << field << "\n";
+                found++;
+            }
+        if (at < 0 || found > 1) {
+            o << (found > 1 ? "two fields " : "no field ") << field << "\n";
             return;
         }
         a.form_set(at, text);
@@ -307,6 +316,12 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         for (const ScoutApp::Pending &p : a.edits_)
             if (p.table == a.form_[at].table && p.row == a.form_[at].row && p.field == a.form_[at].field)
                 o << "change " << p.table << "\t" << p.row << "\t" << p.field << "\t" << p.value << "\n";
+    } else if (cmd == "quit") {
+        // As the window's close button: with changes not written the app asks first.
+        bool ok = a.may_quit();
+        o << (ok ? "quit ok" : "quit asks") << "\n";
+        a.leave_ = 0;
+        a.leave_open_ = false;
     } else if (cmd == "move") {
         a.load_form();
         a.add_move(std::strtol(rest.c_str(), nullptr, 10));

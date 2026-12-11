@@ -2,12 +2,12 @@
 
 Bosman Editor is a desktop app for CM 01/02 Bosman Edition. It runs beside the game and does not change the game.
 
-It will have two modes:
+It has two modes:
 
 - Scout mode searches the players, staff and clubs of a save or a database. It only reads.
 - Edit mode changes a save or a database and writes the result to a new file or folder. Your original save stays as it is.
 
-Version 0.1.0 is the Scout beta: it has Scout mode, in a window and on the command line. Edit mode comes in a second beta.
+Version 0.2.0 is the Edit beta: it has both modes, in a window and on the command line. Edit mode needs Bosman Edition 0.8.4 or later.
 
 ## Which game releases it supports
 
@@ -124,9 +124,21 @@ Exit codes: 0 when it worked, 1 when a file is refused or cannot be read, 2 for 
 
 From game release 0.8.4, each save holds the schema version of the game that wrote it. The app refuses a save of a schema version it does not read, and sends you to the releases page for a later Bosman Editor. A save from 0.8.3 or earlier has no such mark, so the app reads it with the schema file you give.
 
-## Edit a save
+## Edit mode in the window
 
-Edit mode is on the command line for now. The window gets it in the Edit beta.
+1. Open a save or a database, as in Scout mode. Edits need the `schema.json` of game release 0.8.4 or later.
+2. Click Edit in the top bar. The chip beside the file name says that Edit mode writes a new file (or a new folder for a database).
+3. Find the player, staff member or club and click the row. The panel at the right is now an edit form. A player has the tabs Ability, Attributes, Positions, Contract and Club. A staff member and a club have the tabs that suit them.
+4. Type the new values. A changed value shows the old one struck through, and goes in the Changes list in the sidebar. A value the field does not take turns red, and the tooltip of each field gives its range. A field with a lock is one the game does not use there, and the tooltip says why.
+5. To move a player, click Move to another club on his Contract tab, find the club by name and click it. Keep him here takes the move back.
+6. Click Check to run every check. The status bar says whether the changes pass, or which change is refused and why. Check writes nothing.
+7. Click Write new save (Write new database for a database). The box shows the name of the new file, which you can change, and the checks. Click Write. The box then shows where the new file is, and Open the new save opens it.
+
+The window uses the same code as the command line below, with the same ranges and checks. It refuses what the command line refuses, with the same words, and writes the same bytes for the same changes. A refused change writes nothing. The Changes list takes back one change with its x, or all of them with the bin. Opening another file drops the changes that are not written.
+
+A ratings field such as finishing takes the rating you see in the game, 1 to 20, as `--set` does. Moves work in a save only.
+
+## Edit a save
 
 ```
 bosman-editor --schema <game> --save Arsenal.sav --set player 43052 finishing=17 --set player 43052 pace=15
@@ -140,6 +152,8 @@ bosman-editor --schema <game> --list-edits
 | `--out <file>` | The new file. Without it, the app writes `<save> (edited).sav` next to the save, or `(edited 2)` and so on when that name is taken |
 | `--move <player row> <club row>` | Moves a player to another club (see Move a player) |
 | `--list-edits` | Lists the fields that `--set` changes, with the values the game accepts |
+| `--check` | Runs every check of the `--set` and `--move` changes, and writes nothing |
+| `--edit-fields player\|staff\|team <row>` | Lists the fields that the window shows for one search row, with their ranges and values |
 
 What it does:
 

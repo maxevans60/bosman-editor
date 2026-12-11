@@ -26,6 +26,10 @@ class ScoutApp {
     void draw();
     // A file or folder dropped on the window.
     void dropped(const std::string &path);
+    // True when the window may close now. With changes not yet written it asks first and gives false.
+    bool may_quit();
+    // True once the user has chosen to close the window and drop the changes.
+    bool quit_now() const { return quit_now_; }
 
     // The settings folder (saved searches, last folders). Empty: none.
     std::string settings;
@@ -237,7 +241,15 @@ class ScoutApp {
     int form_kind_ = -1, form_generation_ = -1;
     std::vector<edit_field> form_;
     std::string form_error_;
-    std::map<std::string, std::string> typed_; // field_key: text typed that is not a value the field takes
+    struct Typed {
+        std::string text, who, label;
+    };
+    std::map<std::string, Typed> typed_; // field_key: text typed that is not a value the field takes
+    int leave_ = 0;                      // 1: Open was clicked, 2: the window is closing, with changes not written
+    bool leave_open_ = false, quit_now_ = false;
+    void draw_leave_modal();
+    void close_file();
+    bool pending() const { return !edits_.empty() || !moves_.empty() || !typed_.empty(); }
     int edit_tab_ = 0;
     bool move_open_ = false;
     char move_find_[128] = "";

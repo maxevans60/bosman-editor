@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(bosman_editor VERSION 0.1.0 LANGUAGES C)
+project(bosman_editor VERSION 0.2.0 LANGUAGES C)
 
 # Bosman Editor: a C core that reads saves and databases through the game's schema.json, a command line with no
 # screens (bosman-editor-cli), and a window app on SDL2 and Dear ImGui (bosman-editor). Only the screen layer is C++.

@@ -168,16 +168,13 @@ void ScoutApp::draw_topbar() {
         tip(t.c_str());
         ImGui::SetCursorScreenPos(ImVec2(right - bw, at.y));
         if (button(ICON_FOLDER_OPEN, open_label)) {
-            free_results();
-            opened_.reset();
-            compare_open_ = false;
-            selected_ = -1;
-            drawer_row_ = -1;
-            drop_edits();
-            mode_ = 0;
+            if (pending()) {
+                leave_ = 1;
+                leave_open_ = true;
+            } else {
+                close_file();
+            }
         }
-        if (!edits_.empty() || !moves_.empty())
-            tip("Open another file\nThe changes not yet written are dropped");
     }
     ImGui::EndChild();
     ImVec2 b = ImGui::GetItemRectMax();
@@ -1818,6 +1815,7 @@ void ScoutApp::draw_compare_values() {
 
 void ScoutApp::draw_modals() {
     draw_write_modal();
+    draw_leave_modal();
     if (ask_save_) {
         ImGui::OpenPopup("Save search##modal");
         ask_save_ = false;

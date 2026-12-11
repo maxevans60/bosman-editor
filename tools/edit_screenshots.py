@@ -129,7 +129,7 @@ def main(argv):
     os.makedirs(settings)
     r = subprocess.run([app], env=dict(os.environ, BOSMAN_UI_SCRIPT=script), timeout=600)
     lines = open(script + ".out", encoding="utf-8").read().splitlines() if os.path.exists(script + ".out") else []
-    bad = [line for line in lines if line.startswith(("no field", "unknown", "refused /")) or line == "found 0"]
+    bad = [line for line in lines if line.startswith(("no field", "two fields", "unknown", "open refused")) or line == "found 0"]
     bmps = sorted(f for f in os.listdir(tour) if f.endswith(".bmp"))
     print(f"exit {r.returncode}, {len(bmps)} pictures in {tour}" + (f", steps that failed: {bad}" if bad else ""))
     if sys.platform == "darwin":

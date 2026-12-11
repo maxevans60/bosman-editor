@@ -83,7 +83,9 @@ def save_tests(app, cli, schema_path, schema, work):
         "type wage 9000",
         "move 1",
         "check",
+        "quit",
         f"write {win}",
+        "quit",
     ])
     check("the window runs the script", rc == 0 and lines and lines[0].startswith("opened") and lines[-1] == "end",
           lines[:3])
@@ -96,6 +98,9 @@ def save_tests(app, cli, schema_path, schema, work):
           [(k, vals.get(k), v) for k, v in cli_values.items() if vals.get(k) != v][:3])
     check("a locked field takes no value and text that is no number is no value",
           "pending 2 invalid 1" in lines and "pending 2 invalid 2" in lines, lines)
+    check("closing the window with changes not written asks first, and not once they are written",
+          lines.index("quit asks") < lines.index("quit ok") if "quit asks" in lines and "quit ok" in lines else False,
+          lines)
     check("Check refuses while a field is red", any(line.startswith("check refused") and "red fields" in line
                                                    for line in lines), lines)
     check("clearing the red fields and a move pass the check", any(line == "check ok" for line in lines) and

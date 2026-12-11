@@ -43,6 +43,18 @@ def files_in(folder):
     return sorted(os.listdir(folder))
 
 
+def linked_save(schema, src):
+    """Rewrites the save of move_test with staff 16 linked to player row 2."""
+    parts = mt.make_save(schema, src)
+    staff = bytearray(parts["staff.dat"])
+    rec = mt.layout(schema, "staff")
+    mt.put(rec, staff, 16 * rec["size"], "player", 2)
+    parts["staff.dat"] = bytes(staff)
+    with open(src, "wb") as f:
+        f.write(ct.container(list(parts.items()), 4))
+    return parts
+
+
 def save_tests(app, schema_path, schema, work):
     src = os.path.join(work, "Club.sav")
     mt.make_save(schema, src)
@@ -61,6 +73,16 @@ def save_tests(app, schema_path, schema, work):
           by[(C, "wage")]["value"] == "5000", by.get((C, "wage")))
     check("a date is written as --set takes it", by.get((C, "end_date"), {}).get("value") == "2009-07-01" and
           by[(C, "end_date")]["kind"] == "date", by.get((C, "end_date")))
+    # Staff 16 links to player row 2 and owns contract row 14, so a field read from the wrong row shows here.
+    parts = linked_save(schema, src)
+    rc, head, got16 = fields(app, schema_path, where, "player", 16)
+    by16 = {(f["table"], f["field"]): f for f in got16}
+    check("the player fields follow the staff record's player link",
+          by16.get(("player", "current_ability"), {}).get("row") == "2", by16.get(("player", "current_ability")))
+    check("the contract fields are of the contract that names him",
+          by16.get((C, "wage"), {}).get("row") == "14" and by16.get(("staff", "determination"), {}).get("row") == "16",
+          (by16.get((C, "wage")), by16.get(("staff", "determination"))))
+    before = et.md5(src)
     check("a bonus takes none", by.get((C, "goal_bonus"), {}).get("none") == "1")
     check("the clause fee is locked with no release clause",
           "no release clause" in by.get((C, "release_clause_fee"), {}).get("locked", ""), by.get((C, "release_clause_fee")))
@@ -172,6 +194,19 @@ def database_tests(app, schema_path, schema, work):
     check("--check refuses a database change with the write's message", rc == 1 and "above the potential" in err, err)
     rc, out, err = run(app, "--schema", schema_path, *where, "--move", "0", "0", "--check")
     check("--check refuses a move in a database", rc == 2 and "database" in err, err)
+    if os.environ.get("BOSMAN_TEST_SYSTEM") != "windows":
+        # With no --out the write would go to the game's Databases folder. With no game user folder the write
+        # refuses that, and so does the check, with the same words.
+        home = os.path.join(work, "home")
+        os.makedirs(home)
+        env = dict(os.environ, HOME=home, XDG_DATA_HOME=os.path.join(home, "xdg"),
+                   APPDATA=os.path.join(home, "appdata"))
+        args = ["--schema", schema_path, *where, "--set", "player", "0", "pace=18"]
+        rc, out, err = dt.run(app, *args, "--check", env=env)
+        rc2, out2, err2 = dt.run(app, *args, env=env)
+        check("--check refuses a missing Databases folder as the write does", rc == 1 and rc2 == 1 and
+              "Start the game once" in err and err2.splitlines()[0] == err.splitlines()[0], (err, err2))
+        check("--check makes no folder", os.listdir(home) == [], os.listdir(home))
     check("--check leaves the database and writes no folder", dt.digest(db) == digest and
           files_in(os.path.dirname(db)) == ["Data"], files_in(os.path.dirname(db)))
 
