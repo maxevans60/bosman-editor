@@ -29,7 +29,7 @@ check = ct.check
 
 
 def run(app, *args):
-    r = subprocess.run([app, *args], capture_output=True)
+    r = subprocess.run([app, *args], capture_output=True, timeout=300)
     return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
@@ -112,7 +112,7 @@ class Db:
 
 def clean(schema, folder):
     """The made-up database with no fault: every link of it points to row 0, and each name row has the count 1 (a
-    person uses each name row 0, and a used name with the count 0 is a fault)."""
+    person uses each name row 0, and a used name with the count 0 gets a note)."""
     ct.database(schema, folder)
     d = Db(schema, folder)
     for table in ("first_name", "second_name", "common_name"):
@@ -166,7 +166,8 @@ def tests(app, schema_path, schema, work):
     # The index header: 17 manager rows (the load adds 16 less this many), and 200 reserve nation comps.
     d.set_header("manager_rows", 17)
     d.set_header("reserve_nation_comps", 200)
-    # Ids that point to nothing (each a row past its table), and a pair that the game clears together.
+    # Ids that point to nothing (each a row past its table), with last_division and stadium_48, whose pair fields
+    # (comp_060, city) the game clears when the id is past its table and keeps when it is -1.
     d.set("club", 0, "manager", 99)
     d.set("club", 1, "squad", 1000, k=3)
     d.set("staff", 0, "club", 7)
@@ -230,7 +231,8 @@ def tests(app, schema_path, schema, work):
     out_db = os.path.join(work, "planted fixed")
     code, out, err = run(app, "--schema", schema_path, "--fix-database", db, "--out", out_db)
     check("fix: exit 3 (faults left to fix by hand)", code == 3, (code, out, err))
-    check("fix: says where it wrote", out_db in out or os.path.realpath(out_db) in out, out)
+    # Under Wine the app gives the Windows form of the path (Z:\\tmp\\...), so look for the folder name.
+    check("fix: says where it wrote", "Fixed database written to" in out and os.path.basename(out_db) in out, out)
     check("fix: source unchanged", digest(db) == before)
     check("fix: new folder", os.path.isdir(out_db), err)
     if os.path.isdir(out_db):
@@ -244,9 +246,12 @@ def tests(app, schema_path, schema, work):
                                     ("club", 1, "last_division", 0), ("stadium", 0, "stadium_48", 0),
                                     ("first_name", 1, "nation_id", 0)):
             check(f"fix: {table} {row} {name}[{k}] is -1", f.get(table, row, name, k) == -1)
-        # The game's load clears these with the pair (the link type note of the schema).
-        check("fix: club 1 comp_060 cleared with last_division", f.get("club", 1, "comp_060") == -1)
-        check("fix: stadium 0 city cleared with stadium_48", f.get("stadium", 0, "city") == -1)
+        # With last_division and stadium_48 at -1 the game keeps comp_060 and city, so the fix keeps them.
+        check("fix: club 1 comp_060 kept", f.get("club", 1, "comp_060") == 0)
+        check("fix: stadium 0 city kept", f.get("stadium", 0, "city") == 0)
+        note = open(os.path.join(out_db, "bosman_fixed.txt"), encoding="utf-8").read()
+        check("fix: the note lists each fix", note.count(" to ") == sum(1 for w in want if w[5] != "-") and
+              "club 1 last_division: 50 to -1\n" in note, note)
         check("fix: other links stay", f.get("club", 0, "squad", 3) == 0 and f.get("club", 0, "comp_060") == 0
               and f.get("stadium", 1, "city") == 0)
         check("fix: negative ids stay", f.get("club", 0, "division") == -2 and
@@ -258,8 +263,7 @@ def tests(app, schema_path, schema, work):
         for table, row, name, k in (("club", 0, "manager", 0), ("club", 1, "squad", 3), ("staff", 0, "club", 0),
                                     ("staff_history", 1, "staff", 0), ("comp_history", 0, "clubs", 2),
                                     ("nation", 0, "rivals", 1), ("non_player", 0, "staff", 7),
-                                    ("club", 1, "last_division", 0), ("club", 1, "comp_060", 0),
-                                    ("stadium", 0, "stadium_48", 0), ("stadium", 0, "city", 0),
+                                    ("club", 1, "last_division", 0), ("stadium", 0, "stadium_48", 0),
                                     ("first_name", 1, "nation_id", 0)):
             fname, at, rec = f.place(table, row)
             fo = f.field(rec, name)["offset"] + 4 * k
@@ -284,6 +288,51 @@ def tests(app, schema_path, schema, work):
     code, out, err = run(app, "--schema", schema_path, "--fix-database", db, "--out", inside)
     check("fix: refuses a folder inside the database", code == 1 and not os.path.exists(inside), (code, err))
     check("fix: source still unchanged", digest(db) == before)
+    check("fix: no part folder left", not [n for n in os.listdir(work) if ".bosman-" in n] and
+          not [n for n in os.listdir(db) if ".bosman-" in n], os.listdir(work))
+    # Without --out the new folder is "<database> (fixed)" in the folder Databases that holds the database (a copy
+    # in a Databases folder of the test, so that the fix never writes to the app's own Databases folder).
+    home = os.path.join(work, "Databases")
+    os.makedirs(home)
+    copy = os.path.join(home, "planted")
+    shutil.copytree(db, copy)
+    code, out, err = run(app, "--schema", schema_path, "--fix-database", copy)
+    default = os.path.join(home, "planted (fixed)")
+    check("fix: default name", code == 3 and os.path.isdir(default) and "planted (fixed)" in out, (code, out, err))
+    check("fix: source unchanged by the default fix", digest(copy) == before)
+    # In tsv every line of the fix is a fault line, a note line, or a line after "#".
+    out_db = os.path.join(work, "planted tsv")
+    code, out, err = run(app, "--schema", schema_path, "--fix-database", db, "--out", out_db, "--format", "tsv")
+    bad = [ln for ln in out.splitlines() if ln and not ln.startswith("#") and not ln.startswith("note\t") and
+           len(ln.split("\t")) != 7]
+    check("fix tsv: every line is a row or after #", code == 3 and not bad and "# with these fixes:" in out, bad[:5])
+
+    # The reserve nation comps follow the records of table id 16: a too high count leaves room for them.
+    db = os.path.join(work, "reserve")
+    d = clean(schema, db)
+    d.set_header("reserve_nation_comps", 1)
+    d.set_entry(16, "count", 5)
+    d.write()
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--format", "tsv")
+    got = faults(out)
+    check("reserve: the count fix leaves the reserve row",
+          code == 3 and got == [("index_count", "index.dat", d.entry(16)[0], "count", 5, "1")], got)
+
+    # A table that the index lists no records of, and that records link into: one fault by hand, no link faults,
+    # and the fix changes nothing.
+    db = os.path.join(work, "empty")
+    d = clean(schema, db)
+    d.set_entry(4, "count", 0)
+    d.write()
+    before = digest(db)
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--format", "tsv")
+    got = faults(out)
+    check("empty: one index fault for the nation table",
+          code == 3 and len(got) == 1 and got[0][:4] == ("index", "index.dat", -1, "nation") and got[0][5] == "-", got)
+    out_db = os.path.join(work, "empty fixed")
+    code, out, err = run(app, "--schema", schema_path, "--fix-database", db, "--out", out_db)
+    check("empty: nothing to fix", code == 3 and "Nothing to fix" in out and not os.path.exists(out_db), (code, out))
+    check("empty: database unchanged", digest(db) == before)
 
     # Every fault is reported, with no cap: 2000 squad places past the staff.
     db = os.path.join(work, "many")
@@ -337,6 +386,10 @@ def tests(app, schema_path, schema, work):
     check("no folder: exit 1", code == 1 and "index.dat" in err, (code, err))
     code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--set", "club", "0", "reputation=1")
     check("check with --set: usage", code == 2, (code, err))
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--out", os.path.join(work, "x"))
+    check("check with --out: usage", code == 2 and not os.path.exists(os.path.join(work, "x")), (code, err))
+    code, out, err = run(app, "--schema", schema_path, "--fix-database", db, "--format", "csv")
+    check("fix with csv: usage", code == 2, (code, err))
 
 
 def ut(schema, folder):

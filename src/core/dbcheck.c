@@ -16,8 +16,10 @@
  * A name row with the count 0 that a person uses gets a note: the count is the weight of the game's random picks of
  * names (it is the number of people with the name in only about half of the 3.9.68 names), so 0 only means the game
  * never picks the name for a new person.
- * The fix mends the index counts (to the records the file holds) and the links that point to nothing (to -1, and the
- * field that the game's load clears with it, from the schema's link note), and nothing else.
+ * The fix mends the index counts (to the records the file holds) and the links that point to nothing (to -1), and
+ * nothing else. The game's load clears club comp_060 when club last_division is past its competitions, and stadium
+ * city when stadium_48 is past its stadiums (database_links.c). With the id at -1 the game keeps both, so the fix keeps
+ * them too: they are links of their own, checked as such.
  *
  * The Update Team databases keep staff.dat in the form the game keeps in memory: table id 6 in format 2, with the
  * 110-byte staff record, and the preferences rows as table id 22. The schema of game 0.8.4 lists neither. The check
@@ -66,6 +68,10 @@ typedef struct {
         long first, rows;
     } spans[4];
     char why[200]; /* why it is not readable */
+    /* No entry of the index lists records of it: the links into it that are not below 0, and the first of them. */
+    int empty;
+    long links_in, first_row;
+    char first_from[140];
 } table_view;
 
 typedef struct {
@@ -126,7 +132,7 @@ static dbcheck_fault *add_fault(check *c, int kind, const char *table, long row,
     f->row = row;
     snprintf(f->field, sizeof f->field, "%s", field);
     f->value = value;
-    f->file = f->clear_file = -1;
+    f->file = -1;
     return f;
 }
 
@@ -366,6 +372,9 @@ static void check_counts(check *c) {
             continue;
         size_t room = room_end(c, x) - (size_t)x->offset;
         long fit = (long)(room / (size_t)x->record->size);
+        /* The reserve nation comps follow the records of table id 16 in the file, so a too high count leaves room
+           for them. */
+        long keep = x->table_id == NATION_COMP_ID && reserve > 0 && reserve <= RESERVE_ROWS ? reserve : 0;
         x->rows = x->count;
         if (x->count < 0 || x->count > fit) {
             dbcheck_fault *f = add_fault(c, DBF_INDEX_COUNT, s->index_file, x->k, "count", x->count);
@@ -380,11 +389,11 @@ static void check_counts(check *c) {
                              x->table_id, x->file, x->count, fit, x->record->size, x->offset,
                              room_end(c, x) < c->files[x->file_no].size ? " to the next table of the file" : "");
                 f->fixable = 1;
-                f->fix = fit;
+                f->fix = x->count > fit && fit > keep ? fit - keep : fit;
                 f->file = c->index_no;
                 f->at = x->count_at;
             }
-            x->rows = fit;
+            x->rows = x->count > fit && fit > keep ? fit - keep : fit;
         }
         if (x->table_id == NATION_COMP_ID && reserve > 0) {
             long more = fit - x->rows;
@@ -456,6 +465,8 @@ static void build_tables(check *c) {
             sp->rows = x->rows + x->reserve;
             v->rows += sp->rows;
         }
+        if (v->readable && !v->span_count)
+            v->empty = 1;
         if (!v->readable) {
             snprintf(text, sizeof text, "%s is not checked, nor any link into it: %s.", st->name, v->why);
             add_note(c, text);
@@ -475,63 +486,9 @@ static const unsigned char *row_at(const check *c, const table_view *v, long row
     return NULL;
 }
 
-/* The pairs of the schema's link note: "<table>.<field> past the end clears <table>.<field>". */
-typedef struct {
-    char table[48], field[48], clear_table[48], clear_field[48];
-} clear_pair;
-
-static int word_before(const char *start, const char *end, char *out, size_t out_size) {
-    const char *p = end;
-    while (p > start && (isalnum((unsigned char)p[-1]) || p[-1] == '_' || p[-1] == '.'))
-        p--;
-    size_t n = (size_t)(end - p);
-    if (!n || n >= out_size)
-        return 0;
-    memcpy(out, p, n);
-    out[n] = 0;
-    return 1;
-}
-
-static int word_after(const char *p, char *out, size_t out_size) {
-    size_t n = 0;
-    while ((isalnum((unsigned char)p[n]) || p[n] == '_' || (p[n] == '.' && isalnum((unsigned char)p[n + 1]))) &&
-           n < out_size - 1)
-        n++;
-    memcpy(out, p, n);
-    out[n] = 0;
-    return n > 0;
-}
-
-static int split_dot(const char *word, char *a, char *b, size_t size) {
-    const char *dot = strchr(word, '.');
-    if (!dot || (size_t)(dot - word) >= size || strlen(dot + 1) >= size || !dot[1])
-        return 0;
-    memcpy(a, word, (size_t)(dot - word));
-    a[dot - word] = 0;
-    strcpy(b, dot + 1);
-    return 1;
-}
-
-static int clear_pairs(const schema *s, clear_pair *out, int max) {
-    const char *key = " past the end clears ";
-    int n = 0;
-    for (const char *p = s->link_note ? strstr(s->link_note, key) : NULL; p && n < max; p = strstr(p + 1, key)) {
-        char before[100], after[100];
-        clear_pair *c = &out[n];
-        if (word_before(s->link_note, p, before, sizeof before) && word_after(p + strlen(key), after, sizeof after) &&
-            split_dot(before, c->table, c->field, sizeof c->table) &&
-            split_dot(after, c->clear_table, c->clear_field, sizeof c->clear_table) &&
-            strcmp(c->table, c->clear_table) == 0)
-            n++;
-    }
-    return n;
-}
-
 /* Every link of every readable table, the own ids, and a note on the name counts. */
 static void check_links(check *c) {
     const schema *s = c->s;
-    clear_pair pairs[8];
-    int pair_count = clear_pairs(s, pairs, 8);
     const schema_record *name_record = schema_find_record(s, "name");
     /* The tables that records link to, and for the name tables the rows in use. */
     int *linked = calloc((size_t)s->table_count + 1, sizeof *linked);
@@ -561,17 +518,10 @@ static void check_links(check *c) {
             if (tt < 0)
                 continue;
             linked[tt] = 1;
-            const table_view *tv = &c->tables[tt];
+            table_view *tv = &c->tables[tt];
             if (!tv->readable)
                 continue;
             int items = f->type == FIELD_LINK ? f->count : 1;
-            const clear_pair *pair = NULL;
-            for (int p = 0; p < pair_count; p++)
-                if (strcmp(pairs[p].table, s->tables[t].name) == 0 && strcmp(pairs[p].field, f->name) == 0)
-                    pair = &pairs[p];
-            const schema_field *clear = pair ? schema_find_field(r, pair->clear_field) : NULL;
-            if (clear && (clear->type != FIELD_LINK || clear->count != 1))
-                clear = NULL;
             for (long row = 0; row < v->rows; row++) {
                 int file_no;
                 size_t at;
@@ -583,6 +533,14 @@ static void check_links(check *c) {
                     int32_t value = s32_at(rec + off);
                     if (value < 0)
                         continue;
+                    if (tv->empty) {
+                        if (!tv->links_in++) {
+                            tv->first_row = row;
+                            snprintf(tv->first_from, sizeof tv->first_from, "%s %ld %s", s->tables[t].name, row,
+                                     f->name);
+                        }
+                        continue;
+                    }
                     if (value < tv->rows) {
                         if (used[tt])
                             used[tt][value] = 1;
@@ -603,18 +561,20 @@ static void check_links(check *c) {
                     fl->fix = -1;
                     fl->file = file_no;
                     fl->at = at + off;
-                    if (clear) {
-                        fl->clear_file = file_no;
-                        fl->clear_at = at + (size_t)clear->offset;
-                        snprintf(fl->clear_what, sizeof fl->clear_what, "%s %ld %s", s->tables[t].name, row,
-                                 clear->name);
-                        snprintf(text, sizeof text, " The game's load clears %s with it, and so does the fix.",
-                                 clear->name);
-                        strncat(fl->text, text, sizeof fl->text - strlen(fl->text) - 1);
-                    }
                 }
             }
         }
+    }
+    /* A table with no records that records link into: the count of its entry is more likely wrong than every link. */
+    for (int t = 0; t < s->table_count && !c->failed; t++) {
+        const table_view *v = &c->tables[t];
+        if (!v->empty || !v->links_in)
+            continue;
+        dbcheck_fault *fl = add_fault(c, DBF_INDEX, s->index_file, -1, s->tables[t].name, v->links_in);
+        if (fl)
+            snprintf(fl->text, sizeof fl->text, "The index lists no records of %s, and %ld links point into it (the "
+                     "first is %s). Check the entry of %s in the index: the check does not read these links, and the "
+                     "fix does not change them.", s->tables[t].name, v->links_in, v->first_from, s->tables[t].name);
     }
     /* Own ids of the tables that records link to. */
     for (int t = 0; t < s->table_count && !c->failed; t++) {
@@ -775,7 +735,7 @@ static int verify_fixed(void *ctx, const char *folder, char *err, size_t err_siz
     return 1;
 }
 
-int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, FILE *log, char *written,
+int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, FILE *log, int tsv, char *written,
                 size_t written_size, dbcheck_report *left, char *err, size_t err_size) {
     memset(left, 0, sizeof *left);
     if (path_kind(in_folder) != PATH_FOLDER) {
@@ -798,20 +758,22 @@ int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, 
         return 2;
     }
     /* The fixes, into the bytes of the files, and the note of them. */
-    size_t note_cap = 4096, note_len = 0;
-    char *note = malloc(note_cap);
     char *in_abs = absolute_path(in_folder);
+    const char *from = in_abs ? in_abs : in_folder;
+    size_t note_cap = 4096 + strlen(from), note_len = 0;
+    char *note = malloc(note_cap);
     int ok = note != NULL;
-    if (ok)
-        note_len = (size_t)snprintf(note, note_cap, "Bosman Editor %s made this database from the database in\n%s\n"
-                                    "with these fixes:\n", BOSMAN_VERSION, in_abs ? in_abs : in_folder);
+    if (ok) {
+        int n = snprintf(note, note_cap, "Bosman Editor %s made this database from the database in\n%s\n"
+                         "with these fixes:\n", BOSMAN_VERSION, from);
+        ok = n > 0 && (size_t)n < note_cap;
+        note_len = ok ? (size_t)n : 0;
+    }
     for (int i = 0; ok && i < r.count; i++) {
         const dbcheck_fault *f = &r.faults[i];
         if (!f->fixable)
             continue;
         put_s32(files[f->file].data + f->at, (int32_t)f->fix);
-        if (f->clear_file >= 0)
-            put_s32(files[f->clear_file].data + f->clear_at, -1);
         char line[700];
         int n;
         if (f->row < 0)
@@ -821,8 +783,6 @@ int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, 
                          f->fix);
         else
             n = snprintf(line, sizeof line, "%s %ld %s: %lld to %lld", f->table, f->row, f->field, f->value, f->fix);
-        if (f->clear_file >= 0 && n > 0 && (size_t)n < sizeof line)
-            n += snprintf(line + n, sizeof line - (size_t)n, ", and %s to -1", f->clear_what);
         if (n < 0)
             continue;
         if (note_len + (size_t)n + 2 > note_cap) {
@@ -858,10 +818,14 @@ int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, 
                                      written_size, err, err_size) == 0) {
                 result = 0;
                 if (log) {
-                    const char *body = strstr((const char *)files[count - 1].data, "with these fixes:\n");
-                    if (body)
-                        fwrite(body, 1, files[count - 1].size - (size_t)(body - (const char *)files[count - 1].data),
-                               log);
+                    /* The lines from "with these fixes:" on, after "# " in tsv, as the summary of dbcheck_print. */
+                    const char *line = strstr((const char *)files[count - 1].data, "with these fixes:\n");
+                    while (line && *line) {
+                        const char *end = strchr(line, '\n');
+                        size_t n = end ? (size_t)(end - line) : strlen(line);
+                        fprintf(log, "%s%.*s\n", tsv ? "# " : "", (int)n, line);
+                        line = end ? end + 1 : NULL;
+                    }
                 }
             }
         } else {
@@ -873,6 +837,6 @@ int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, 
     edit_db_files_free(files, count);
     dbcheck_report_free(&r);
     if (result == 0 && dbcheck_database(s, written, left, err, err_size))
-        result = 1;
+        result = 3;
     return result;
 }

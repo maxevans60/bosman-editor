@@ -266,7 +266,7 @@ def main(argv):
         ("club", others[1], "squad", 0, 99999999),
         ("club", others[2], "coaches", 1, staff_rows),
         ("club", abroad, "stadium", 0, r.rows("stadium") + 1),     # a club the new game leaves out
-        ("club", others[4], "last_division", 0, comps + 9),        # the game clears comp_060 with it
+        ("club", others[4], "last_division", 0, comps + 9),        # the fix keeps comp_060
         ("club", others[5], "clubs_0b3", 0, clubs + 3),
         ("club", others[6], "colours", 2, r.rows("colour")),
         ("staff", people[0], "nation", 0, r.rows("nation") + 1),
@@ -279,7 +279,7 @@ def main(argv):
         ("nation", 0, "rivals", 0, r.rows("nation")),
         ("city", 0, "nation", 0, r.rows("nation") + 2),
         ("official", 0, "city", 0, r.rows("city") + 5),
-        ("stadium", 0, "stadium_48", 0, r.rows("stadium") + 4),    # the game clears city with it
+        ("stadium", 0, "stadium_48", 0, r.rows("stadium") + 4),    # the fix keeps city
         ("non_player", 0, "staff", 1, staff_rows + 9),
         ("first_name", 0, "nation_id", 0, r.rows("nation") + 7),
     ]
@@ -343,13 +343,18 @@ def main(argv):
     if os.path.isdir(fixed):
         rc, got, out, err = report(app, fixed)
         left = {w for w in want_planted if w[5] == "-"}
-        mine = Reader(schema, fixed)
-        cleared = [(t, rw, fd) for t, rw, fd in (("club", others[4], "comp_060"), ("stadium", 0, "city"))
-                   if struct.unpack_from("<i", mine.files[mine.where(t, rw, fd)[0]], mine.where(t, rw, fd)[1])[0] != -1]
-        if got != left or cleared:
-            fail(f"fixed folder: faults {sorted(got)[:5]}, want {sorted(left)}; pair fields not cleared {cleared}")
+        # With last_division and stadium_48 at -1 the game's load keeps comp_060 and city, so the fix keeps them.
+        mine, old = Reader(schema, fixed), Reader(schema, planted)
+
+        def value(rd, t, rw, fd):
+            name, at = rd.where(t, rw, fd)
+            return struct.unpack_from("<i", rd.files[name], at)[0]
+        changed = [(t, rw, fd) for t, rw, fd in (("club", others[4], "comp_060"), ("stadium", 0, "city"))
+                   if value(mine, t, rw, fd) != value(old, t, rw, fd)]
+        if got != left or changed:
+            fail(f"fixed folder: faults {sorted(got)[:5]}, want {sorted(left)}; pair fields changed {changed}")
         else:
-            note(f"ok    fixed folder: no fault left, and the game's pair fields (club comp_060, stadium city) are -1")
+            note("ok    fixed folder: no fault left, and club comp_060 and stadium city are as they were")
     for folder in play_also:
         out_db = os.path.join(keep, "play-" + os.path.basename(folder.rstrip("/")), dgc.NAME)
         shutil.rmtree(os.path.dirname(out_db), ignore_errors=True)

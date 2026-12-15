@@ -814,9 +814,6 @@ static int parse_text(const unsigned char *text, size_t size, const char *file, 
             if (parse_record(&c, records->keys[i], &records->items[i], &out->records[out->record_count++]) == 0)
                 break;
     }
-    /* The note of the link type: the whole database check reads in it which link past the end of its table makes
-     * the game clear another field. */
-    out->link_note = str_copy(json_string(json_get(json_get(json_get(root, "types"), "link"), "note")));
     if (!c.failed)
         parse_tables(&c, out, json_get(root, "tables"));
     if (!c.failed)
@@ -876,7 +873,6 @@ void schema_free(schema *s) {
     for (int i = 0; i < s->table_id_count; i++)
         free(s->table_ids[i].formats);
     free(s->table_ids);
-    free(s->link_note);
     free_record(&s->index_header);
     free_record(&s->index_entry);
     free_record(&s->save_header);

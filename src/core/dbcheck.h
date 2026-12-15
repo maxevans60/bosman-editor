@@ -29,11 +29,9 @@ typedef struct {
     int fixable;
     long long fix;  /* the value the fix writes */
     char text[400]; /* what is wrong, for the player */
-    /* Where the fix writes: the file (an index of the files read), the byte, and a second field that the game's load
-     * clears with this one (the schema's link note), or file -1. */
-    int file, clear_file;
-    size_t at, clear_at;
-    char clear_what[96];
+    /* Where the fix writes: the file (an index of the files read) and the byte, or file -1. */
+    int file;
+    size_t at;
 } dbcheck_fault;
 
 typedef struct {
@@ -56,9 +54,11 @@ void dbcheck_print(FILE *out, const dbcheck_report *r, int tsv);
 /* The fix: writes the database in_folder with each fault that the fix mends mended to a new folder (out_folder, or
  * "<name> (fixed)" where edit_database puts "<name> (edited)"), with a note of the fixes, bosman_fixed.txt. The
  * database in_folder is never written. The new folder is checked before it takes its name: it must have no fault left
- * that the fix mends. Returns 0 with the folder in written and the faults of the new folder in left, 2 when there was
- * nothing to fix (no folder; left holds the faults of in_folder), or 1 with a message in err (no folder). */
-int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, FILE *log, char *written,
+ * that the fix mends. The list of fixes goes to log (each line after "# " when tsv). Returns 0 with the folder in
+ * written and the faults of the new folder in left, 2 when there was nothing to fix (no folder; left holds the faults
+ * of in_folder), 3 when the folder is written but cannot be checked again (the folder in written, a message in err,
+ * left empty), or 1 with a message in err (no folder). */
+int dbcheck_fix(const schema *s, const char *in_folder, const char *out_folder, FILE *log, int tsv, char *written,
                 size_t written_size, dbcheck_report *left, char *err, size_t err_size);
 
 #endif

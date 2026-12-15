@@ -244,9 +244,9 @@ The check reads every table through the game's `schema.json`, and every link tha
 | Kind | Fault | The fix |
 |---|---|---|
 | `index_count` | `index.dat` lists more records for a table than its file holds before the next table of the file or the end of the file, or fewer than none. The game stops loading there | Sets the count to the records the file holds |
-| `link` | A field that links to a row of another table holds a row past the end of that table, so it points to nothing | Sets the link to -1, no record. For `club.last_division` and `stadium.stadium_48` it also sets the field that the game clears with it (`club.comp_060`, `stadium.city`) to -1, as the game's load does |
+| `link` | A field that links to a row of another table holds a row past the end of that table, so it points to nothing | Sets the link to -1, no record. Other fields stay as they are |
 | `name_nation` | The nation of a name row is past the end of the nation table | Sets it to -1, no nation |
-| `index` | `index.dat` lists a file that is not in the folder, an offset outside its file, a table id twice, or a table id or format that the schema does not describe | None. Fix it by hand |
+| `index` | `index.dat` lists a file that is not in the folder, an offset outside its file, a table id twice, a table id or format that the schema does not describe, or no records for a table that records link into | None. Fix it by hand |
 | `index_header` | The header of `index.dat` lists more than 127 reserve nation competitions, more than its file holds, or manager rows outside 0 to 16 | None |
 | `id` | The id of a row is not its row number, in a table that other records link to (people, clubs, names and others). The game finds a row by its place | None |
 

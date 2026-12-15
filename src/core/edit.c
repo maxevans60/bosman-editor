@@ -1912,7 +1912,7 @@ static int db_out_place(const char *in, const char *out_folder, const char *word
 /* Writes the files as the new folder out. The folder is made under a temporary name beside the new one, checked there
  * (each file holds the bytes, then verify on the folder), and only then takes its name, which a file or folder of
  * that name refuses. A stop half way leaves no database under the new name. Returns 1, or 0 with a message in err. */
-static int db_out_write(const char *out, const db_out_file *files, int file_count,
+static int db_out_write(const char *out, const char *word, const db_out_file *files, int file_count,
                         int (*verify)(void *ctx, const char *folder, char *err, size_t err_size), void *ctx,
                         char *err, size_t err_size) {
     char why[256];
@@ -1936,8 +1936,10 @@ static int db_out_write(const char *out, const db_out_file *files, int file_coun
     int moved = move_folder_to_new_name(tmp, out);
     if (moved) {
         remove_db_folder(files, file_count, tmp);
-        snprintf(err, err_size, moved == 1 ? "%s is there already. Bosman Editor never writes over a file or a folder."
-                                           : "The new database cannot take the name %s.", out);
+        if (moved == 1)
+            snprintf(err, err_size, "%s is there already. Bosman Editor never writes over a file or a folder.", out);
+        else
+            snprintf(err, err_size, "The %s database cannot take the name %s.", word, out);
         free(tmp);
         return 0;
     }
@@ -1953,7 +1955,7 @@ int edit_write_db_folder(const char *in_folder, const char *out_folder, const ch
     if (!in)
         snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_folder);
     else if (db_out_place(in, out_folder, word, 0, &out, &place, &made_place, err, err_size) &&
-             db_out_write(out, files, count, verify, ctx, err, err_size)) {
+             db_out_write(out, word, files, count, verify, ctx, err, err_size)) {
         snprintf(written, written_size, "%s", out);
         ok = 1;
     }
@@ -2030,7 +2032,7 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         f->size = (size_t)snprintf((char *)f->data, n, "%s%s\nwith these changes:\n%s", head, in,
                                    w.text ? w.text : "");
     }
-    if (!db_out_write(out, files, file_count, check_db_written, &w, err, err_size))
+    if (!db_out_write(out, "edited", files, file_count, check_db_written, &w, err, err_size))
         goto done;
     if (log && w.text)
         fputs(w.text, log);

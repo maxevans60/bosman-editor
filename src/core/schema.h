@@ -111,7 +111,6 @@ typedef struct {
     int builtin; /* 1 when schema_load_builtin made it */
     int version;
     char *editor_version; /* optional key: the first app version that reads this schema version */
-    char *link_note;      /* the note of the type link, or NULL */
     int record_count;
     schema_record *records;
     int table_count;

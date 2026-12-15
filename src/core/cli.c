@@ -824,18 +824,24 @@ static int cli_run(int argc, char **argv) {
                 dbcheck_report_free(&r);
             }
         } else {
-            int fixed = dbcheck_fix(&s, fix_db, out_path, stdout, written, sizeof written, &r, why, sizeof why);
+            int tsv = format == DUMP_TSV;
+            const char *hash = tsv ? "# " : "";
+            int fixed = dbcheck_fix(&s, fix_db, out_path, stdout, tsv, written, sizeof written, &r, why, sizeof why);
             if (fixed == 1) {
                 fprintf(stderr, "%s\nNo folder was written.\n", why);
                 code = 1;
+            } else if (fixed == 3) {
+                printf("%sFixed database written to %s\n", hash, written);
+                fprintf(stderr, "The new folder cannot be checked again: %s\n", why);
+                code = 1;
             } else {
                 if (fixed == 2)
-                    printf("Nothing to fix: the database has no fault that --fix-database mends. No folder was "
-                           "written.\n");
+                    printf("%sNothing to fix: the database has no fault that --fix-database mends. No folder was "
+                           "written.\n", hash);
                 else
-                    printf("Fixed database written to %s\n", written);
+                    printf("%sFixed database written to %s\n", hash, written);
                 if (r.count) {
-                    printf(fixed == 2 ? "Faults to fix by hand:\n" : "Faults of the new folder, to fix by hand:\n");
+                    printf("%s%s", hash, fixed == 2 ? "Faults to fix by hand:\n" : "Faults of the new folder, to fix by hand:\n");
                     dbcheck_print(stdout, &r, format == DUMP_TSV);
                 }
                 code = r.count ? 3 : 0;
