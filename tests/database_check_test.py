@@ -183,7 +183,7 @@ def tests(app, schema_path, schema, work):
     # (no record links to staff history, and the Update Team data has such rows).
     d.set("staff", 1, "id", 5)
     d.set("staff_history", 0, "id", 77)
-    # Names: a nation id past the nations, a used name with the count 0, an unused name with the count 0.
+    # Names: a nation id past the nations, a used name with the count 0 (a note), an unused name with the count 0.
     d.set("first_name", 1, "nation_id", 3)
     d.set("second_name", 0, "nation_id", -2)
     d.set("second_name", 0, "count", 0)
@@ -210,7 +210,6 @@ def tests(app, schema_path, schema, work):
         ("link", "stadium", 0, "stadium_48", 9, "-1"),
         ("id", "staff", 1, "id", 5, "-"),
         ("name_nation", "first_name", 1, "nation_id", 3, "-1"),
-        ("name_count", "second_name", 0, "count", 0, "-"),
     }
     for w in sorted(want):
         check(f"planted: reports {w[0]} {w[1]} {w[2]} {w[3]}", w in got, [g for g in got if g[1] == w[1]])
@@ -218,6 +217,10 @@ def tests(app, schema_path, schema, work):
     check("planted: no other fault (negative ids, staff history ids, spare records, gaps, unused names)",
           not extra, extra)
     check("planted: each fault once", len(got) == len(set(got)), got)
+    # A used name with the count 0 is a note, not a fault: the count is the weight of the game's random name picks.
+    check("planted: a note on the used name with the count 0",
+          any(ln.startswith("note\t1 second_name rows") and "row 0" in ln for ln in out.splitlines()), out)
+    check("planted: no note on the unused name with the count 0", "common_name rows" not in out, out)
     check("planted: summary counts", f"# {len(want)} faults" in out, out.splitlines()[-3:])
     code, text, err = run(app, "--schema", schema_path, "--check-database", db)
     check("planted: text report names each fault", code == 3 and text.count("\n") >= len(want), text)

@@ -13,8 +13,9 @@
  *   no record) and to the app, so it is no fault, -1 or not.
  * - the id of a row that is not its row, in a table that some record links to (the game finds a row by its place).
  *   A table that nothing links to (staff history, competition history) may hold other ids: the Update Team data does.
- * - a name row with the count 0 that a person uses. The count is not the number of people with the name (it is in
- *   about half of the 3.9.68 names), so only 0 for a name in use is a fault.
+ * A name row with the count 0 that a person uses gets a note: the count is the weight of the game's random picks of
+ * names (it is the number of people with the name in only about half of the 3.9.68 names), so 0 only means the game
+ * never picks the name for a new person.
  * The fix mends the index counts (to the records the file holds) and the links that point to nothing (to -1, and the
  * field that the game's load clears with it, from the schema's link note), and nothing else.
  *
@@ -526,7 +527,7 @@ static int clear_pairs(const schema *s, clear_pair *out, int max) {
     return n;
 }
 
-/* Every link of every readable table, the own ids and the name counts. */
+/* Every link of every readable table, the own ids, and a note on the name counts. */
 static void check_links(check *c) {
     const schema *s = c->s;
     clear_pair pairs[8];
@@ -636,24 +637,27 @@ static void check_links(check *c) {
                      "must be its row.", s->tables[t].name, row, value, s->tables[t].name);
         }
     }
-    /* Name counts. */
+    /* Name counts: the game picks names at random with the count as the weight (0x539b90, 0x53a0e0), so a used name
+     * with the count 0 is only never picked for a new person. A note, not a fault. */
     const schema_field *count = name_record ? schema_find_field(name_record, "count") : NULL;
     for (int t = 0; t < s->table_count && count && !c->failed; t++) {
         const table_view *v = &c->tables[t];
         if (!used[t])
             continue;
+        long zero = 0, first = -1;
         for (long row = 0; row < v->rows; row++) {
             int file_no;
             size_t at;
             const unsigned char *rec = row_at(c, v, row, &file_no, &at);
             long long n = count->size == 1 ? rec[count->offset] : s32_at(rec + count->offset);
-            if (n != 0 || !used[t][row])
-                continue;
-            dbcheck_fault *fl = add_fault(c, DBF_NAME_COUNT, s->tables[t].name, row, "count", n);
-            if (!fl)
-                break;
-            snprintf(fl->text, sizeof fl->text, "%s %ld has the count 0, and a person has the name.",
-                     s->tables[t].name, row);
+            if (n == 0 && used[t][row] && !zero++)
+                first = row;
+        }
+        if (zero) {
+            snprintf(text, sizeof text, "%ld %s rows that people use have the count 0 (the first is row %ld). The game "
+                     "uses the count as the weight of its random picks of names, so it never picks these names for a "
+                     "new person. That is no fault.", zero, s->tables[t].name, first);
+            add_note(c, text);
         }
     }
     for (int t = 0; t < s->table_count; t++)
@@ -720,8 +724,7 @@ void dbcheck_report_free(dbcheck_report *r) {
     memset(r, 0, sizeof *r);
 }
 
-static const char *const KIND_NAMES[DBF_KINDS] = {"index", "index_count", "index_header", "link", "id", "name_nation",
-                                                  "name_count"};
+static const char *const KIND_NAMES[DBF_KINDS] = {"index", "index_count", "index_header", "link", "id", "name_nation"};
 
 void dbcheck_print(FILE *out, const dbcheck_report *r, int tsv) {
     for (int i = 0; i < r->note_count; i++)

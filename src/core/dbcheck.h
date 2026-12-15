@@ -17,7 +17,6 @@ enum {
     DBF_LINK,         /* a link that points past the rows of its table */
     DBF_ID,           /* the id of a row that other records link to is not its row */
     DBF_NAME_NATION,  /* the nation id of a name row points past the nations */
-    DBF_NAME_COUNT,   /* a name row that a person uses has the count 0 */
     DBF_KINDS
 };
 

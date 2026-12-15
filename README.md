@@ -249,14 +249,13 @@ The check reads every table through the game's `schema.json`, and every link tha
 | `index` | `index.dat` lists a file that is not in the folder, an offset outside its file, a table id twice, or a table id or format that the schema does not describe | None. Fix it by hand |
 | `index_header` | The header of `index.dat` lists more than 127 reserve nation competitions, more than its file holds, or manager rows outside 0 to 16 | None |
 | `id` | The id of a row is not its row number, in a table that other records link to (people, clubs, names and others). The game finds a row by its place | None |
-| `name_count` | A name row that a person uses has the count 0 | None |
 
 These are not faults, and the check does not list them:
 
 - A link of -1 or any other number below 0. The game reads each of them as no record.
 - More records in a file than `index.dat` lists, part of a record at the end of a file, or bytes between two tables of one file. The game reads only the records that `index.dat` lists.
 - An id that is not its row in a table that no record links to, for example the career history (`staff_history`) of the Update Team databases.
-- A name count that is not the number of people with the name. The game uses the count for its random picks of names, and the original data does not keep the two the same.
+- A name count that is not the number of people with the name, or a count of 0. The game uses the count as the weight of its random picks of names for new people, so a name with the count 0 is never picked. The original data does not keep the count equal to the number of people with the name. A note gives the number of names that people use and that have the count 0.
 
 The original 3.9.68 data has 329 faults of its own: non-player records whose first staff link points past the staff table. The game's load reads each of them as no record. The Update Team databases have some of the same faults.
 

@@ -11,10 +11,11 @@ databases to check (the game's season databases, Update Team databases). Then:
       fault (each link past its table, each own id of a linked table that is not its row, each used name with the
       count 0, each count past its file), and finds no other kind of fault in real data
     - planted: a copy of the Data folder gets a fault of each kind the fix mends, in tables a new game with England
-      loads, and one it does not mend (a used name with the count 0). The check reports each planted fault and the
-      faults of the data itself, and nothing else
+      loads, and a used name with the count 0, which is no fault (the count is the weight of the game's random name
+      picks). The check reports each planted fault and the faults of the data itself, nothing else, and a note on the
+      name
     - fix: --fix-database writes a new folder; the planted folder is unchanged byte for byte; the new folder has the
-      mended values and only the fault to fix by hand
+      mended values and no fault
     - game: the fixed folder is copied to Databases of a new user folder, settings.txt says database = folder:<name>,
       and the game starts a new game on it (England, Arsenal) and plays at RECOMP_TURBO=6 with RECOMP_CHECKS=1 to 1
       July 2002 and saves: no box, exit 0, a save, no check line. The planted folder before the fix is played too, for
@@ -163,13 +164,14 @@ class Reader:
                 v = struct.unpack_from("<i", data, at + idf["offset"])[0]
                 if v != row:
                     self.faults.add(("id", table, row, "id", v, "-"))
+        self.zero_names = {}
         for table, rows in used.items():
             if table not in self.tables:
                 continue
             cf = next(f for f in self.tables[table][0]["fields"] if f["name"] == "count")
-            for row, _, data, at in self.each(table):
-                if data[at + cf["offset"]] == 0 and row in rows:
-                    self.faults.add(("name_count", table, row, "count", 0, "-"))
+            n = sum(1 for row, _, data, at in self.each(table) if data[at + cf["offset"]] == 0 and row in rows)
+            if n:
+                self.zero_names[table] = n
         if self.managers < 0 or self.managers > 16:
             self.faults.add(("index_header", s["database"]["index_file"], -1, "manager_rows", self.managers, "-"))
         return self.faults
@@ -298,7 +300,7 @@ def main(argv):
     sn = struct.unpack_from("<i", files[sn_file], sn_at)[0]
     cfile, cat = r.where("second_name", sn, "count")
     files[cfile][cat] = 0
-    want_planted.add(("name_count", "second_name", sn, "count", 0, "-"))
+    zero_before = r.zero_names.get("second_name", 0)
     # The officials list 50 more records than their file holds.
     off = next(e for e in r.entries if e["table"] == "official")
     struct.pack_into("<i", files[next(n for n in files if n.lower() == "index.dat")], off["count_at"],
@@ -310,12 +312,15 @@ def main(argv):
     rc, got, out, err = report(app, planted)
     with open(os.path.join(keep, "report-planted.tsv"), "w") as f:
         f.write(out + err)
+    zero_note = f"note\t{zero_before + 1} second_name rows that people use have the count 0"
+    if zero_note not in out:
+        fail(f"planted: no note on the used second name with the count 0 ({zero_note!r})")
     if rc != 3 or got != want_planted:
         fail(f"planted: exit {rc}, {len(want_planted - got)} planted or data faults not reported "
              f"({sorted(want_planted - got)[:4]}), {len(got - want_planted)} others ({sorted(got - want_planted)[:4]})")
     else:
-        note(f"ok    planted: the check reports each of the {len(plan) + 2} planted faults and the "
-             f"{len(base)} faults of the data, and nothing else")
+        note(f"ok    planted: the check reports each of the {len(plan) + 1} planted faults and the "
+             f"{len(base)} faults of the data, and nothing else, and a note on the used name with the count 0")
 
     # The fix.
     planted_md5 = dgc.folder_md5(planted)
@@ -325,7 +330,7 @@ def main(argv):
     rc, out, err = app.run("--fix-database", planted, "--out", fixed)
     with open(os.path.join(keep, "fix.txt"), "w") as f:
         f.write(out + err)
-    if rc != 3 or not os.path.isdir(fixed):
+    if rc != 0 or not os.path.isdir(fixed):
         fail(f"fix: exit {rc}: {err.strip()[:300]}")
     else:
         note(f"ok    fix: wrote {fixed}, {sum(1 for ln in out.splitlines() if ' to ' in ln)} fixes in its note")
@@ -344,8 +349,7 @@ def main(argv):
         if got != left or cleared:
             fail(f"fixed folder: faults {sorted(got)[:5]}, want {sorted(left)}; pair fields not cleared {cleared}")
         else:
-            note(f"ok    fixed folder: only the fault to fix by hand is left {sorted(got)}, and the game's pair fields "
-                 f"(club comp_060, stadium city) are -1")
+            note(f"ok    fixed folder: no fault left, and the game's pair fields (club comp_060, stadium city) are -1")
     for folder in play_also:
         out_db = os.path.join(keep, "play-" + os.path.basename(folder.rstrip("/")), dgc.NAME)
         shutil.rmtree(os.path.dirname(out_db), ignore_errors=True)
