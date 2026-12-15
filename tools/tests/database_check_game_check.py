@@ -251,8 +251,8 @@ def main(argv):
     planted = os.path.join(keep, "planted", dgc.NAME)
     shutil.rmtree(os.path.dirname(planted), ignore_errors=True)
     shutil.copytree(data, planted, ignore=shutil.ignore_patterns("*.lng", "*.cfg", "*.ldb"))
-    base = Reader(schema, planted).check()
     r = Reader(schema, planted)
+    base = set(r.check())
     teams = app.search(data, "team", ("name", "nation"), "nation=England")
     first_national = dgc.club_rows(data)
     english = [c for c in sorted(teams) if c < first_national]
