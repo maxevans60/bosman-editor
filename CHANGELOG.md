@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- `--check-database <folder>` checks a whole database and lists every fault: `index.dat` counts past the end of their file, the index header, links that point past the end of their table, row ids that are not their row in tables that records link to, name nations past the end of the nation table and used names with the count 0. It changes nothing.
+- `--fix-database <folder>` writes a copy of the database to a new folder with the `index.dat` counts and the links that point to nothing mended, and lists the faults left to fix by hand. The database you give stays as it is.
+- The check reads the Update Team databases, which keep `staff.dat` in the form the game keeps in memory.
+
 ## 0.2.0
 
 This is the Edit beta. Edit mode changes a save or a database, in the window and on the command line, and writes the result to a new file or folder. The save or database you open stays as it is. Edits need Bosman Edition 0.8.4 or later.
