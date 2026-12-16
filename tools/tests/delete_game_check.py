@@ -4,13 +4,15 @@
 Usage:
     python3 tools/tests/delete_game_check.py <bosman-editor-cli> <schema.json with named records> <game program>
         <game folder> <game repo> --keep <folder> [--people 50] [--clubs 5] [--league-clubs 0]
-        [--club-name <English club>]... [--rules on|off] [--dry-run]
+        [--club-name <English club>]... [--rules on|off] [--language] [--dry-run]
 
 <game folder> holds the game's Data folder (3.9.68 data), which the app reads and never writes. The delete set, one run
 of the app into one new folder: --people people (players and non-players of English clubs, a few of Arsenal, the human
 club of the new game, and a few from anywhere) and --clubs clubs (English clubs, Arsenal left out, and clubs abroad),
 drawn with a fixed seed. --league-clubs makes that many of the English clubs clubs of a division the game plays, and each --club-name
-adds that English club. --rules off plays the base game (changing_rules = off in settings.txt).
+adds that English club. --rules off plays the base game (changing_rules = off in settings.txt). With needed_names in the schema, the delete of
+Southampton must be refused. --language adds an Italian new game on the folder, a save and a load of it in French
+(the .lng files in the rows of the folder, function language).
 Then:
     - the database the app read is unchanged byte for byte (md5 of each file)
     - the new folder equals the model of tests/delete_test.py byte for byte: each link to a deleted row is -1, each
@@ -71,6 +73,69 @@ def pick(app, data, people, clubs, rnd, league=0, named=()):
     return rows, club_set, words
 
 
+def needed_refusal(app, data, schema):
+    """With needed_names in the schema: the delete of Southampton, a name the game needs at load, is refused."""
+    import json
+    if "needed_names" not in json.load(open(schema)):
+        return None
+    row = next((r for r, v in app.search(data, "team", ("name",), "name=Southampton").items()
+                if v["name"] == "Southampton"), None)
+    if row is None:
+        return False, "Southampton is not in the database"
+    rc, out, err = app.run("--database", data, "--delete", "club", str(row), "--check")
+    return rc != 0 and "Southampton" in err and "index.cpp 5809" in err, err.strip()[:300]
+
+
+def language(program, game, repo, keep, db, data, club_rows):
+    """An Italian new game on the folder to the first news screen and a save, then a load of the save in French. The
+    game writes each .lng file again in the rows of the database when its counts differ (season_lng.c): the written
+    ita.lng club rows are those of Data/ita.lng with the deleted rows out (a row whose club name differs from eng.lng
+    in the data is left out, as lng_fit_run.py does), and the load in French finds its key records (no box
+    index.cpp 5809). Returns the problems."""
+    import struct
+    sys.path.insert(0, os.path.join(repo, "tests", "smoke"))
+    import lng_fit_run as lf  # noqa: E402  (the game's own .lng test)
+    work = os.path.join(keep, "language")
+    shutil.rmtree(work, ignore_errors=True)
+    ok = lf.setup_user(program, game, work, lf.ITALIAN, [("database", "folder:" + os.path.basename(db))], db)
+    err, problems = lf.play(program, game, work, lf.NEW_GAME + lf.SAVE_AS, {}) if ok else ("", ["no game.cfg"])
+    written = os.path.join(work, "user", "ita.lng")
+    if lf.FITTED not in err or not os.path.exists(written):
+        return problems + ["no written ita.lng"]
+    a, b = open(written, "rb").read(), open(os.path.join(data, "ita.lng"), "rb").read()
+    eng = open(os.path.join(data, "eng.lng"), "rb").read()
+    clubs = []
+    for name in ("club.dat", "nat_club.dat"):
+        raw = open(os.path.join(data, name), "rb").read()
+        clubs += [raw[i + 4:i + 55].split(b"\0")[0] for i in range(0, len(raw), 581)]
+    kept = [r for r in range(len(clubs)) if r not in set(club_rows)]
+    count = struct.unpack_from("<i", a, 0)[0]
+    if count != len(kept):
+        problems.append(f"the written ita.lng has {count} club rows, the folder {len(kept)}")
+    wrong = []
+    for new, old in enumerate(kept[:count]):
+        if clubs[old] != eng[32 + old * 0x4f:32 + old * 0x4f + 51].split(b"\0")[0]:
+            continue
+        if a[32 + new * 0x4f:32 + (new + 1) * 0x4f] != b[32 + old * 0x4f:32 + (old + 1) * 0x4f]:
+            wrong.append((new, old))
+    if wrong:
+        problems.append(f"{len(wrong)} club rows of the written ita.lng are not the Data/ita.lng row of their club, "
+                        f"first {wrong[:3]}")
+    user = os.path.join(work, "user")
+    if not os.path.exists(os.path.join(user, lf.SAVE + ".sav")):
+        return problems + ["no save"]
+    for n in os.listdir(user):
+        if n.lower().endswith(".lng"):
+            os.remove(os.path.join(user, n))      # the load must bring them back from the save
+    with open(os.path.join(user, "game.cfg"), "r+b") as f:
+        f.seek(8)
+        f.write(lf.FRENCH.to_bytes(4, "little"))
+    err, more = lf.play(program, game, work, lf.LOAD, {})
+    if not os.path.exists(os.path.join(user, "fra.lng")):
+        more.append("no fra.lng from the save")
+    return problems + more
+
+
 def main(argv):
     keep = dgc.arg(argv, "--keep")
     people = int(dgc.arg(argv, "--people", "50"))
@@ -80,6 +145,9 @@ def main(argv):
     while "--club-name" in argv:
         named.append(dgc.arg(argv, "--club-name"))
     rules = dgc.arg(argv, "--rules", "on")
+    lang = "--language" in argv
+    if lang:
+        argv.remove("--language")
     settings = "changing_rules = off\n" if rules == "off" else ""
     dry = "--dry-run" in argv
     if dry:
@@ -153,6 +221,13 @@ def main(argv):
         fail(f"the check finds faults the database did not have: {added}")
     else:
         note(f"ok    the whole database check finds no fault the database did not have ({faults1})")
+    refused = needed_refusal(app, data, schema)
+    if refused is None:
+        note("info  the schema has no needed_names, so the refusal of Southampton is not checked")
+    elif refused[0]:
+        note(f"ok    needed_names: the delete of Southampton is refused: {refused[1][:160]}")
+    else:
+        fail(f"needed_names: the delete of Southampton is not refused: {refused[1]}")
     if dry or fails:
         return finish(keep, lines, fails, dry)
 
@@ -191,6 +266,13 @@ def main(argv):
         else:
             note(f"ok    season: the new game played to 1 July 2002 at turbo 6 with the daily checks on in {took:.0f} s, "
                  f"with no box and no check line, and saved")
+    if lang:
+        problems = language(program, game, repo, keep, db, data, club_rows)
+        if problems:
+            fail(f"language: {problems[:4]}")
+        else:
+            note("ok    language: an Italian new game on the folder wrote ita.lng in the folder's rows (each kept club "
+                 "has its own Data/ita.lng row), saved, and the save loads in French with no box")
     return finish(keep, lines, fails, dry)
 
 

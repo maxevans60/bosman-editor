@@ -10,6 +10,7 @@
 
 #include "files.h"
 #include "json.h"
+#include "sha256.h"
 #include "squash.h"
 #include "version.h"
 
@@ -297,6 +298,108 @@ static void parse_named(schema *s, const json_value *named) {
         if (r && r->size == t->database_record->size)
             t->named_record = r;
     }
+}
+
+/* needed_names: reasons and, for each table, its entries. A part the app cannot read sets needed_bad, so that a delete
+ * is refused rather than made without the list. */
+static void parse_needed(schema *s, const json_value *needed) {
+    if (!needed)
+        return;
+    s->has_needed = 1;
+    const json_value *reasons = json_get(needed, "reasons"), *tables = json_get(needed, "tables");
+    if (needed->kind != JSON_OBJECT || !reasons || reasons->kind != JSON_OBJECT || !tables ||
+        tables->kind != JSON_OBJECT) {
+        s->needed_bad = 1;
+        return;
+    }
+    s->reason_codes = calloc(reasons->count + 1, sizeof *s->reason_codes);
+    s->reason_texts = calloc(reasons->count + 1, sizeof *s->reason_texts);
+    s->needed_tables = calloc(tables->count + 1, sizeof *s->needed_tables);
+    if (!s->reason_codes || !s->reason_texts || !s->needed_tables) {
+        s->needed_bad = 1;
+        return;
+    }
+    for (size_t i = 0; i < reasons->count; i++) {
+        const char *text = json_string(&reasons->items[i]);
+        if (!text) {
+            s->needed_bad = 1;
+            continue;
+        }
+        s->reason_codes[s->reason_count] = str_copy(reasons->keys[i]);
+        s->reason_texts[s->reason_count] = str_copy(text);
+        if (!s->reason_codes[s->reason_count] || !s->reason_texts[s->reason_count]) {
+            s->needed_bad = 1;
+            continue;
+        }
+        s->reason_count++;
+    }
+    for (size_t i = 0; i < tables->count; i++) {
+        const json_value *list = &tables->items[i];
+        schema_needed_table *nt = &s->needed_tables[s->needed_table_count];
+        nt->table = schema_find_table(s, tables->keys[i]);
+        if (!nt->table || list->kind != JSON_ARRAY) {
+            s->needed_bad |= !nt->table ? 0 : 1; /* a table this app does not know is not one it changes */
+            continue;
+        }
+        s->needed_table_count++;
+        nt->entries = calloc(list->count + 1, sizeof *nt->entries);
+        if (!nt->entries) {
+            s->needed_bad = 1;
+            continue;
+        }
+        for (size_t k = 0; k < list->count; k++) {
+            const json_value *e = &list->items[k];
+            const json_value *names = json_get(e, "names"), *why = json_get(e, "why");
+            if (e->kind != JSON_OBJECT || !names || names->kind != JSON_ARRAY || names->count == 0 || !why ||
+                why->kind != JSON_ARRAY) {
+                s->needed_bad = 1;
+                continue;
+            }
+            schema_needed *n = &nt->entries[nt->count++];
+            n->key = str_copy(json_string(json_get(e, "key")));
+            n->names = calloc(names->count, sizeof *n->names);
+            n->why = calloc(why->count + 1, sizeof *n->why);
+            if (!n->names || !n->why) {
+                s->needed_bad = 1;
+                continue;
+            }
+            for (size_t j = 0; j < names->count; j++) {
+                const char *h = json_string(&names->items[j]);
+                if (!h || strlen(h) != 16 || strspn(h, "0123456789abcdef") != 16) {
+                    s->needed_bad = 1;
+                    continue;
+                }
+                memcpy(n->names[n->name_count++], h, 17);
+            }
+            for (size_t j = 0; j < why->count; j++) {
+                const char *w = json_string(&why->items[j]);
+                if (!w || !schema_needed_reason(s, w)) {
+                    s->needed_bad = 1; /* a reason the app cannot quote */
+                    continue;
+                }
+                n->why[n->why_count++] = str_copy(w);
+            }
+        }
+    }
+}
+
+void schema_needed_hash(const unsigned char *name, size_t size, char out[17]) {
+    unsigned char folded[256], digest[32];
+    size_t n = 0;
+    while (n < size && n < sizeof folded && name[n]) {
+        folded[n] = name[n] >= 'A' && name[n] <= 'Z' ? (unsigned char)(name[n] + 32) : name[n];
+        n++;
+    }
+    sha256(folded, n, digest);
+    for (int i = 0; i < 8; i++)
+        snprintf(out + 2 * i, 3, "%02x", digest[i]);
+}
+
+const char *schema_needed_reason(const schema *s, const char *code) {
+    for (int i = 0; i < s->reason_count; i++)
+        if (strcmp(s->reason_codes[i], code) == 0)
+            return s->reason_texts[i];
+    return NULL;
 }
 
 static int parse_tables(ctx *c, schema *s, const json_value *tables) {
@@ -836,6 +939,8 @@ static int parse_text(const unsigned char *text, size_t size, const char *file, 
     if (!c.failed)
         parse_named(out, json_get(root, "named_records"));
     if (!c.failed)
+        parse_needed(out, json_get(root, "needed_names"));
+    if (!c.failed)
         parse_database(&c, out, json_get(root, "database"));
     if (!c.failed)
         parse_save(&c, out, json_get(root, "save"));
@@ -906,6 +1011,24 @@ void schema_free(schema *s) {
     free(s->mark_part);
     free_record(&s->mark_record);
     free(s->edited_part);
+    for (int i = 0; i < s->needed_table_count; i++) {
+        for (int k = 0; k < s->needed_tables[i].count; k++) {
+            schema_needed *n = &s->needed_tables[i].entries[k];
+            free(n->key);
+            free(n->names);
+            for (int j = 0; j < n->why_count; j++)
+                free(n->why[j]);
+            free(n->why);
+        }
+        free(s->needed_tables[i].entries);
+    }
+    free(s->needed_tables);
+    for (int i = 0; i < s->reason_count; i++) {
+        free(s->reason_codes[i]);
+        free(s->reason_texts[i]);
+    }
+    free(s->reason_codes);
+    free(s->reason_texts);
     free_record(&s->edited_record);
     memset(s, 0, sizeof *s);
 }

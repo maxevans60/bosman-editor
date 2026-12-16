@@ -414,6 +414,78 @@ static int take_histories(work *w) {
     return 1;
 }
 
+/* needed_names (game slice G8): the game finds some records by name, and the load gives the box index.cpp 5809, or
+ * its code fails, when no row has one of the names of an entry. A delete that leaves an entry with no row of its
+ * names is refused, for the whole batch. A schema with no needed_names (a game before G8) cannot tell: a note says so
+ * when a table of the list loses a row. Returns 1, or 0 with the refusal in err. */
+static int needed_names(work *w, char *err, size_t err_size) {
+    const schema *s = w->s;
+    int club = table_no(s, schema_find_table(s, "club"));
+    if (!s->has_needed) {
+        if (club >= 0 && w->tables[club].gone_count)
+            say(w, "Note: the schema has no needed_names (a game before the one that lists them), so the app cannot "
+                "tell whether the game needs a deleted club's name to load\n");
+        return 1;
+    }
+    int any = 0;
+    for (int t = 0; t < s->table_count; t++)
+        any |= w->tables[t].gone_count > 0;
+    if (any && s->needed_bad) {
+        snprintf(err, err_size, "The schema's needed_names cannot be read, so the app cannot tell whether the game "
+                 "needs a deleted row's name. It deletes nothing.");
+        return 0;
+    }
+    for (int i = 0; i < s->needed_table_count; i++) {
+        const schema_needed_table *nt = &s->needed_tables[i];
+        int t = table_no(s, nt->table);
+        dtable *v = t >= 0 ? &w->tables[t] : NULL;
+        if (!v || !v->gone_count)
+            continue;
+        const schema_field *name = v->record ? schema_find_field(v->record, "name") : NULL;
+        if (!name || name->type != FIELD_TEXT) {
+            snprintf(err, err_size, "The schema's needed_names cannot be read for %s, so the app cannot tell whether "
+                     "the game needs a deleted row's name. It deletes nothing.", nt->table->name);
+            return 0;
+        }
+        char (*hash)[17] = malloc(((size_t)v->rows + 1) * sizeof *hash);
+        if (!hash) {
+            w->failed = 1;
+            snprintf(err, err_size, "Out of memory.");
+            return 0;
+        }
+        for (long r = 0; r < v->rows; r++)
+            schema_needed_hash(row_at(w, v, r) + name->offset, (size_t)name->size, hash[r]);
+        for (int k = 0; k < nt->count; k++) {
+            const schema_needed *n = &nt->entries[k];
+            long hit = -1, kept = 0;
+            for (long r = 0; r < v->rows && !kept; r++)
+                for (int j = 0; j < n->name_count; j++)
+                    if (strcmp(hash[r], n->names[j]) == 0) {
+                        if (!v->gone[r])
+                            kept = 1;
+                        else if (hit < 0)
+                            hit = r;
+                        break;
+                    }
+            if (hit < 0 || kept)
+                continue;
+            char text[200];
+            text_to_utf8(row_at(w, v, hit) + name->offset, (size_t)name->size, text, sizeof text, 0);
+            int at = snprintf(err, err_size, "%s (%s row %ld) cannot be deleted: the game finds a record by its name "
+                              "(key %s), and no other row has the name.", text, nt->table->name, hit,
+                              n->key ? n->key : "?");
+            for (int j = 0; j < n->why_count && at > 0 && (size_t)at < err_size; j++) {
+                const char *why = schema_needed_reason(s, n->why[j]);
+                at += snprintf(err + at, err_size - (size_t)at, " %s", why ? why : n->why[j]);
+            }
+            free(hash);
+            return 0;
+        }
+        free(hash);
+    }
+    return 1;
+}
+
 /* Each name of a deleted person loses one from its count (not below 0); a blank name keeps its count (Q683). */
 static void names_down(work *w) {
     const schema *s = w->s;
@@ -688,6 +760,8 @@ int delete_database(const schema *s, const char *in_folder, const char *out_fold
         snprintf(err, err_size, "Out of memory.");
         goto done;
     }
+    if (!needed_names(&w, err, err_size))
+        goto done;
     {
         dtable *staff = table_called(&w, "staff"), *club = table_called(&w, "club");
         dtable *hist = table_called(&w, "staff_history");

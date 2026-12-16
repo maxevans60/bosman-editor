@@ -141,6 +141,10 @@ def make(sc, folder, seed=7, reserve=0):
                 pl, np_ = PEOPLE[row]
                 struct.pack_into("<i", d, at + fld(rec, "player")["offset"], pl)
                 struct.pack_into("<i", d, at + fld(rec, "non_player")["offset"], np_)
+            if t == "club":
+                b = f"Club {row}".encode()
+                o = fld(rec, "name")["offset"]
+                d[at + o:at + o + len(b)] = b
             if rec is sc.j["records"]["name"]:
                 text = "" if r == 0 else f"{t} {row}"
                 b = text.encode()
@@ -459,12 +463,12 @@ def tests(app, schema_path, sc, work, old_schema):
     d = Db(sc, odd)
     ix = d.files[sc.db["index_file"]]
     empty = next(e for e in d.entries if e["count"] == 0 and e["tid"] == 8)
-    struct.pack_into("<i", ix, empty["at"] + sc.ef["table_id"], 22)
+    struct.pack_into("<i", ix, empty["at"] + sc.ef["table_id"], 23)
     struct.pack_into("<i", ix, empty["at"] + sc.ef["count"], 1)
     open(os.path.join(odd, sc.db["index_file"]), "wb").write(ix)
     rc, o, e = run(app, "--schema", schema_path, "--database", odd, "--delete", "staff", "1", "--out",
                    os.path.join(work, "odd-out"))
-    check("refused: a table id the schema does not describe", rc != 0 and "22" in e and
+    check("refused: a table id the schema does not describe", rc != 0 and "23" in e and
           not os.path.exists(os.path.join(work, "odd-out")), o + e)
 
     # The schema of game 0.8.4 has no named records: the award links are bytes it does not know, so they stay.
@@ -477,6 +481,83 @@ def tests(app, schema_path, sc, work, old_schema):
             check("schema 0.8.4: the award winner link stays as it was (the schema does not name it)",
                   got.get("staff_comp_history", 2, "winner") == 3)
             check("schema 0.8.4: the squad place is no one", got.get("club", 1, "squad", 2) == -1)
+
+
+def name_hash(text):
+    """The hash of needed_names: SHA-256 of the windows-1252 bytes with only A to Z folded to a to z, 16 hex digits."""
+    return hashlib.sha256(bytes(c + 32 if 65 <= c <= 90 else c for c in text.encode("cp1252"))).hexdigest()[:16]
+
+
+def needed(app, schema_path, sc, work):
+    """needed_names (game slice G8): a club whose name the game needs is refused when no row that stays has one of the
+    names of its entry. A made-up schema lists made-up club names; the real one lists Southampton."""
+    j = json.loads(json.dumps(sc.j))
+    check("the schema lists Southampton and not Grimsby Town in needed_names",
+          any(name_hash("Southampton") in e["names"] for e in j["needed_names"]["tables"]["club"]) and
+          not any(name_hash("Grimsby Town") in e["names"] for e in j["needed_names"]["tables"]["club"]))
+    j["needed_names"]["tables"]["club"] = [
+        {"key": "0x1", "names": [name_hash("club 1")], "why": ["load"]},             # one name, folded case
+        {"key": "0x2", "names": [name_hash("Club 2"), name_hash("Club 4")], "why": ["load", "code"]},
+        {"key": "0x3", "names": [name_hash("Club 6")], "why": ["load"]}]          # a national team
+    path = os.path.join(work, "schema-needed.json")
+    json.dump(j, open(path, "w"))
+    src = os.path.join(work, "Databases", "Needed")
+    make(sc, src)
+    before = folder_md5(src)
+    reasons = j["needed_names"]["reasons"]
+    for clubs, ok, why in (([1], False, "club 1, the one name of its entry"),
+                           ([2], True, "club 2, club 4 has the other name of its entry"),
+                           ([4, 2], False, "clubs 2 and 4 together, no name of the entry left"),
+                           ([3], True, "club 3, in no entry"),
+                           ([0, 3, 5], True, "clubs in no entry"),
+                           ([1, 0], False, "club 1 in a batch")):
+        out = os.path.join(work, "needed-out")
+        shutil.rmtree(out, ignore_errors=True)
+        args = []
+        for c in clubs:
+            args += ["--delete", "club", str(c)]
+        rc, o, e = run(app, "--schema", path, "--database", src, *args, "--out", out)
+        if ok:
+            check(f"needed names: {why}: deleted", rc == 0 and os.path.isdir(out), o + e)
+        else:
+            named = "Club 1" if 1 in clubs else "Club 2"
+            check(f"needed names: {why}: refused, names the club and the reason, writes nothing",
+                  rc != 0 and named in e and reasons["load"] in e and not os.path.exists(out), f"exit {rc} {o} {e}")
+    rc, o, e = run(app, "--schema", path, "--database", src, "--delete", "club", "2", "--delete", "club", "4",
+                   "--check")
+    check("needed names: --check refuses too, with the reasons of both codes",
+          rc != 0 and reasons["load"] in e and reasons["code"] in e, o + e)
+    check("needed names: the database is unchanged byte for byte", folder_md5(src) == before)
+    # A needed_names the app cannot read refuses every delete, also of a table it does not list (review G8).
+    good = j["needed_names"]
+    for bad, why in (({**good, "reasons": list(good["reasons"].values())}, "reasons is an array"),
+                     ({**good, "tables": {"club": {"a": 1}}}, "the club list is an object"),
+                     ({**good, "tables": {"club": [{"key": "0x1", "names": [name_hash("club 1")], "why": [5]}]}},
+                      "a reason that is not text"),
+                     ({**good, "tables": {"club": [{"key": "0x1", "names": [name_hash("club 1")], "why": ["zzz"]}]}},
+                      "an unknown reason code")):
+        j["needed_names"] = bad
+        path3 = os.path.join(work, "schema-bad-needed.json")
+        json.dump(j, open(path3, "w"))
+        for kind, row in (("club", "1"), ("staff", "1")):
+            out = os.path.join(work, "bad-needed-out")
+            shutil.rmtree(out, ignore_errors=True)
+            rc, o, e = run(app, "--schema", path3, "--database", src, "--delete", kind, row, "--out", out)
+            check(f"needed names cannot be read ({why}): {kind} {row} refused, nothing written",
+                  rc != 0 and "needed_names cannot be read" in e and not os.path.exists(out), f"exit {rc} {o} {e}")
+    j["needed_names"] = good
+    # A schema with no needed_names (a game before G8): the delete goes on, with a note that it cannot know.
+    del j["needed_names"]
+    path2 = os.path.join(work, "schema-no-needed.json")
+    json.dump(j, open(path2, "w"))
+    out = os.path.join(work, "no-needed-out")
+    rc, o, e = run(app, "--schema", path2, "--database", src, "--delete", "club", "1", "--out", out)
+    check("no needed_names in the schema: club 1 deletes, with a note", rc == 0 and os.path.isdir(out) and
+          "needed_names" in o + e, o + e)
+    # A people-only delete needs no note.
+    out = os.path.join(work, "no-needed-staff")
+    rc, o, e = run(app, "--schema", path2, "--database", src, "--delete", "staff", "1", "--out", out)
+    check("no needed_names, a person only: no note", rc == 0 and "needed_names" not in o + e, o + e)
 
 
 def other_seed(app, schema_path, sc, work):
@@ -509,6 +590,7 @@ def main(argv):
     try:
         tests(app, schema_path, sc, work, old_schema)
         other_seed(app, schema_path, sc, work)
+        needed(app, schema_path, sc, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("PASS" if not failures else f"FAIL: {len(failures)} checks")
