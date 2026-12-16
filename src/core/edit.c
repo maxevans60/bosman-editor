@@ -1012,7 +1012,7 @@ static int apply_move(work *w, const move_fields *m, const edit_move *mv, const 
     for (int k = 0; k < m->c_squad->count; k++)
         if (link_at(trec, m->c_squad, k) == (int32_t)mv->staff) {
             snprintf(err, err_size, "%s holds %s in its squad already (place %d). The move would put him in one squad "
-                     "twice, which stops the game at the next match with the match_man..cpp 1225 box.", to, who,
+                     "twice, which stops the game with an error box at the next match.", to, who,
                      k + 1);
             return 0;
         }

@@ -224,6 +224,9 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     add_test(NAME create COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/create_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    # Every text a user sees has no game address and no source file line (Max, slice 7).
+    add_test(NAME refusal_text COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/refusal_text_test.py
+             ${CMAKE_SOURCE_DIR}/src/core ${CMAKE_SOURCE_DIR}/src/ui)
     # The delete of people and clubs (full editor slice 3, Q671): --delete on a made-up database, against the test's
     # own model of the delete, through the schema with named records (game main after G1) and the 0.8.4 one.
     add_test(NAME delete COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/delete_test.py

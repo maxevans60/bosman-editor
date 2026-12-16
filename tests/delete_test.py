@@ -505,6 +505,7 @@ def needed(app, schema_path, sc, work):
     make(sc, src)
     before = folder_md5(src)
     reasons = j["needed_names"]["reasons"]
+    plain = lambda text: "0x" not in text and ".cpp" not in text
     for clubs, ok, why in (([1], False, "club 1, the one name of its entry"),
                            ([2], True, "club 2, club 4 has the other name of its entry"),
                            ([4, 2], False, "clubs 2 and 4 together, no name of the entry left"),
@@ -522,11 +523,13 @@ def needed(app, schema_path, sc, work):
         else:
             named = "Club 1" if 1 in clubs else "Club 2"
             check(f"needed names: {why}: refused, names the club and the reason, writes nothing",
-                  rc != 0 and named in e and reasons["load"] in e and not os.path.exists(out), f"exit {rc} {o} {e}")
+                  rc != 0 and f"{named} cannot be deleted. The game looks up this club by its name when it loads" in e and
+                  plain(e) and not os.path.exists(out), f"exit {rc} {o} {e}")
     rc, o, e = run(app, "--schema", path, "--database", src, "--delete", "club", "2", "--delete", "club", "4",
                    "--check")
-    check("needed names: --check refuses too, with the reasons of both codes",
-          rc != 0 and reasons["load"] in e and reasons["code"] in e, o + e)
+    check("needed names: --check refuses too, in plain words with no key and no source line",
+          rc != 0 and "Club 2 cannot be deleted" in e and "give its name to another club first" in e and plain(e) and
+          reasons["load"] not in e and "0x2" not in e, o + e)
     check("needed names: the database is unchanged byte for byte", folder_md5(src) == before)
     # A needed_names the app cannot read refuses every delete, also of a table it does not list (review G8).
     good = j["needed_names"]

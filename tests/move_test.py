@@ -274,8 +274,8 @@ def tests(app, schema_path, schema, work):
             os.remove(os.path.join(work, name))
 
     # Refusals: the save stays as it is and no file is written.
-    refused("a move into a squad that holds the player already (the 1225 duplicate)", [(9, 1)], "1225")
-    refused("a move to his own club, whose squad holds him", [(1, 1)], "1225")
+    refused("a move into a squad that holds the player already (the 1225 duplicate)", [(9, 1)], "in one squad twice")
+    refused("a move to his own club, whose squad holds him", [(1, 1)], "in one squad twice")
     refused("a move to his own club, whose squad does not hold him", [(60, EMPTY)], "plays for")
     refused("a move into a full squad", [(0, FULL)], "is full")
     refused("a move to a club with no nation", [(0, NO_NATION)], "has no nation")

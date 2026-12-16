@@ -414,7 +414,33 @@ static int take_histories(work *w) {
     return 1;
 }
 
-/* needed_names (game slice G8): the game finds some records by name, and the load gives the box index.cpp 5809, or
+/* The refusal of a row the game needs by name, in words a user can act on. The schema's key (a game address) and
+ * reason texts (error boxes and source lines) stay in the schema for the game's makers: the user gets the name, what
+ * the game does with it and what to do. */
+static void needed_refusal(const char *table, const char *name, const schema_needed *n, char *err, size_t err_size) {
+    static const char *const words[][2] = {{"club", "club"},           {"nation", "nation"},
+                                           {"club_comp", "competition"}, {"staff_comp", "award"},
+                                           {"continent", "continent"}, {"colour", "colour"}};
+    const char *word = "record";
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++)
+        if (strcmp(table, words[i][0]) == 0)
+            word = words[i][1];
+    int load = 0, code = 0, season = 0;
+    for (int j = 0; j < n->why_count; j++) {
+        load |= strcmp(n->why[j], "load") == 0;
+        code |= strcmp(n->why[j], "code") == 0;
+        season |= strcmp(n->why[j], "season_save") == 0;
+    }
+    const char *when = load     ? " when it loads a database or a saved game"
+                       : season ? " when it loads a saved season game"
+                       : code   ? " while it plays a game"
+                                : "";
+    snprintf(err, err_size, "%s cannot be deleted. The game looks up this %s by its name%s, and no other %s has the "
+             "name.%s Keep the %s, or give its name to another %s first.", name, word, when, word,
+             load && season ? " A saved season game needs it too." : "", word, word);
+}
+
+/* needed_names (game slice G8): the game finds some records by name, and the load stops with an error box, or
  * its code fails, when no row has one of the names of an entry. A delete that leaves an entry with no row of its
  * names is refused, for the whole batch. A schema with no needed_names (a game before G8) cannot tell: a note says so
  * when a table of the list loses a row. Returns 1, or 0 with the refusal in err. */
@@ -471,13 +497,7 @@ static int needed_names(work *w, char *err, size_t err_size) {
                 continue;
             char text[200];
             text_to_utf8(row_at(w, v, hit) + name->offset, (size_t)name->size, text, sizeof text, 0);
-            int at = snprintf(err, err_size, "%s (%s row %ld) cannot be deleted: the game finds a record by its name "
-                              "(key %s), and no other row has the name.", text, nt->table->name, hit,
-                              n->key ? n->key : "?");
-            for (int j = 0; j < n->why_count && at > 0 && (size_t)at < err_size; j++) {
-                const char *why = schema_needed_reason(s, n->why[j]);
-                at += snprintf(err + at, err_size - (size_t)at, " %s", why ? why : n->why[j]);
-            }
+            needed_refusal(nt->table->name, text, n, err, err_size);
             free(hash);
             return 0;
         }

@@ -135,7 +135,7 @@ def save_tests(app, schema_path, schema, work):
                                                                      str(player_row), "potential_ability=150"],
                               "above the potential"),
                              ("a value out of range", ["--set", C, "0", "wage=2000001"], "2000000"),
-                             ("a move into the squad that holds him", ["--move", "9", "1"], "1225"),
+                             ("a move into the squad that holds him", ["--move", "9", "1"], "in one squad twice"),
                              ("a move of a player on loan", ["--move", "3", "2"], "loan")):
         rc, out, err = run(app, "--schema", schema_path, *where, *bad, "--check")
         rcw, outw, errw = run(app, "--schema", schema_path, *where, *bad, "--out", written)
