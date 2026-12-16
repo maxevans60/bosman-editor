@@ -253,8 +253,12 @@ def tests(app, schema_path, schema, work):
     check("names: a staff field only", code != 0 and "staff" in err, (code, err))
 
     # --check writes nothing and prints what the write would print.
-    code, out, err = edit(app, schema_path, db, None, (0, "first_name=Émile"), check_only=True)
-    check("--check: exit 0 and note", code == 0 and "Émile" in out, (code, out, err))
+    # (in a Databases folder of its own, so that the place of the default new folder is in the temp folder)
+    checked = os.path.join(work, "Databases", "Names")
+    shutil.copytree(db, checked)
+    code, out, err = edit(app, schema_path, checked, None, (0, "first_name=Émile"), check_only=True)
+    check("--check: exit 0 and note", code == 0 and "Émile" in out and os.listdir(os.path.dirname(checked)) ==
+          ["Names"], (code, out, err))
     # The same name again keeps the row.
     o = os.path.join(work, "same")
     code, out, err = edit(app, schema_path, db, o, (0, "first_name=Anna"))
