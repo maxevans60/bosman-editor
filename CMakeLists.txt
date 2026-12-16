@@ -56,6 +56,7 @@ add_library(bosman_core STATIC
     src/core/edit.c
     src/core/files.c
     src/core/json.c
+    src/core/names.c
     src/core/schema.c
     src/core/scoutlist.c
     src/core/sections.c
@@ -207,6 +208,10 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # The whole database check and fix (full editor slice 2, Q677): --check-database and --fix-database on made-up
     # databases with planted faults, and on the in-memory staff form of the Update Team databases.
     add_test(NAME database_check COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/database_check_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    # Person names (full editor slice 5): first, second and common names on a made-up database with name runs by
+    # nation, the name rows reused or added in the nation's run, and every link and id that moves with them.
+    add_test(NAME names COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/names_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()

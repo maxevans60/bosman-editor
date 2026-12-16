@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#include "edit.h"
 #include "schema.h"
 
 /* The kinds of fault. The fix mends DBF_INDEX_COUNT, DBF_LINK and DBF_NAME_NATION; the player fixes the others. */
@@ -46,6 +47,16 @@ typedef struct {
  * dbcheck_report_free), or 1 with a message in err when the folder cannot be checked at all. */
 int dbcheck_database(const schema *s, const char *folder, dbcheck_report *r, char *err, size_t err_size);
 void dbcheck_report_free(dbcheck_report *r);
+
+/* Checks the database files in memory (as edit_read_db_files gives them; folder only names the database in messages).
+ * Returns 0 with every fault in r, or 1 with a message in err. */
+int dbcheck_files(const schema *s, edit_db_file *files, int file_count, const char *folder, dbcheck_report *r,
+                  char *err, size_t err_size);
+
+/* Whether the report after holds a fault that before does not: more faults of one kind, table and field. Returns 1
+ * with the first such fault's words in text, else 0. The check runs on the source and on the files of every write, so
+ * that a write adds no fault (the source's own faults stay as they are). */
+int dbcheck_added_fault(const dbcheck_report *before, const dbcheck_report *after, char *text, size_t text_size);
 
 /* Prints the report: one line for each fault and note, then a summary. tsv: kind, table, row, field, value, fix ("-"
  * for a fault to fix by hand) and the words, with tabs between them. */

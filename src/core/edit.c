@@ -14,7 +14,9 @@
 #include "container.h"
 #include "dataset.h"
 #include "dump.h"
+#include "dbcheck.h"
 #include "files.h"
+#include "names.h"
 #include "search.h"
 #include "sections.h"
 #include "text.h"
@@ -295,6 +297,10 @@ typedef struct {
     int db_year;       /* a database: the year most of its people joined their club, once worked out, else 0 */
     char *text; /* the lines of the changes, printed only when the file is written */
     size_t text_len, text_cap;
+    /* A database with name changes: the new folder holds other name rows and links than the dataset d. */
+    int name_changes;
+    const edit_change *changes;
+    int change_count;
 } work;
 
 static void note(work *w, const char *fmt, ...) {
@@ -1389,6 +1395,12 @@ static char *default_out(const char *in) {
 static int save_run(const schema *s, const char *in_path, const char *out_path, const edit_change *changes, int count,
                     const edit_move *moves, int move_count, FILE *log, char *written, size_t written_size,
                     int check_only, char **notes, char *err, size_t err_size) {
+    for (int i = 0; i < count; i++)
+        if (names_kind(changes[i].field) >= 0) {
+            snprintf(err, err_size, "The app changes names in a database only (--database). A save has no room for a "
+                     "new name row, and the game's screens read the names it holds.");
+            return 1;
+        }
     if (!s->edited_part) {
         snprintf(err, err_size, "This schema file comes from a game release before 0.8.4, which does not know the "
                  "edited part. Update the game to 0.8.4 or later to edit saves.");
@@ -1796,6 +1808,60 @@ static int check_db_bytes(const db_out_file *files, int count, const char *folde
     return 1;
 }
 
+/* With name changes: a name table may hold new rows, and staff rows other name links. Staff rows are the same in every
+ * byte but their name links; a name table keeps its rows in order with new rows between them (their text, nation and
+ * count are checked through the people that use them). */
+static int names_rows_same(const dataset_table *a, const dataset_table *b) {
+    if (!a->record || !b->record || a->record->size != b->record->size)
+        return (a->record == NULL) == (b->record == NULL);
+    size_t size = (size_t)a->record->size;
+    if (names_kind(a->table->name) >= 0)
+        return a->rows >= b->rows;
+    if (a->rows != b->rows)
+        return 0;
+    int skip[NAMES_KINDS];
+    for (int k = 0; k < NAMES_KINDS; k++) {
+        const schema_field *f = schema_find_field(a->record, NAMES_TABLE[k]);
+        skip[k] = f ? f->offset : -1;
+    }
+    for (long r = 0; r < a->rows; r++) {
+        const unsigned char *x = a->data + (size_t)r * size, *y = b->data + (size_t)r * size;
+        for (size_t at = 0; at < size; at++) {
+            int in_link = 0;
+            for (int k = 0; k < NAMES_KINDS; k++)
+                if (skip[k] >= 0 && at >= (size_t)skip[k] && at < (size_t)skip[k] + 4)
+                    in_link = 1;
+            if (!in_link && x[at] != y[at])
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* The whole database check of the new files finds no fault that the database itself does not hold. Returns 1, or 0
+ * with a message in err. */
+static int db_adds_no_fault(const schema *s, const char *in, edit_db_file *files, int file_count, char *err,
+                            size_t err_size) {
+    int n = 0, ok = 0;
+    char why[1024], text[400];
+    dbcheck_report before = {0}, after = {0};
+    edit_db_file *source = edit_read_db_files(in, &n, why, sizeof why);
+    if (!source || dbcheck_files(s, source, n, in, &before, why, sizeof why) ||
+        dbcheck_files(s, files, file_count, in, &after, why, sizeof why)) {
+        snprintf(err, err_size, "The whole database check cannot run on the changes: %s", why);
+    } else if (dbcheck_added_fault(&before, &after, text, sizeof text)) {
+        snprintf(err, err_size, "The changes would add a fault to the database, so the app does not write them: %s",
+                 text);
+    } else {
+        ok = 1;
+    }
+    if (source)
+        edit_db_files_free(source, n);
+    dbcheck_report_free(&before);
+    dbcheck_report_free(&after);
+    return ok;
+}
+
 /* The folder opens as a database with the rows of the edited database. Returns 1, or 0 with a message in err. */
 static int check_db_written(void *ctx, const char *folder, char *err, size_t err_size) {
     work *w = ctx;
@@ -1808,8 +1874,32 @@ static int check_db_written(void *ctx, const char *folder, char *err, size_t err
     int ok = again.table_count == w->d.table_count;
     for (int i = 0; ok && i < again.table_count; i++) {
         const dataset_table *a = &again.tables[i], *b = &w->d.tables[i];
-        ok = a->rows == b->rows && (a->record == NULL) == (b->record == NULL) &&
-             (!a->record || a->rows == 0 || memcmp(a->data, b->data, (size_t)a->rows * (size_t)a->record->size) == 0);
+        if (w->name_changes && (names_kind(a->table->name) >= 0 || strcmp(a->table->name, "staff") == 0))
+            ok = names_rows_same(a, b);
+        else
+            ok = a->rows == b->rows && (a->record == NULL) == (b->record == NULL) &&
+                 (!a->record || a->rows == 0 ||
+                  memcmp(a->data, b->data, (size_t)a->rows * (size_t)a->record->size) == 0);
+    }
+    /* Each person holds the name he was given, read through the new folder's own tables. */
+    for (int i = 0; ok && w->name_changes && i < w->change_count; i++) {
+        const edit_change *c = &w->changes[i];
+        int kind = names_kind(c->field);
+        if (kind < 0)
+            continue;
+        int people = dataset_find_table(&again, "staff"), table = dataset_find_table(&again, NAMES_TABLE[kind]);
+        const unsigned char *rec = people >= 0 ? dataset_row(&again, people, c->row, why, sizeof why) : NULL;
+        const schema_field *link = rec ? schema_find_field(again.tables[people].record, c->field) : NULL;
+        int32_t row = link ? dataset_link(&again, people, c->row, rec, link) : -1;
+        const unsigned char *name = table >= 0 && row >= 0 ? dataset_row(&again, table, row, why, sizeof why) : NULL;
+        const schema_field *text = name ? schema_find_field(again.tables[table].record, "name") : NULL;
+        char want[NAMES_MAX_BYTES + 1], e2[200];
+        ok = text && names_encode(c->value, want, sizeof want, e2, sizeof e2) == 0 &&
+             strncmp((const char *)name + text->offset, want, (size_t)text->size) == 0;
+        /* A later change of the same name wins. */
+        for (int k = i + 1; k < w->change_count; k++)
+            if (w->changes[k].row == c->row && strcmp(w->changes[k].field, c->field) == 0)
+                ok = 1;
     }
     dataset_close(&again);
     if (!ok)
@@ -1990,15 +2080,48 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
     }
     if (!db_out_place(in, out_folder, "edited", check_only, &out, &place, &made_place, err, err_size))
         goto done;
+    int name_changes = 0;
+    for (int i = 0; i < count; i++) {
+        if (names_kind(changes[i].field) < 0)
+            continue;
+        if (strcmp(changes[i].table, "staff") != 0) {
+            snprintf(err, err_size, "Names are fields of the staff table. Give the person's staff row, for example "
+                     "--set staff 12 %s=...", changes[i].field);
+            goto done;
+        }
+        name_changes++;
+    }
     for (int i = 0; i < count; i++)
-        if (!apply_change(&w, &changes[i], log, err, err_size))
+        if (names_kind(changes[i].field) < 0 && !apply_change(&w, &changes[i], log, err, err_size))
             goto done;
     for (int i = 0; i < count; i++)
-        if (!check_row(&w, &changes[i], err, err_size))
+        if (names_kind(changes[i].field) < 0 && !check_row(&w, &changes[i], err, err_size))
             goto done;
     files = db_files(&w, in, &file_count, err, err_size);
     if (!files)
         goto done;
+    /* The names go into the files themselves: a new name row moves the rows after it and every link to them
+     * (names.c). */
+    for (int i = 0; i < count; i++) {
+        const edit_change *c = &changes[i];
+        char line[600];
+        if (names_kind(c->field) < 0)
+            continue;
+        if (names_set(s, files, file_count, c->row, names_kind(c->field), c->value, line, sizeof line, err,
+                      err_size))
+            goto done;
+        note(&w, "%s", line);
+    }
+    for (int i = 0; i < count; i++)
+        if (names_kind(changes[i].field) == NAMES_SECOND || names_kind(changes[i].field) == NAMES_COMMON)
+            if (names_check_person(s, files, file_count, changes[i].row, err, err_size))
+                goto done;
+    /* The whole database check (slice 2) runs on the new files: the write adds no fault to the database. */
+    if (!db_adds_no_fault(s, in, files, file_count, err, err_size))
+        goto done;
+    w.name_changes = name_changes;
+    w.changes = changes;
+    w.change_count = count;
     if (check_only) {
         *notes = w.text ? w.text : calloc(1, 1);
         w.text = NULL;
