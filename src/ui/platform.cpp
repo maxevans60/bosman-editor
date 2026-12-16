@@ -14,6 +14,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#ifndef SPI_GETCLIENTAREAANIMATION
+#define SPI_GETCLIENTAREAANIMATION 0x1042 // Windows Vista and later; older mingw headers lack it
+#endif
 #endif
 
 // Dear ImGui keeps its own copy of stb_truetype private to imgui_draw.cpp; this is a second private copy.
