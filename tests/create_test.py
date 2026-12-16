@@ -431,7 +431,7 @@ def tests(app, schema_path, schema, work):
              "already"),
             ("a copy of a club with its own name", ["--create", "club", "--from", "0"], "give the new club a name"),
             ("a copy of a non-player as a player", ["--create", "player", "--from", "1"], "is a non-player"),
-            ("a row to copy past the table", ["--create", "player", "--from", "99"], "staff rows"),
+            ("a row to copy past the table", ["--create", "player", "--from", "99"], "has 2 staff rows"),
             ("a division of another nation", sets("club 0 division=1"), "a league of its own nation"),
             ("new with no --create", sets("staff new second_name=X"), "--create"),
             ("a league with one club more", sets("club 1 division=0"), "holds 2 clubs after the changes and 1"),
@@ -440,7 +440,9 @@ def tests(app, schema_path, schema, work):
              sets("club new name=Copy United"), "holds 2 clubs after the changes and 1"),
             ("a blank player with no position", ["--create", "player"] + sets(
                 "staff new second_name=X", "staff new born=1980-01-01", "staff new nation=0", "staff new club=none",
-                "player new current_ability=50", "player new potential_ability=60"), "needs a position"),
+                "player new current_ability=50", "player new potential_ability=60", "player new goalkeeper=1",
+                "player new left_side=1"), "needs a position"),
+            ("a last division that no club plays", sets("club 1 last_division=2"), "no league"),
             ("a copy of a club of this edit", ["--create", "club", "--from", "0"] +
              sets("club new name=A", "club 0 division=none") + ["--create", "club", "--from", "2"] +
              sets("club new name=B"), "a club of this edit"),
