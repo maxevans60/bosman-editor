@@ -21,6 +21,7 @@ The app's new folder must equal the model byte for byte, the database must stay 
 must find no fault the database did not have, and each refused delete must write nothing. Exit code 0 when every check
 passes.
 """
+import bisect
 import hashlib
 import json
 import os
@@ -239,18 +240,24 @@ def model_delete(sc, folder, staff_rows, club_rows):
             v = db.get("staff", x, t)
             if 0 <= v < db.rows(t):
                 gone[t].add(v)
-        for h in range(db.rows("staff_history")):
-            if db.get("staff_history", h, "staff") == x:
-                gone["staff_history"].add(h)
+    hist = sc.link_record("staff_history", sc.tid_record[17])
+    at_staff = fld(hist, "staff")["offset"]
+    for e, first in db.spans("staff_history"):
+        d = db.files[e["file"]]
+        for r in range(e["count"]):
+            if s32(d, e["offset"] + r * hist["size"] + at_staff) in gone["staff"]:
+                gone["staff_history"].add(first + r)
     gone["club"] |= set(club_rows)
     old_rows = {t: db.rows(t) for t in sc.tables}
+
+    order = {t: sorted(g) for t, g in gone.items()}
 
     def new_of(t, v):
         if v < 0 or v >= old_rows[t]:
             return v
         if v in gone[t]:
             return -1
-        return v - sum(1 for g in gone[t] if g < v)
+        return v - bisect.bisect_left(order[t], v)
 
     # names lose a count
     name_rec = sc.j["records"]["name"]
@@ -272,6 +279,8 @@ def model_delete(sc, folder, staff_rows, club_rows):
             for r in range(e["count"]):
                 at = e["offset"] + r * rec["size"]
                 for f, target, items in sc.links(lrec):
+                    if not gone[target]:
+                        continue
                     for k in range(items):
                         o = at + f["offset"] + 4 * k
                         struct.pack_into("<i", d, o, new_of(target, s32(d, o)))
