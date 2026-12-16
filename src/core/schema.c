@@ -282,6 +282,23 @@ static int parse_old_bytes(ctx *c, schema *s, schema_table *t, const json_value 
     return 1;
 }
 
+/* named_records: for each table, a list of named records, the last one the newest. A list the app cannot use (no such
+ * record, another size) leaves the table without one: the record of the table still reads every byte. */
+static void parse_named(schema *s, const json_value *named) {
+    if (!named || named->kind != JSON_OBJECT)
+        return;
+    for (size_t i = 0; i < named->count; i++) {
+        const json_value *list = &named->items[i];
+        schema_table *t = (schema_table *)schema_find_table(s, named->keys[i]);
+        if (!t || !t->database_record || list->kind != JSON_ARRAY || list->count == 0)
+            continue;
+        const char *name = json_string(&list->items[list->count - 1]);
+        const schema_record *r = name ? schema_find_record(s, name) : NULL;
+        if (r && r->size == t->database_record->size)
+            t->named_record = r;
+    }
+}
+
 static int parse_tables(ctx *c, schema *s, const json_value *tables) {
     if (!tables || tables->kind != JSON_OBJECT) {
         bad(c, "it has no tables");
@@ -816,6 +833,8 @@ static int parse_text(const unsigned char *text, size_t size, const char *file, 
     }
     if (!c.failed)
         parse_tables(&c, out, json_get(root, "tables"));
+    if (!c.failed)
+        parse_named(out, json_get(root, "named_records"));
     if (!c.failed)
         parse_database(&c, out, json_get(root, "database"));
     if (!c.failed)

@@ -679,6 +679,31 @@ static int check_files(const schema *s, edit_db_file *files, int file_count, con
     return 0;
 }
 
+int dbcheck_files(const schema *s, edit_db_file *files, int file_count, const char *folder, dbcheck_report *r,
+                  char *err, size_t err_size) {
+    return check_files(s, files, file_count, folder, r, err, err_size);
+}
+
+static int same_group(const dbcheck_fault *a, const dbcheck_fault *b) {
+    return a->kind == b->kind && strcmp(a->table, b->table) == 0 && strcmp(a->field, b->field) == 0;
+}
+
+int dbcheck_added_fault(const dbcheck_report *before, const dbcheck_report *after, char *text, size_t text_size) {
+    for (int i = 0; i < after->count; i++) {
+        const dbcheck_fault *f = &after->faults[i];
+        int seen = 0, had = 0;
+        for (int k = 0; k < after->count; k++)
+            seen += same_group(&after->faults[k], f);
+        for (int k = 0; k < before->count; k++)
+            had += same_group(&before->faults[k], f);
+        if (seen > had) {
+            snprintf(text, text_size, "%s", f->text);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int dbcheck_database(const schema *s, const char *folder, dbcheck_report *r, char *err, size_t err_size) {
     memset(r, 0, sizeof *r);
     if (path_kind(folder) != PATH_FOLDER) {

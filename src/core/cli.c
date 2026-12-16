@@ -10,6 +10,7 @@
 
 #include "dataset.h"
 #include "dbcheck.h"
+#include "delete.h"
 #include "dump.h"
 #include "edit.h"
 #include "files.h"
@@ -45,6 +46,7 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --list-edits\n"
     "       bosman-editor --schema <...> --check-database <folder> [--format text|tsv]\n"
     "       bosman-editor --schema <...> --fix-database <folder> [--out <folder>]\n"
+    "       bosman-editor --schema <...> --database <folder> --delete staff|club <row>... [--out <folder> | --check]\n"
     "       bosman-editor --find-game | --version\n"
     "\n"
     "  --schema        the game (its folder, its Mac app or its Linux AppImage) or its schema.json, or built-in.\n"
@@ -98,6 +100,14 @@ static const char USAGE[] =
     "                  points to nothing mended (an id becomes -1), and prints the faults left to fix by\n"
     "                  hand. The new folder is --out, or \"<database> (fixed)\" where --set puts\n"
     "                  \"<database> (edited)\". The database stays as it is\n"
+    "  --delete        deletes a person (staff and his row) or a club (club and its row) in a database, for\n"
+    "                  example --delete staff 1234. Give --delete again for each row: rows are those of the\n"
+    "                  database you give. A person goes with his player or non-player row and his history rows,\n"
+    "                  and every row after a deleted one moves up, with each link to it. A link to a deleted\n"
+    "                  row becomes -1 (no record): the people of a deleted club have no club. The app runs\n"
+    "                  the whole database check before the write and writes nothing when the result has a\n"
+    "                  fault the database did not have. National teams and manager rows are refused. It\n"
+    "                  writes a new folder (--out, or \"<database> (edited)\" as --set does); --check writes none\n"
     "  --edit-fields   lists the fields Edit mode changes for one row of a search (a player's or a staff\n"
     "                  member's staff row, a team's club row): table, row, field, kind, values, value now,\n"
     "                  and why a field cannot change. The window's edit form shows the same\n"
@@ -403,6 +413,9 @@ static int g_edit_count;
 /* The moves of --move, freed by cli_main. */
 static edit_move *g_moves;
 static int g_move_count;
+/* The deletes of --delete, freed by cli_main. */
+static delete_request *g_deletes;
+static int g_delete_count;
 
 static int cli_run(int argc, char **argv);
 
@@ -413,7 +426,12 @@ int cli_main(int argc, char **argv) {
     g_edit_count = 0;
     g_moves = NULL;
     g_move_count = 0;
+    g_deletes = NULL;
+    g_delete_count = 0;
     int code = cli_run(argc, argv);
+    free(g_deletes);
+    g_deletes = NULL;
+    g_delete_count = 0;
     free(g_moves);
     g_moves = NULL;
     g_move_count = 0;
@@ -449,10 +467,11 @@ static int cli_run(int argc, char **argv) {
     }
     g_edits = calloc((size_t)argc + 1, sizeof *g_edits);
     g_moves = calloc((size_t)argc + 1, sizeof *g_moves);
+    g_deletes = calloc((size_t)argc + 1, sizeof *g_deletes);
     int list_edits = 0, check_only = 0;
     const char *check_db = NULL, *fix_db = NULL;
     const char *out_path = NULL;
-    if (!g_edits || !g_moves) {
+    if (!g_edits || !g_moves || !g_deletes) {
         free(actions);
         free(q.where);
         return 1;
@@ -544,6 +563,19 @@ static int cli_run(int argc, char **argv) {
                 return usage("--move needs the row of a player and the row of a club, for example --move 1297 742.");
             }
             g_move_count++;
+            i += 2;
+        } else if (strcmp(a, "--delete") == 0 && more >= 2) {
+            delete_request *d = &g_deletes[g_delete_count];
+            char *end;
+            errno = 0;
+            d->kind = strcmp(argv[i + 1], "staff") == 0 ? DELETE_STAFF : strcmp(argv[i + 1], "club") == 0 ? DELETE_CLUB : 0;
+            d->row = strtol(argv[i + 2], &end, 10);
+            if (!d->kind || *end || !argv[i + 2][0] || errno || d->row < 0) {
+                free(actions);
+                free(q.where);
+                return usage("--delete needs staff or club and a row number, for example --delete staff 1234.");
+            }
+            g_delete_count++;
             i += 2;
         } else if (strcmp(a, "--out") == 0 && more >= 1) {
             out_path = argv[++i];
@@ -666,12 +698,31 @@ static int cli_run(int argc, char **argv) {
             return usage(bad);
         }
     }
-    if (check_only && !editing) {
+    /* --delete: with --database, and --out or --check, and nothing else. */
+    if (g_delete_count) {
+        const char *bad = NULL;
+        if (editing)
+            bad = "Give --delete alone, not with --set or --move: the rows of --set would move with the delete.";
+        else if (save_path || !db_path)
+            bad = "--delete deletes in a database: give --database <folder>. A save cannot take a delete.";
+        else if (out_path && check_only)
+            bad = "--check writes nothing, so it takes no --out.";
+        else if (list_edits || action_count || q.kind >= 0 || q.where_count || q.columns || q.sort || q.csv || q.pls ||
+                 q.compare || q.list_columns || save_name || run_name || delete_name || list_kept)
+            bad = "Give --delete without --tables, --dump, --edit-fields, --search, --list-edits and the saved search "
+                  "options.";
+        if (bad) {
+            free(actions);
+            free(q.where);
+            return usage(bad);
+        }
+    }
+    if (check_only && !editing && !g_delete_count) {
         free(actions);
         free(q.where);
         return usage("--check checks the changes of --set and --move.");
     }
-    if ((editing || out_path || list_edits) && !fix_db) {
+    if ((editing || out_path || list_edits) && !fix_db && !g_delete_count) {
         const char *bad = NULL;
         if (list_edits && (editing || out_path || save_path || db_path))
             bad = "Give --list-edits alone, with --schema if you like.";
@@ -848,6 +899,28 @@ static int cli_run(int argc, char **argv) {
                 dbcheck_report_free(&r);
             }
         }
+        if (fflush(stdout) != 0 && !code)
+            code = 1;
+        schema_free(&s);
+        free(found);
+        free(actions);
+        free(q.where);
+        return code;
+    }
+    if (g_delete_count) {
+        int code = 0;
+        char written[4200], why[2048], *notes = NULL;
+        if (delete_database(&s, db_path, out_path, g_deletes, g_delete_count, check_only, stdout, &notes, written,
+                            sizeof written, why, sizeof why)) {
+            fprintf(stderr, "%s\n%s\n", why, check_only ? "Nothing was written: this was a check." : "No folder was written.");
+            code = 1;
+        } else if (check_only) {
+            fputs(notes ? notes : "", stdout);
+            printf("The deletes pass every check. Nothing was written: this was a check.\n");
+        } else {
+            printf("Database written to %s\n", written);
+        }
+        free(notes);
         if (fflush(stdout) != 0 && !code)
             code = 1;
         schema_free(&s);

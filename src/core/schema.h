@@ -70,6 +70,10 @@ typedef struct {
     char **parts;
     schema_ratings *save_ratings; /* NULL: the save holds every field as its type says */
     schema_old_bytes *save_old_bytes; /* NULL: every field of every row holds a value */
+    /* The last named record of the table (the schema's named_records, from the game after release 0.8.7): the same
+     * bytes as database_record, with names for some of its unknown bytes, links among them. NULL when the schema
+     * names none, or when it is not the size of database_record. */
+    const schema_record *named_record;
 } schema_table;
 
 typedef struct {

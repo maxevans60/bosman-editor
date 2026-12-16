@@ -52,6 +52,7 @@ add_library(bosman_core STATIC
     src/core/container.c
     src/core/dataset.c
     src/core/dbcheck.c
+    src/core/delete.c
     src/core/dump.c
     src/core/edit.c
     src/core/files.c
@@ -214,6 +215,11 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # databases with planted faults, and on the in-memory staff form of the Update Team databases.
     add_test(NAME database_check COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/database_check_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    # The delete of people and clubs (full editor slice 3, Q671): --delete on a made-up database, against the test's
+    # own model of the delete, through the schema with named records (game main after G1) and the 0.8.4 one.
+    add_test(NAME delete COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/delete_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-v1-g1.json
+             ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
