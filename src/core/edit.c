@@ -1870,7 +1870,26 @@ static int names_rows_same(work *w, dataset *again, int table) {
             int had = 0;
             for (long k = 0; !had && k < b->rows; k++)
                 had = memcmp(b->data + (size_t)k * size + nation->offset, x + nation->offset, 4) == 0;
-            same = rid == (int32_t)j && (above || below || !had);
+            int32_t n;
+            memcpy(&n, x + nation->offset, 4);
+            /* No nation: at the end of the table, after every old row. */
+            int at_end = 1;
+            for (long k = j; at_end && k < a->rows; k++)
+                at_end = added[k];
+            /* A row between two rows of one other nation would split that nation's run. */
+            int splits = !above && !below && j > 0 && j + 1 < a->rows &&
+                         memcmp(x - size + nation->offset, x + size + nation->offset, 4) == 0;
+            /* In its nation's run, that run must be the last one (the run the game indexes). */
+            int later_run = 0;
+            if (above || below) {
+                long k = j + 1;
+                while (k < a->rows && memcmp(a->data + (size_t)k * size + nation->offset, x + nation->offset, 4) == 0)
+                    k++;
+                for (; !later_run && k < a->rows; k++)
+                    later_run = memcmp(a->data + (size_t)k * size + nation->offset, x + nation->offset, 4) == 0;
+            }
+            same = rid == (int32_t)j && !splits && !later_run &&
+                   (n < 0 ? at_end || above || below : above || below || !had);
         }
         free(added);
         return same;
@@ -1981,9 +2000,19 @@ static int check_db_written(void *ctx, const char *folder, char *err, size_t err
         int32_t row = link ? dataset_link(&again, people, c->row, rec, link) : -1;
         const unsigned char *name = table >= 0 && row >= 0 ? dataset_row(&again, table, row, why, sizeof why) : NULL;
         const schema_field *text = name ? schema_find_field(again.tables[table].record, "name") : NULL;
-        char want[NAMES_MAX_BYTES + 1], e2[200];
-        ok = text && names_encode(c->value, want, sizeof want, e2, sizeof e2) == 0 &&
-             strncmp((const char *)name + text->offset, want, (size_t)text->size) == 0;
+        char want[NAMES_MAX_BYTES + 1], e2[200], was[64], was_utf8[200];
+        /* The text he had: a change to the same text keeps his row (names_set), and the data may hold a text that
+         * a new name may not (a " or a space at the end), so it is compared as it was. */
+        int src_people = dataset_find_table(&w->d, "staff");
+        const unsigned char *old = src_people >= 0 ? dataset_row(&w->d, src_people, c->row, why, sizeof why) : NULL;
+        name_text_of(&w->d, kind, old && link ? dataset_link(&w->d, src_people, c->row, old, link) : -1, was,
+                     sizeof was);
+        text_to_utf8((const unsigned char *)was, strlen(was), was_utf8, sizeof was_utf8, 0);
+        if (text && strcmp(was_utf8, c->value) == 0)
+            ok = strncmp((const char *)name + text->offset, was, (size_t)text->size) == 0;
+        else
+            ok = text && names_encode(c->value, want, sizeof want, e2, sizeof e2) == 0 &&
+                 strncmp((const char *)name + text->offset, want, (size_t)text->size) == 0;
         /* A later change of the same name wins. */
         for (int k = i + 1; k < w->change_count; k++)
             if (w->changes[k].row == c->row && strcmp(w->changes[k].field, c->field) == 0)

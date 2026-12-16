@@ -283,6 +283,18 @@ def tests(app, schema_path, schema, work):
     else:
         check("count floor: exit 0", False, (code, err))
 
+    # A name in the data that a new name may not be (a " in it): the same text again keeps it.
+    db3 = os.path.join(work, "Quoted")
+    shutil.copytree(db, db3)
+    d = Names(schema, db3)
+    _, fname, _, _, offset, _ = d.entry(13)
+    d.files[fname][offset + 60:offset + 60 + 51] = b'Anna "A"' + bytes(51 - 8)
+    d.write()
+    o = os.path.join(work, "quoted-out")
+    code, out, err = edit(app, schema_path, db3, o, (0, 'first_name=Anna "A"'), (1, "first_name=Bert"))
+    check("same text with a quote: kept, and the other change made", code == 0 and "keeps" in out and
+          Names(schema, o).person(0)[0] == 'Anna "A"' and Names(schema, o).person(1)[0] == "Bert", (code, out, err))
+
     check("the database never changes", dct.digest(db) == before)
 
 
