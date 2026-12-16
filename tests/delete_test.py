@@ -107,7 +107,8 @@ FILES = {6: "staff.dat", 8: "staff.dat", 9: "staff.dat", 10: "staff.dat", 0: "cl
 TRAILER = b"after the last table" + bytes(13)
 
 
-def make(sc, folder, seed=7):
+def make(sc, folder, seed=7, reserve=0):
+    """reserve: that many reserve nation comps after the records of table id 16 (the index header)."""
     rnd = random.Random(seed)
     rows = {}
     for tid, n in ROWS.items():
@@ -174,12 +175,13 @@ def make(sc, folder, seed=7):
         offset = len(files.get(fname, b""))
         files[fname] = files.get(fname, b"") + bytes(data.get(tid, b""))
         entries.append((fname, tid, ROWS[tid], offset, formats.get(tid, 1)))
+    files["nation_comp.dat"] += bytes(sc.tid_record[16]["size"] * reserve)
     files["staff.dat"] += TRAILER
     for fname, d in files.items():
         open(os.path.join(folder, fname), "wb").write(d)
     open(os.path.join(folder, "readme.txt"), "w").write("not a database file\n")
     index = bytearray(sc.db["index_header"]["size"] + sc.db["index_entries"] * sc.db["index_entry"]["size"])
-    struct.pack_into("<ii", index, 0, 0, 1)
+    struct.pack_into("<ii", index, 0, reserve, 1)
     for k, (fname, tid, count, offset, fmt) in enumerate(entries):
         at = sc.db["index_header"]["size"] + k * sc.db["index_entry"]["size"]
         index[at:at + len(fname)] = fname.encode()
@@ -477,6 +479,25 @@ def tests(app, schema_path, sc, work, old_schema):
             check("schema 0.8.4: the squad place is no one", got.get("club", 1, "squad", 2) == -1)
 
 
+def other_seed(app, schema_path, sc, work):
+    """A second database drawn with another seed, with reserve nation comps: the same deletes equal the model."""
+    src = os.path.join(work, "Databases", "Seed 11")
+    make(sc, src, seed=11, reserve=2)
+    before = folder_md5(src)
+    out = os.path.join(work, "seed11")
+    people, clubs = [1, 2, 8, 9, 6], [0, 3]
+    args = []
+    for p in people:
+        args += ["--delete", "staff", str(p)]
+    for c in clubs:
+        args += ["--delete", "club", str(c)]
+    rc, o, e = run(app, "--schema", schema_path, "--database", src, *args, "--out", out)
+    check("seed 11, reserve nation comps: exit 0", rc == 0, o + e)
+    model, gone = model_delete(sc, src, people, clubs)
+    compare(sc, "seed 11, reserve nation comps: the new folder equals the model byte for byte", out, model)
+    check("seed 11: the database is unchanged byte for byte", folder_md5(src) == before)
+
+
 def main(argv):
     if len(argv) not in (3, 4):
         print(__doc__)
@@ -487,6 +508,7 @@ def main(argv):
     work = tempfile.mkdtemp(prefix="bosman-delete-test-")
     try:
         tests(app, schema_path, sc, work, old_schema)
+        other_seed(app, schema_path, sc, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("PASS" if not failures else f"FAIL: {len(failures)} checks")

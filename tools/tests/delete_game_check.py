@@ -3,12 +3,14 @@
 
 Usage:
     python3 tools/tests/delete_game_check.py <bosman-editor-cli> <schema.json with named records> <game program>
-        <game folder> <game repo> --keep <folder> [--people 50] [--clubs 5] [--league-clubs 0] [--dry-run]
+        <game folder> <game repo> --keep <folder> [--people 50] [--clubs 5] [--league-clubs 0]
+        [--club-name <English club>]... [--rules on|off] [--dry-run]
 
 <game folder> holds the game's Data folder (3.9.68 data), which the app reads and never writes. The delete set, one run
 of the app into one new folder: --people people (players and non-players of English clubs, a few of Arsenal, the human
 club of the new game, and a few from anywhere) and --clubs clubs (English clubs, Arsenal left out, and clubs abroad),
-drawn with a fixed seed. --league-clubs makes that many of the English clubs clubs of a division the game plays.
+drawn with a fixed seed. --league-clubs makes that many of the English clubs clubs of a division the game plays, and each --club-name
+adds that English club. --rules off plays the base game (changing_rules = off in settings.txt).
 Then:
     - the database the app read is unchanged byte for byte (md5 of each file)
     - the new folder equals the model of tests/delete_test.py byte for byte: each link to a deleted row is -1, each
@@ -40,7 +42,7 @@ import delete_test as dt  # noqa: E402
 SKIP = 77
 
 
-def pick(app, data, people, clubs, rnd, league=0):
+def pick(app, data, people, clubs, rnd, league=0, named=()):
     """The staff rows and club rows to delete, and words on each. league: that many of the clubs are English clubs of a
     division the game plays (not "A Lower Division")."""
     first_national = dgc.club_rows(data)
@@ -49,7 +51,9 @@ def pick(app, data, people, clubs, rnd, league=0):
     abroad = [c for c, v in teams.items() if v["nation"] != "England" and c < first_national]
     played = [c for c in english if teams[c]["division"] not in ("", "A Lower Division")]
     lower = [c for c in english if c not in played]
-    club_set = rnd.sample(sorted(played), league) + rnd.sample(sorted(lower), max((clubs + 1) // 2 - league, 0)) + \
+    by_name = {teams[c]["name"]: c for c in english}
+    club_set = [by_name[n] for n in named]
+    club_set += rnd.sample(sorted(played), league) + rnd.sample(sorted(lower), max((clubs + 1) // 2 - league, 0)) + \
         rnd.sample(sorted(abroad), clubs // 2)
     players = app.search(data, "player", ("club", "name"), "club.nation=England")
     staff = app.search(data, "staff", ("club", "name", "non_player"), "club.nation=England", "non_player>=0")
@@ -72,6 +76,11 @@ def main(argv):
     people = int(dgc.arg(argv, "--people", "50"))
     clubs = int(dgc.arg(argv, "--clubs", "5"))
     league = int(dgc.arg(argv, "--league-clubs", "0"))
+    named = []
+    while "--club-name" in argv:
+        named.append(dgc.arg(argv, "--club-name"))
+    rules = dgc.arg(argv, "--rules", "on")
+    settings = "changing_rules = off\n" if rules == "off" else ""
     dry = "--dry-run" in argv
     if dry:
         argv.remove("--dry-run")
@@ -99,7 +108,7 @@ def main(argv):
         note("FAIL  " + s)
 
     before = dgc.folder_md5(data)
-    staff_rows, club_rows, words = pick(app, data, people, clubs, random.Random("delete-2001"), league)
+    staff_rows, club_rows, words = pick(app, data, people, clubs, random.Random("delete-2001"), league, named)
     with open(os.path.join(keep, "deletes.txt"), "w") as f:
         f.write("\n".join(words) + "\n")
     db = os.path.join(keep, "db", dgc.NAME)
@@ -157,9 +166,9 @@ def main(argv):
     program, game = os.path.abspath(program), os.path.abspath(game)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         start = time.time()
-        new = pool.submit(dgc.play, program, game, repo, os.path.join(keep, "new-game"), db, {}, 0, 1800)
+        new = pool.submit(dgc.play, program, game, repo, os.path.join(keep, "new-game"), db, {}, 0, 1800, settings)
         season = pool.submit(dgc.play, program, game, repo, os.path.join(keep, "season"), db,
-                             {"RECOMP_TURBO": "6", "RECOMP_CHECKS": "1"}, dgc.SEASON_DAYS, 3600)
+                             {"RECOMP_TURBO": "6", "RECOMP_CHECKS": "1"}, dgc.SEASON_DAYS, 3600, settings)
         code, boxes, checks, save = new.result()
         took = time.time() - start
         if code != 0 or boxes or not save:

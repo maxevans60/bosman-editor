@@ -25,6 +25,8 @@
 /* The index header's manager rows: the last rows of the staff table, which the load fills (0x52898d). */
 #define MANAGER_ROWS_MAX 16
 #define MAX_SPANS 4
+/* The table id whose entry the reserve nation comps follow (dbcheck.c, 0x52bbd4). */
+#define NATION_COMP_ID 16
 
 typedef struct {
     int k;
@@ -34,6 +36,7 @@ typedef struct {
     long offset;
     const schema_record *record;
     size_t at; /* the entry in the index file */
+    long extra; /* table id 16: the reserve nation comps after the records (index header), which the game loads too */
 } dentry;
 
 typedef struct {
@@ -174,6 +177,13 @@ static int read_index(work *w, const char *folder, char *err, size_t err_size) {
             return 0;
         }
     }
+    if (s->index_entries > 256) {
+        snprintf(err, err_size, "The schema lists %d index entries, more than the app's delete reads.",
+                 s->index_entries);
+        return 0;
+    }
+    const schema_field *freserve = schema_find_field(&s->index_header, "reserve_nation_comps");
+    long reserve = freserve && freserve->size == 4 ? s32_at(ix->data + freserve->offset) : 0;
     w->entries = calloc((size_t)s->index_entries + 1, sizeof *w->entries);
     if (!w->entries) {
         snprintf(err, err_size, "Out of memory.");
@@ -221,6 +231,10 @@ static int read_index(work *w, const char *folder, char *err, size_t err_size) {
                 return 0;
             }
         x->record = tid->record;
+        if (x->record->size <= 0) {
+            snprintf(err, err_size, "The schema gives table id %d a record of no bytes.", x->table_id);
+            return 0;
+        }
         if (x->file_no < 0 || x->count < 0 || x->offset < 0 ||
             (size_t)x->offset > w->files[x->file_no].size ||
             (size_t)x->count > (w->files[x->file_no].size - (size_t)x->offset) / (size_t)x->record->size) {
@@ -228,6 +242,12 @@ static int read_index(work *w, const char *folder, char *err, size_t err_size) {
                      "file. Run --check-database on the database, and --fix-database to mend the count.", x->table_id,
                      s->index_file, name, x->count, x->offset);
             return 0;
+        }
+        if (x->table_id == NATION_COMP_ID && reserve > 0) {
+            /* The reserve rows the game reads after the records: their links move as the rows' do. */
+            size_t room = (w->files[x->file_no].size - (size_t)x->offset) / (size_t)x->record->size;
+            long more = (long)room - x->count;
+            x->extra = reserve < more ? reserve : (more > 0 ? more : 0);
         }
     }
     return 1;
@@ -441,6 +461,23 @@ static int make_maps(work *w) {
     return 1;
 }
 
+/* The items of one link field of a record: a deleted row becomes -1, a later row moves down. */
+static void move_links(work *w, unsigned char *rec, const schema_field *f, int items, int size, const dtable *target) {
+    for (int k = 0; k < items; k++) {
+        size_t off = (size_t)f->offset + 4u * (size_t)k;
+        if (off + 4 > (size_t)size)
+            break;
+        int32_t value = s32_at(rec + off);
+        if (value < 0 || value >= target->rows || target->map[value] == value)
+            continue;
+        put_s32(rec + off, (int32_t)target->map[value]);
+        if (target->map[value] < 0)
+            w->dropped++;
+        else
+            w->moved++;
+    }
+}
+
 /* Every link of every row that stays, and the own ids of the rows that move. */
 static void renumber(work *w) {
     const schema *s = w->s;
@@ -471,19 +508,15 @@ static void renumber(work *w) {
                     }
                     continue;
                 }
-                for (int k = 0; k < items; k++) {
-                    size_t off = (size_t)f->offset + 4u * (size_t)k;
-                    if (off + 4 > (size_t)v->links->size)
-                        break;
-                    int32_t value = s32_at(rec + off);
-                    if (value < 0 || value >= target->rows || target->map[value] == value)
-                        continue;
-                    put_s32(rec + off, (int32_t)target->map[value]);
-                    if (target->map[value] < 0)
-                        w->dropped++;
-                    else
-                        w->moved++;
-                }
+                move_links(w, rec, f, items, v->links->size, target);
+            }
+            /* The reserve rows after the records of an entry (table id 16): links only, they have no row of their own
+             * here. */
+            for (int k = 0; f && k < v->span_count; k++) {
+                const dentry *x = &w->entries[v->spans[k]];
+                for (long j = 0; j < x->extra; j++)
+                    move_links(w, w->files[x->file_no].data + (size_t)x->offset +
+                               (size_t)(x->count + j) * (size_t)v->record->size, f, items, v->links->size, target);
             }
         }
     }
@@ -533,8 +566,14 @@ static int cut_rows(work *w) {
         }
         /* Each entry of the file moves up by the bytes taken out before it; the bytes after the deleted records
            stay, in order. */
-        int in_file[64], m = 0;
-        for (int i = 0; i < w->entry_count && m < 64; i++) {
+        int in_file[256], m = 0;
+        if (w->entry_count > (int)(sizeof in_file / sizeof in_file[0])) {
+            free(keep);
+            free(goes);
+            free(cut);
+            return 0;
+        }
+        for (int i = 0; i < w->entry_count; i++) {
             const dentry *x = &w->entries[i];
             if (x->file_no != fno || x->offset < 0 || (size_t)x->offset > file->size)
                 continue;
@@ -663,8 +702,8 @@ int delete_database(const schema *s, const char *in_folder, const char *out_fold
                 continue;
             const unsigned char *rec = row_at(&w, staff, r);
             long histories = 0;
-            for (long h = 0; hf && h < hist->rows; h++)
-                histories += s32_at(row_at(&w, hist, h) + hf->offset) == r;
+            for (long h = 0; hf && hist->gone && h < hist->rows; h++)
+                histories += hist->gone[h] && s32_at(row_at(&w, hist, h) + hf->offset) == r;
             person_name(&w, r, name, sizeof name);
             int32_t p = pf ? s32_at(rec + pf->offset) : -1, np = nf ? s32_at(rec + nf->offset) : -1;
             char with[200] = "";
