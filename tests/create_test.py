@@ -91,10 +91,9 @@ def name_of(schema, folder, table, row):
     return get(rec, rows[row], "name"), get(rec, rows[row], "nation_id"), get(rec, rows[row], "count")
 
 
-def make(schema, folder, joined=(181, 200)):
+def make(schema, folder):
     """The made-up database: staff, non-players and players in staff.dat, two clubs and two national teams, a coach,
-    a player, links into the national teams, a blank row in each name table. joined: the days of 2002 (from 0) on
-    which staff 0 and 1 joined their clubs."""
+    a player, links into the national teams, a blank row in each name table."""
     ct.database(schema, folder)
     recs = {t: schema["records"][schema["tables"][t]["database"]["record"]] for t in
             ("staff", "non_player", "player", "club", "club_comp", "staff_history", "comp_history", "first_name",
@@ -141,13 +140,13 @@ def make(schema, folder, joined=(181, 200)):
     setv("staff", 0, "first_name", 0)
     setv("staff", 0, "second_name", 0)
     setv("staff", 0, "born", (100, 1978, 0))
-    setv("staff", 0, "date_joined", (joined[0], 2002, 0))
+    setv("staff", 0, "date_joined", (181, 2002, 0))
     setv("staff", 0, "contract_end", (181, 2004, 1))
     setv("staff", 1, "non_player", 0)
     setv("staff", 1, "club", 1)
     setv("staff", 1, "club_job", 8)
     setv("staff", 1, "born", (10, 1960, 1))
-    setv("staff", 1, "date_joined", (joined[1], 2002, 0))
+    setv("staff", 1, "date_joined", (200, 2002, 0))
     setv("staff", 1, "contract_end", (180, 2003, 0))
     setv("staff", 1, "preferences_clubs", 2, 0)
     setv("player", 0, "current_ability", 120)
@@ -279,11 +278,11 @@ def tests(app, schema_path, schema, work):
               os.path.getsize(os.path.join(out, "staff.dat")) == 3 * srec["size"] + 2 * nrec["size"] +
               3 * prec["size"])
         s = staff[2]
-        check("blank player: his staff row", get(srec, s, "id") == 2 and get(srec, s, "player") == 2 and
+        check("blank player: his staff row, joined on 1 July 2001 (the start year, not the 2002 of the joins)", get(srec, s, "id") == 2 and get(srec, s, "player") == 2 and
               get(srec, s, "non_player") == -1 and get(srec, s, "club") == 0 and get(srec, s, "club_job") == 11 and
               get(srec, s, "nation") == 0 and get(srec, s, "born") == (31, 1984) and
               get(srec, s, "contract_end") == (180, 2005) and get(srec, s, "national_club") == -1 and
-              get(srec, s, "date_joined") == (181, 2002),
+              get(srec, s, "date_joined") == (181, 2001),
               str({f["name"]: get(srec, s, f["name"]) for f in srec["fields"] if f.get("count", 1) == 1}))
         p = players[2]
         check("blank player: his player row", get(prec, p, "id") == 2 and get(prec, p, "current_ability") == 100 and
@@ -302,21 +301,6 @@ def tests(app, schema_path, schema, work):
         no_new_faults("blank player", out)
         note = open(os.path.join(out, "bosman_edited.txt"), encoding="utf-8").read()
         check("blank player: the note names the new rows", "staff 2" in note and "player 2" in note, note)
-
-    # The start year: when most joins of the database's year come before 1 July, the data was made in a season that
-    # started the year before (3.9.68: 2002 data, 2001 start), and a new person at a club joins on 1 July of it.
-    early = os.path.join(work, "Early")
-    make(schema, early, joined=(20, 40))
-    o3 = os.path.join(work, "early-out")
-    rc, o, e = dt.run(app, "--schema", schema_path, "--database", early, "--out", o3, "--create", "player",
-                      *sets("staff new second_name=Early", "staff new born=1984-02-01", "staff new nation=0",
-                            "staff new club=0", "player new current_ability=60", "player new potential_ability=90",
-                            "player new attacker=20"))
-    check("start year: written", rc == 0, o + e)
-    if rc == 0:
-        staff, srec = rows_of(schema, o3, "staff")
-        check("start year: joins on 1 July 2001, the start of a 2002 database made before July",
-              get(srec, staff[2], "date_joined") == (181, 2001), str(get(srec, staff[2], "date_joined")))
 
     # A free agent from the blank form.
     rc, o, e, out = create("--create", "player", *sets(

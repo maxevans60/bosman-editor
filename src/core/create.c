@@ -426,6 +426,14 @@ static int whole(const char *text, long long *out) {
     return *end == 0;
 }
 
+/* The year in which the first season of a new game starts, as the game sees the database: 2001, the start year of
+ * the base game. A database holds no date of its own. The game takes 2001 as the season of the official data sets
+ * and of any database it cannot measure, and measures a custom database by the dates of birth of the people it
+ * shares with the game's own 3.9.68 data: 2001 plus their year shift (cm0102-mac src/recomp_rt/win/season_dates.c,
+ * measure_folder). A port of that measure changes this one place. The join dates do not give it: 3.9.68 holds
+ * 9,172 joins of 2002 before 1 July and 12,130 after, for a game that starts in 2001. */
+#define START_YEAR 2001L
+
 static int leap(long y) {
     return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
 }
@@ -694,7 +702,7 @@ static int same_text(const unsigned char *a, const unsigned char *b, size_t size
     return i == size || (!a[i] && !b[i]);
 }
 
-static int finish_person(create_run *r, made *m, dataset *d, int year, int start, char *err, size_t err_size) {
+static int finish_person(create_run *r, made *m, dataset *d, int year, char *err, size_t err_size) {
     (void)r;
     int staff = table_of(d, "staff"), clubs = table_of(d, "club");
     int player = m->kind == EDIT_CREATE_PLAYER;
@@ -809,13 +817,12 @@ static int finish_person(create_run *r, made *m, dataset *d, int year, int start
         if (joined && !given(m, "staff", "date_joined") && (!same_club || (!end_kept &&
                                                                           !given(m, "staff", "contract_end")))) {
             unsigned char b[8];
-            long y = start ? start : year ? year : 2001;
-            date_bytes(b, 181 + leap(y), y); /* 1 July of the start year: the day the database's first season starts */
+            date_bytes(b, 181 + leap(START_YEAR), START_YEAR); /* 1 July: the day the first season starts */
             memcpy(row_at(d, staff, s) + joined->offset, b, 8);
         }
         if (end && !given(m, "staff", "contract_end") && (!same_club || !end_kept)) {
             unsigned char b[8];
-            long y = (year ? year : 2001) + 2;
+            long y = (year ? year : START_YEAR) + 2;
             date_bytes(b, 180 + leap(y), y); /* 30 June */
             memcpy(row_at(d, staff, s) + end->offset, b, 8);
         }
@@ -984,7 +991,7 @@ static int finish_club(create_run *r, int index, dataset *d, char *err, size_t e
     return 0;
 }
 
-int create_finish(create_run *r, dataset *d, int year, int start, void (*note)(void *ctx, const char *line), void *ctx,
+int create_finish(create_run *r, dataset *d, int year, void (*note)(void *ctx, const char *line), void *ctx,
                   char *err, size_t err_size) {
     if (!r)
         return 0;
@@ -995,7 +1002,7 @@ int create_finish(create_run *r, dataset *d, int year, int start, void (*note)(v
             int club = m->kind == EDIT_CREATE_CLUB;
             if (club != (pass == 0))
                 continue;
-            if (club ? finish_club(r, i, d, err, err_size) : finish_person(r, m, d, year, start, err, err_size))
+            if (club ? finish_club(r, i, d, err, err_size) : finish_person(r, m, d, year, err, err_size))
                 return 1;
             char line[900], label[200] = "", copy[64] = "";
             if (m->from >= 0)

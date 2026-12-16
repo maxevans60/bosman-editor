@@ -296,7 +296,6 @@ typedef struct {
     changed_row *rows; /* a database: the rows changed, to write back to their files */
     int row_count;
     int db_year;       /* a database: the year most of its people joined their club, once worked out, else 0 */
-    int db_start;      /* a database: the year its first season starts, once worked out, else 0 */
     char *text; /* the lines of the changes, printed only when the file is written */
     size_t text_len, text_cap;
     /* A database with name changes: the new folder holds other name rows and links than the dataset d. */
@@ -644,42 +643,6 @@ static int database_year(work *w) {
         if (counts[k] > 0 && counts[k] * 100 >= total)
             w->db_year = 1901 + k;
     return w->db_year;
-}
-
-/* The start year of a database: the year in which the season that its data describes starts. The database holds no
- * date of its own. Its year (database_year) holds the joins of the window in which the data was made: when most of
- * them come before 1 July, the data was made in the second half of a season that started the year before. The
- * 3.9.68 data: 1,091 of the 1,832 joins of 2002 at a club come from January to June, so the start year is 2001, the
- * start of the original game. 0 when the database has no year. */
-static int database_start_year(work *w) {
-    if (w->db_start)
-        return w->db_start;
-    int year = database_year(w);
-    if (!year)
-        return 0;
-    int people = dataset_find_table(&w->d, "staff");
-    if (people < 0)
-        return 0;
-    const schema_record *r = w->d.tables[people].record;
-    const schema_field *club = schema_find_field(r, "club"), *joined = schema_find_field(r, "date_joined");
-    if (!club || !joined)
-        return 0;
-    const dataset_table *t = &w->d.tables[people];
-    long first_half = 0, second_half = 0;
-    for (long i = 0; i < t->rows; i++) {
-        const unsigned char *rec = t->data + (size_t)i * (size_t)r->size;
-        if ((int32_t)read_le(rec + club->offset, 4) < 0 || (long)read_le(rec + joined->offset + 2, 2) != year)
-            continue;
-        /* The day of the year, from 0: 1 July is day 181, or 182 in a leap year. */
-        long day = (int16_t)read_le(rec + joined->offset, 2);
-        int leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-        if (day < 181 + leap)
-            first_half++;
-        else
-            second_half++;
-    }
-    w->db_start = first_half > second_half ? year - 1 : year;
-    return w->db_start;
 }
 
 /* The checks of a person's wage and contract end in a database, which a new game makes the contract from: the person
@@ -2445,7 +2408,7 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         if (names_kind(c->field) < 0 && !apply_change(&w, c, log, err, err_size))
             goto done;
     }
-    if (w.created && create_finish(w.created, &w.d, database_year(&w), database_start_year(&w), note_line, &w, err, err_size))
+    if (w.created && create_finish(w.created, &w.d, database_year(&w), note_line, &w, err, err_size))
         goto done;
     if (create_leagues_check(&w.d, leagues, err, err_size))
         goto done;
