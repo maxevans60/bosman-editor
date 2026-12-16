@@ -1021,17 +1021,17 @@ int create_finish(create_run *r, dataset *d, int year, int start, void (*note)(v
                 if (c >= 0)
                     snprintf(where, sizeof where, "at club %lld", (long long)c);
                 /* The trim of a new game (database_trim_staff_tables 0x524d70, its keep loop 0x525331 to 0x525952)
-                 * keeps a person with no club of a nation the game plays by a draw of 1 in 20 (0x5254dc) at database
-                 * size 1 or 2, unless his ability, potential or reputation passes a test of about 150 (0x5256b8 to
-                 * 0x525878). The 3.9.68 data loses its free agents the same way: a new game of the game check kept
-                 * 86 of its 2,101 English ones. The game's option load_all_players keeps every row (0x525353). */
+                 * drops most people with no club. At database size 1 or 2 ([esp+0x17], set at 0x524e9c) it keeps one
+                 * of a nation the game plays by a draw of 1 in 20 (0x5254dc), and people of other nations by later
+                 * draws (0x5259a0 on). Some ability and reputation tests keep a person as well. The 3.9.68 data
+                 * loses its free agents the same way: a new game of the game check kept 86 of its 2,101 English
+                 * ones. The game's option load_all_players (Load every player) keeps every row (0x525353). */
                 snprintf(line, sizeof line, "created staff %ld (%s %ld)%s, %s%s\n", m->staff,
                          m->kind == EDIT_CREATE_PLAYER ? "player" : "non_player",
                          m->kind == EDIT_CREATE_PLAYER ? m->player : m->non_player, copy, where,
-                         c >= 0 ? "" : ". A new game may leave him out: at database size 1 or 2 it keeps a free agent "
-                                       "only by a draw of 1 in 20, unless his ability, potential or reputation is "
-                                       "about 150 or more. Set load_all_players = on in the game's options to keep "
-                                       "every player");
+                         c >= 0 ? "" : ". A new game may leave him out: it keeps only some people with no club, by a "
+                                       "random draw. Turn on Load every player in the game's options "
+                                       "(load_all_players = on) to keep every person of the database");
                 for (int k = 0; k < NAMES_KINDS; k++)
                     m->copied[k] = m->from >= 0 ? (long)get_field(d, staff, m->staff, NAMES_TABLE[k]) : -1;
             }
@@ -1221,10 +1221,10 @@ int create_leagues_check(dataset *d, const create_leagues *l, char *err, size_t 
                          "division=none) for each club you add.", v, name, l->count[v], l->count[v] == 1 ? "" : "s",
                          now[v]);
             else
-                snprintf(err, err_size, "club_comp %ld (%s) holds %ld clubs after the changes and %ld in the database. "
+                snprintf(err, err_size, "club_comp %ld (%s) holds %ld club%s after the changes and %ld in the database. "
                          "Each division keeps its club count, because a new game stops at a league with fewer clubs. "
                          "Put a club in the division (--set club <row> division=%ld) for each club you move out.", v,
-                         name, now[v], l->count[v], v);
+                         name, now[v], now[v] == 1 ? "" : "s", l->count[v], v);
             free(now);
             return 1;
         }

@@ -658,8 +658,12 @@ static int database_start_year(work *w) {
     if (!year)
         return 0;
     int people = dataset_find_table(&w->d, "staff");
+    if (people < 0)
+        return 0;
     const schema_record *r = w->d.tables[people].record;
     const schema_field *club = schema_find_field(r, "club"), *joined = schema_find_field(r, "date_joined");
+    if (!club || !joined)
+        return 0;
     const dataset_table *t = &w->d.tables[people];
     long first_half = 0, second_half = 0;
     for (long i = 0; i < t->rows; i++) {

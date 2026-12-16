@@ -213,9 +213,9 @@ def wait_for_room(keep):
         time.sleep(30)
 
 
-def play(program, game, repo, work, db, env_extra, days, timeout, settings=""):
-    """A new game on the database folder db, with more lines of settings.txt in settings. Returns (exit code, box
-    lines, check lines, save path or None)."""
+def play(program, game, repo, work, db, env_extra, days, timeout, settings="", wait_ms=0):
+    """A new game on the database folder db, with more lines of settings.txt in settings, and wait_ms as the limit of
+    each wait of the script (0: the game's own). Returns (exit code, box lines, check lines, save path or None)."""
     sys.path.insert(0, os.path.join(repo, "tests", "smoke"))
     import smoke_run  # noqa: E402  (the game's own smoke tools)
     shutil.rmtree(work, ignore_errors=True)
@@ -228,6 +228,8 @@ def play(program, game, repo, work, db, env_extra, days, timeout, settings=""):
     s = [x.split("#")[0].strip() for x in smoke_run.STEPS]
     i = s.index("2000 dump {d}/4-news.bmp")
     steps = s[:i + 1] + HOLIDAY + ["7000000 quit"]
+    if wait_ms:
+        steps = [f"{x} {wait_ms}" if x.startswith("wait ") and len(x.split()) == 2 else x for x in steps]
     env = dict(os.environ, HOME=home, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", RECOMP_NO_BOX="1",
                RECOMP_USER_DIR=user, RECOMP_SCREEN_LOG="1", RECOMP_SAVE_AFTER_DAYS=str(days),
                RECOMP_SCRIPT="; ".join(smoke_run.scaled_steps("classic", shots, steps)), **env_extra)

@@ -27,10 +27,11 @@ Then:
       line injures its player (injury.dat of the save), while the second common-name player of each club stays fit
     - dry: each new person at a club joined it on 1 July 2001, the start year of the 3.9.68 data, and the app's
       line for each new free agent says that a new game may leave him out
-    - new game (England, Arsenal, the smoke run's steps, load_all_players = on): no box, exit 0, a save. Each new
-      person, the free agents too, is in the save by name and date of birth, with his club and current ability;
-      each new club by name, with its reputation and division. Without load_all_players a new game keeps a free
-      agent only by a draw of 1 in 20 (the trim at 0x524d70), as for the free agents of the data
+    - new game (England, Arsenal, the smoke run's steps): no box, exit 0, a save. Each new person at a club is in
+      the save by name and date of birth, with his club and current ability; each new club by name, with its
+      reputation and division. The trim of a new game (0x524d70) keeps a free agent only by a random draw, as for
+      the free agents of the data
+    - the same new game with load_all_players = on: each new person, the free agents too, is in its save
     - season: the same new game at RECOMP_TURBO=6 with RECOMP_CHECKS=1 to 1 July 2002: no box, no check line, and
       in its save each new club has a last division of the English league and a last place in it from 1 to 24 (the
       season change writes the final place of the season it played)
@@ -286,21 +287,26 @@ def main(argv):
         return 1 if fails else 0
 
     program, game = os.path.abspath(program), os.path.abspath(game)
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
         start = time.time()
-        new = pool.submit(dg.play, program, game, repo, os.path.join(keep, "new-game"), db, {}, 0, 1800,
-                          "load_all_players = on\n")
+        new = pool.submit(dg.play, program, game, repo, os.path.join(keep, "new-game"), db, {}, 0, 1800)
+        everyone = pool.submit(dg.play, program, game, repo, os.path.join(keep, "load-all"), db, {}, 0, 3600,
+                               "load_all_players = on\n", 1800000)
         season = pool.submit(dg.play, program, game, repo, os.path.join(keep, "season"), db,
                              {"RECOMP_TURBO": "6", "RECOMP_CHECKS": "1"}, dg.SEASON_DAYS, 3600)
-        code, boxes, checks, save = new.result()
-        if code != 0 or boxes or not save:
-            fail(f"new game: exit {code}, boxes {boxes[:3]}, save {'there' if save else 'missing'}")
-        else:
+
+        def people_in(label, run, want_free):
+            """The new people and clubs in the save of a new game: those at clubs always, the free agents only when
+            want_free. Returns the save, or None."""
+            code, boxes, checks, save = run.result()
+            if code != 0 or boxes or not save:
+                fail(f"{label}: exit {code}, boxes {boxes[:3]}, save {'there' if save else 'missing'}")
+                return None
             missing, differ = [], []
             for kind in ("player", "staff"):
                 got = find(app, save, kind, ("current_ability", "club"))
                 for (k, name, born), want in people.items():
-                    if k != kind:
+                    if k != kind or (not want["club"] and not want_free):
                         continue
                     g = got.get((name, born))
                     if not g:
@@ -311,15 +317,20 @@ def main(argv):
             club_wrong = [(c, w, teams.get(c)) for c, w in made.items() if not teams.get(c) or
                           teams[c]["division"] != w["division"]]
             rep_info = {c: (w["reputation"], teams[c]["reputation"]) for c, w in made.items() if teams.get(c)}
-            note(f"info  new game: club reputations, database x1 against the game's: {rep_info}")
-            with open(os.path.join(keep, "new-game", "differ.txt"), "w") as f:
+            note(f"info  {label}: club reputations, database x1 against the game's: {rep_info}")
+            with open(os.path.join(os.path.dirname(os.path.dirname(save)), "differ.txt"), "w") as f:
                 f.write(f"missing {missing}\ndiffer {differ}\nclubs {club_wrong}\n")
+            n = sum(1 for p in people.values() if p["club"] or want_free)
             if club_wrong or differ or missing:
-                fail(f"new game: {len(missing)} new people missing, {len(differ)} differ, clubs {club_wrong[:3]}; "
+                fail(f"{label}: {len(missing)} new people missing, {len(differ)} differ, clubs {club_wrong[:3]}; "
                      f"first {missing[:3]} {differ[:3]}")
             else:
-                note(f"ok    new game: no box, and all {len(people)} new people, the free agents too, and all "
-                     f"{len(made)} new clubs are in the save with their club, current ability and division")
+                note(f"ok    {label}: no box, and all {n} new people{' (the free agents too)' if want_free else ' at clubs'}"
+                     f" and all {len(made)} new clubs are in the save with their club, current ability and division")
+            return save
+
+        save = people_in("new game", new, False)
+        people_in("new game with load_all_players = on", everyone, True)
         if save:
             injured = injuries(app, save, repo)
             hurt = sorted(n for n, v in injured.items() if v >= 0)
