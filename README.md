@@ -221,6 +221,48 @@ What it does:
 - A new game keeps only the people of the nations it loads, and leaves out some players of small clubs. An edited person that it leaves out is not in the game.
 - `--move` works in a save only. To move a player, start the new game and move him in a save of it.
 
+## Check and fix a database
+
+`--check-database` reads a whole database and lists every fault it finds. `--fix-database` writes a copy of the database to a new folder with the faults it can mend mended. The database you give stays as it is.
+
+```
+bosman-editor --schema <game> --check-database "<Databases>/May 2026"
+bosman-editor --schema <game> --fix-database "<Databases>/May 2026" --out "<Databases>/May 2026 (fixed)"
+```
+
+| Option | What it does |
+|---|---|
+| `--check-database <folder>` | Lists each fault of the database, then the count. Exit code 0 when it finds no fault, 3 when it finds some |
+| `--fix-database <folder>` | Writes the new folder and lists the faults left to fix by hand |
+| `--out <folder>` | The new folder of `--fix-database`. It must not exist yet |
+| `--format tsv` | One fault a line with tabs: kind, table, row, field, value, the value the fix writes (`-` for a fault to fix by hand), and the words |
+
+Without `--out`, the new folder is `<database> (fixed)`, in the place where `--set` puts `<database> (edited)`.
+
+The check reads every table through the game's `schema.json`, and every link that the schema names. It finds these faults:
+
+| Kind | Fault | The fix |
+|---|---|---|
+| `index_count` | `index.dat` lists more records for a table than its file holds before the next table of the file or the end of the file, or fewer than none. The game stops loading there | Sets the count to the records the file holds |
+| `link` | A field that links to a row of another table holds a row past the end of that table, so it points to nothing | Sets the link to -1, no record. Other fields stay as they are |
+| `name_nation` | The nation of a name row is past the end of the nation table | Sets it to -1, no nation |
+| `index` | `index.dat` lists a file that is not in the folder, an offset outside its file, a table id twice, a table id or format that the schema does not describe, or no records for a table that records link into | None. Fix it by hand |
+| `index_header` | The header of `index.dat` lists more than 127 reserve nation competitions, more than its file holds, or manager rows outside 0 to 16 | None |
+| `id` | The id of a row is not its row number, in a table that other records link to (people, clubs, names and others). The game finds a row by its place | None |
+
+These are not faults, and the check does not list them:
+
+- A link of -1 or any other number below 0. The game reads each of them as no record.
+- More records in a file than `index.dat` lists, part of a record at the end of a file, or bytes between two tables of one file. The game reads only the records that `index.dat` lists.
+- An id that is not its row in a table that no record links to, for example the career history (`staff_history`) of the Update Team databases.
+- A name count that is not the number of people with the name, or a count of 0. The game uses the count as the weight of its random picks of names for new people, so a name with the count 0 is never picked. The original data does not keep the count equal to the number of people with the name. A note gives the number of names that people use and that have the count 0.
+
+The original 3.9.68 data has 329 faults of its own: non-player records whose first staff link points past the staff table. The game's load reads each of them as no record. The Update Team databases have some of the same faults.
+
+The Update Team databases keep `staff.dat` in the form that the game keeps in memory (format 2, with the preferences as table id 22), which the schema of game 0.8.4 does not describe. The check reads them in that form and says so in a note. The other commands of the app do not read these databases yet.
+
+The fixed folder holds a copy of each `.dat` file of the database, with the fixes, and `bosman_fixed.txt`, which lists them. The app checks the new folder before it gives it its name: it must have no fault left that the fix mends.
+
 ## Search
 
 `--search` searches the players, the staff or the teams of a save or a database, and prints a table.

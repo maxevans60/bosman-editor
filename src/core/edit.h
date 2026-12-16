@@ -45,6 +45,28 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
 int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
                   int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size);
 
+/* One file of a new database folder: its name and its bytes. */
+typedef struct {
+    char *name;
+    unsigned char *data;
+    size_t size;
+} edit_db_file;
+
+/* Reads every .dat file of the database folder in (the files index.dat lists, index.dat, and the other .dat files
+ * beside them). Other files and folders are not database files and stay out. Returns the files (free them with
+ * edit_db_files_free), or NULL with a message in err. */
+edit_db_file *edit_read_db_files(const char *in, int *count, char *err, size_t err_size);
+void edit_db_files_free(edit_db_file *files, int count);
+
+/* Writes the files as a new database folder, as edit_database does: out_folder, or with out_folder NULL the folder
+ * "<name> (<word>)" (or "(<word> 2)" and on) of edit_database, which must not be there yet, nor be in_folder or inside
+ * it. The folder is written under a temporary name, each file is read back, then verify (when not NULL) checks the
+ * folder, and only then the folder takes its name. written gets its path. Returns 0, or 1 with a message in err: then
+ * no folder is written. */
+int edit_write_db_folder(const char *in_folder, const char *out_folder, const char *word, const edit_db_file *files,
+                         int count, int (*verify)(void *ctx, const char *folder, char *err, size_t err_size),
+                         void *ctx, char *written, size_t written_size, char *err, size_t err_size);
+
 /* Prints the fields that Edit mode changes, with the values the game accepts. */
 void edit_list_fields(FILE *out, const schema *s);
 

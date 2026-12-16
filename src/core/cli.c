@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "dataset.h"
+#include "dbcheck.h"
 #include "dump.h"
 #include "edit.h"
 #include "files.h"
@@ -42,6 +43,8 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --save <file> | --database <folder> --set ... --move ... --check\n"
     "       bosman-editor --schema <...> --save <file> | --database <folder> --edit-fields player|staff|team <row>\n"
     "       bosman-editor --schema <...> --list-edits\n"
+    "       bosman-editor --schema <...> --check-database <folder> [--format text|tsv]\n"
+    "       bosman-editor --schema <...> --fix-database <folder> [--out <folder>]\n"
     "       bosman-editor --find-game | --version\n"
     "\n"
     "  --schema        the game (its folder, its Mac app or its Linux AppImage) or its schema.json, or built-in.\n"
@@ -87,6 +90,14 @@ static const char USAGE[] =
     "                  Databases folder). It must not exist yet\n"
     "  --list-edits    lists the fields that --set changes, with the values the game accepts\n"
     "  --check         with --set and --move: runs every check and prints the changes, and writes nothing\n"
+    "  --check-database checks a whole database: the counts and the header of index.dat, each id that\n"
+    "                  points to nothing, the id of each row that records link to, and the nations and the\n"
+    "                  counts of the names. It prints every fault, and says which ones --fix-database mends.\n"
+    "                  Exit code 0 when it finds no fault, 3 when it finds some. It changes nothing\n"
+    "  --fix-database  writes the database to a new folder with the counts of index.dat and each id that\n"
+    "                  points to nothing mended (an id becomes -1), and prints the faults left to fix by\n"
+    "                  hand. The new folder is --out, or \"<database> (fixed)\" where --set puts\n"
+    "                  \"<database> (edited)\". The database stays as it is\n"
     "  --edit-fields   lists the fields Edit mode changes for one row of a search (a player's or a staff\n"
     "                  member's staff row, a team's club row): table, row, field, kind, values, value now,\n"
     "                  and why a field cannot change. The window's edit form shows the same\n"
@@ -439,6 +450,7 @@ static int cli_run(int argc, char **argv) {
     g_edits = calloc((size_t)argc + 1, sizeof *g_edits);
     g_moves = calloc((size_t)argc + 1, sizeof *g_moves);
     int list_edits = 0, check_only = 0;
+    const char *check_db = NULL, *fix_db = NULL;
     const char *out_path = NULL;
     if (!g_edits || !g_moves) {
         free(actions);
@@ -539,6 +551,10 @@ static int cli_run(int argc, char **argv) {
             list_edits = 1;
         } else if (strcmp(a, "--check") == 0) {
             check_only = 1;
+        } else if (strcmp(a, "--check-database") == 0 && more >= 1) {
+            check_db = argv[++i];
+        } else if (strcmp(a, "--fix-database") == 0 && more >= 1) {
+            fix_db = argv[++i];
         } else if (strcmp(a, "--edit-fields") == 0 && more >= 2) {
             char *end;
             errno = 0;
@@ -631,12 +647,31 @@ static int cli_run(int argc, char **argv) {
     }
     /* Edit mode: --set and --move with --save and nothing else that reads or writes. */
     int editing = g_edit_count || g_move_count;
+    /* The whole database check and fix: alone, with --schema, --format and (the fix) --out. */
+    if (check_db || fix_db) {
+        const char *bad = NULL;
+        if (check_db && fix_db)
+            bad = "Give --check-database or --fix-database, not both.";
+        else if (editing || check_only || list_edits || save_path || db_path || action_count || q.kind >= 0 ||
+                 q.where_count || q.columns || q.sort || q.csv || q.pls || q.compare || q.list_columns || save_name ||
+                 run_name || delete_name || list_kept)
+            bad = "Give --check-database and --fix-database alone, with --schema, --format and --out.";
+        else if (check_db && out_path)
+            bad = "--check-database writes nothing, so it takes no --out.";
+        else if (csv_format)
+            bad = "--check-database prints text or tsv.";
+        if (bad) {
+            free(actions);
+            free(q.where);
+            return usage(bad);
+        }
+    }
     if (check_only && !editing) {
         free(actions);
         free(q.where);
         return usage("--check checks the changes of --set and --move.");
     }
-    if (editing || out_path || list_edits) {
+    if ((editing || out_path || list_edits) && !fix_db) {
         const char *bad = NULL;
         if (list_edits && (editing || out_path || save_path || db_path))
             bad = "Give --list-edits alone, with --schema if you like.";
@@ -774,6 +809,52 @@ static int cli_run(int argc, char **argv) {
         free(actions);
         free(q.where);
         return 1;
+    }
+    if (check_db || fix_db) {
+        int code = 0;
+        char why[2048], written[4200];
+        dbcheck_report r;
+        if (check_db) {
+            if (dbcheck_database(&s, check_db, &r, why, sizeof why)) {
+                fprintf(stderr, "%s\n", why);
+                code = 1;
+            } else {
+                dbcheck_print(stdout, &r, format == DUMP_TSV);
+                code = r.count ? 3 : 0;
+                dbcheck_report_free(&r);
+            }
+        } else {
+            int tsv = format == DUMP_TSV;
+            const char *hash = tsv ? "# " : "";
+            int fixed = dbcheck_fix(&s, fix_db, out_path, stdout, tsv, written, sizeof written, &r, why, sizeof why);
+            if (fixed == 1) {
+                fprintf(stderr, "%s\nNo folder was written.\n", why);
+                code = 1;
+            } else if (fixed == 3) {
+                printf("%sFixed database written to %s\n", hash, written);
+                fprintf(stderr, "The new folder cannot be checked again: %s\n", why);
+                code = 1;
+            } else {
+                if (fixed == 2)
+                    printf("%sNothing to fix: the database has no fault that --fix-database mends. No folder was "
+                           "written.\n", hash);
+                else
+                    printf("%sFixed database written to %s\n", hash, written);
+                if (r.count) {
+                    printf("%s%s", hash, fixed == 2 ? "Faults to fix by hand:\n" : "Faults of the new folder, to fix by hand:\n");
+                    dbcheck_print(stdout, &r, format == DUMP_TSV);
+                }
+                code = r.count ? 3 : 0;
+                dbcheck_report_free(&r);
+            }
+        }
+        if (fflush(stdout) != 0 && !code)
+            code = 1;
+        schema_free(&s);
+        free(found);
+        free(actions);
+        free(q.where);
+        return code;
     }
     if (list_edits || editing) {
         int code = 0;

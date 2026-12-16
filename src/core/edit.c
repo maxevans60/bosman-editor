@@ -1561,10 +1561,10 @@ static int same_name(const char *a, const char *b) {
     return !*a && !*b;
 }
 
-/* "<place>/<name> (edited)", or "(edited 2)" and on, the first that is not there. The place is the folder Databases
+/* "<place>/<name> (<word>)", or "(<word> 2)" and on, the first that is not there (word: "edited" or "fixed"). The place is the folder Databases
  * that holds the database, as the game finds a database one or two levels below a folder of Databases; for another
  * database (the game's own Data folder) it is the game's Databases folder. NULL with a message in err. */
-static char *default_db_out(const char *in, char *err, size_t err_size) {
+static char *default_db_out(const char *in, const char *word, char *err, size_t err_size) {
     char *path = path_trimmed(in);
     if (!path) {
         snprintf(err, err_size, "Out of memory.");
@@ -1618,9 +1618,9 @@ static char *default_db_out(const char *in, char *err, size_t err_size) {
         for (int k = 1; out && k < 100; k++) {
             char leaf[300];
             if (k == 1)
-                snprintf(leaf, sizeof leaf, "%s (edited)", name);
+                snprintf(leaf, sizeof leaf, "%s (%s)", name, word);
             else
-                snprintf(leaf, sizeof leaf, "%s (edited %d)", name, k);
+                snprintf(leaf, sizeof leaf, "%s (%s %d)", name, word, k);
             char *full = path_join(place, leaf);
             if (full && path_kind(full) == PATH_NONE) {
                 free(out);
@@ -1635,20 +1635,15 @@ static char *default_db_out(const char *in, char *err, size_t err_size) {
         }
     }
     if (!out)
-        snprintf(err, err_size, "No free name for the edited database in %s. Give one with --out.", place);
+        snprintf(err, err_size, "No free name for the %s database in %s. Give one with --out.", word, place);
     free(place);
     free(name);
     return out;
 }
 
-/* One file of the new folder: its name and its bytes. */
-typedef struct {
-    char *name;
-    unsigned char *data;
-    size_t size;
-} db_out_file;
+typedef edit_db_file db_out_file;
 
-static void db_files_free(db_out_file *f, int n) {
+void edit_db_files_free(edit_db_file *f, int n) {
     for (int i = 0; i < n; i++) {
         free(f[i].name);
         free(f[i].data);
@@ -1656,15 +1651,16 @@ static void db_files_free(db_out_file *f, int n) {
     free(f);
 }
 
+static void db_files_free(db_out_file *f, int n) {
+    edit_db_files_free(f, n);
+}
+
 static int ends_with_dat(const char *name) {
     size_t n = strlen(name);
     return n > 4 && same_name(name + n - 4, ".dat");
 }
 
-/* The files of the new folder: each .dat file of the database (the files index.dat lists, index.dat, and the other
- * .dat files beside them), with the changed rows written into the bytes of their records. Other files and folders
- * (pictures, tactics, fonts in the game's Data folder) are not database files and stay out. */
-static db_out_file *db_files(work *w, const char *in, int *count, char *err, size_t err_size) {
+edit_db_file *edit_read_db_files(const char *in, int *count, char *err, size_t err_size) {
     folder_entry *entries = NULL;
     int n = 0;
     char why[256];
@@ -1706,6 +1702,22 @@ static db_out_file *db_files(work *w, const char *in, int *count, char *err, siz
         snprintf(err, err_size, "Out of memory.");
         return NULL;
     }
+    if (!ok) {
+        db_files_free(files, made);
+        return NULL;
+    }
+    *count = made;
+    return files;
+}
+
+/* The files of the new folder: each .dat file of the database (the files index.dat lists, index.dat, and the other
+ * .dat files beside them), with the changed rows written into the bytes of their records. Other files and folders
+ * (pictures, tactics, fonts in the game's Data folder) are not database files and stay out. */
+static db_out_file *db_files(work *w, const char *in, int *count, char *err, size_t err_size) {
+    int made = 0, ok = 1;
+    db_out_file *files = edit_read_db_files(in, &made, err, err_size);
+    if (!files)
+        return NULL;
     /* Each changed row into its file, at the place index.dat gives its records. */
     for (int i = 0; ok && i < w->row_count; i++) {
         const dataset_table *t = &w->d.tables[w->rows[i].table];
@@ -1765,10 +1777,8 @@ static void remove_db_folder(const db_out_file *files, int count, const char *fo
     remove_folder(folder);
 }
 
-/* Reads the new folder back: each file holds the bytes the app wrote, and the folder opens as a database with the
- * rows of the edited database. Returns 1, or 0 with a message in err. */
-static int check_db_written(work *w, const db_out_file *files, int count, const char *folder, char *err,
-                            size_t err_size) {
+/* Reads the new folder back: each file holds the bytes the app wrote. Returns 1, or 0 with a message in err. */
+static int check_db_bytes(const db_out_file *files, int count, const char *folder, char *err, size_t err_size) {
     char why[1024];
     for (int i = 0; i < count; i++) {
         char *p = path_join(folder, files[i].name);
@@ -1783,6 +1793,13 @@ static int check_db_written(work *w, const db_out_file *files, int count, const 
             return 0;
         }
     }
+    return 1;
+}
+
+/* The folder opens as a database with the rows of the edited database. Returns 1, or 0 with a message in err. */
+static int check_db_written(void *ctx, const char *folder, char *err, size_t err_size) {
+    work *w = ctx;
+    char why[1024];
     dataset again;
     if (dataset_open_database(&again, w->s, folder, why, sizeof why)) {
         snprintf(err, err_size, "The new folder does not open as a database (%s), so it was not kept.", why);
@@ -1800,50 +1817,38 @@ static int check_db_written(work *w, const db_out_file *files, int count, const 
     return ok;
 }
 
-/* edit_database, or with check_only every check of it and no folder: notes then gets the lines the write would
- * print. The check looks at the folder the write would make with no --out, and makes no folder. */
-static int db_run(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
-                  int count, FILE *log, char *written, size_t written_size, int check_only, char **notes, char *err,
-                  size_t err_size) {
-    if (count <= 0) {
-        snprintf(err, err_size, "Give at least one change with --set.");
-        return 1;
-    }
-    work w = {0};
-    w.s = s;
-    if (dataset_open_database(&w.d, s, in_folder, err, err_size))
-        return 1;
-    int result = 1, file_count = 0;
-    db_out_file *files = NULL;
-    char *in = absolute_path(in_folder), *out = NULL, *place = NULL;
-    char *tmp = NULL, why[256];
-    int made_place = 0;
-    if (!in) {
-        snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_folder);
-        goto done;
-    }
+/* Where a new database folder goes: out_folder, or with out_folder NULL the default "<name> (<word>)" folder of
+ * default_db_out. It must not be there yet, nor be the database in (an absolute path) or inside it. place gets the
+ * folder that holds it. Only the game's Databases folder is made when it is not there yet, only in the game's user
+ * folder and not with check_only; made_place then says so. Returns 1, or 0 with a message in err. */
+static int db_out_place(const char *in, const char *out_folder, const char *word, int check_only, char **out_path,
+                        char **place_path, int *made_place, char *err, size_t err_size) {
+    char *out = NULL, *place = NULL, why[256];
+    *out_path = *place_path = NULL;
+    *made_place = 0;
     if (out_folder) {
         char *given = path_trimmed(out_folder);
         if (given && path_kind(given) != PATH_NONE) {
             snprintf(err, err_size, "%s is there already. Bosman Editor never writes over a file or a folder.", given);
             free(given);
-            goto done;
+            return 0;
         }
         free(given);
         out = absolute_path(out_folder);
         if (!out) {
             snprintf(err, err_size, "The app cannot work out where the folder %s would be. Give a folder in a folder "
                      "that is there.", out_folder);
-            goto done;
+            return 0;
         }
     } else {
-        out = default_db_out(in, err, err_size);
+        out = default_db_out(in, word, err, err_size);
         if (!out)
-            goto done;
+            return 0;
     }
     if (path_kind(out) != PATH_NONE) {
         snprintf(err, err_size, "%s is there already. Bosman Editor never writes over a file or a folder.", out);
-        goto done;
+        free(out);
+        return 0;
     }
     {
         /* The new folder is never the database or inside it: the database stays as it is. */
@@ -1851,15 +1856,15 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         if (strncasecmp_ascii(out, in, n) == 0 && (out[n] == 0 || is_sep_char(out[n]) || is_sep_char(in[n - 1]))) {
             snprintf(err, err_size, "The new folder %s would be inside the database %s, which Bosman Editor never "
                      "changes. Give a folder outside it.", out, in);
-            goto done;
+            free(out);
+            return 0;
         }
     }
-    /* The folder that gets the new folder. Only the game's Databases folder is made when it is not there yet, and
-     * only in the game's user folder. */
     place = path_trimmed(out);
     if (!place) {
         snprintf(err, err_size, "Out of memory.");
-        goto done;
+        free(out);
+        return 0;
     }
     {
         char *cut = (char *)last_name(place);
@@ -1885,16 +1890,106 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
             snprintf(err, err_size, "The folder %s is not there. Bosman Editor makes the new folder only in a folder "
                      "that is there%s.", place, out_folder ? "" : ". Start the game once, or give the new folder with "
                      "--out");
-            goto done;
+            free(out);
+            free(place);
+            return 0;
         }
         if (!check_only) {
             if (make_folders(place, why, sizeof why)) {
                 snprintf(err, err_size, "The folder %s cannot be made: %s.", place, why);
-                goto done;
+                free(out);
+                free(place);
+                return 0;
             }
-            made_place = 1;
+            *made_place = 1;
         }
     }
+    *out_path = out;
+    *place_path = place;
+    return 1;
+}
+
+/* Writes the files as the new folder out. The folder is made under a temporary name beside the new one, checked there
+ * (each file holds the bytes, then verify on the folder), and only then takes its name, which a file or folder of
+ * that name refuses. A stop half way leaves no database under the new name. Returns 1, or 0 with a message in err. */
+static int db_out_write(const char *out, const char *word, const db_out_file *files, int file_count,
+                        int (*verify)(void *ctx, const char *folder, char *err, size_t err_size), void *ctx,
+                        char *err, size_t err_size) {
+    char why[256];
+    char *tmp = malloc(strlen(out) + 40);
+    if (!tmp) {
+        snprintf(err, err_size, "Out of memory.");
+        return 0;
+    }
+    snprintf(tmp, strlen(out) + 40, "%s.bosman-%ld.part", out, process_id());
+    if (path_kind(tmp) != PATH_NONE || make_folders(tmp, why, sizeof why)) {
+        snprintf(err, err_size, "The folder %s cannot be made.", tmp);
+        free(tmp);
+        return 0;
+    }
+    if (!write_db_files(files, file_count, tmp, err, err_size) || !check_db_bytes(files, file_count, tmp, err, err_size) ||
+        (verify && !verify(ctx, tmp, err, err_size))) {
+        remove_db_folder(files, file_count, tmp);
+        free(tmp);
+        return 0;
+    }
+    int moved = move_folder_to_new_name(tmp, out);
+    if (moved) {
+        remove_db_folder(files, file_count, tmp);
+        if (moved == 1)
+            snprintf(err, err_size, "%s is there already. Bosman Editor never writes over a file or a folder.", out);
+        else
+            snprintf(err, err_size, "The %s database cannot take the name %s.", word, out);
+        free(tmp);
+        return 0;
+    }
+    free(tmp);
+    return 1;
+}
+
+int edit_write_db_folder(const char *in_folder, const char *out_folder, const char *word, const edit_db_file *files,
+                         int count, int (*verify)(void *ctx, const char *folder, char *err, size_t err_size),
+                         void *ctx, char *written, size_t written_size, char *err, size_t err_size) {
+    char *in = absolute_path(in_folder), *out = NULL, *place = NULL;
+    int made_place = 0, ok = 0;
+    if (!in)
+        snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_folder);
+    else if (db_out_place(in, out_folder, word, 0, &out, &place, &made_place, err, err_size) &&
+             db_out_write(out, word, files, count, verify, ctx, err, err_size)) {
+        snprintf(written, written_size, "%s", out);
+        ok = 1;
+    }
+    if (!ok && made_place)
+        remove_folder(place); /* only when it is still empty */
+    free(in);
+    free(out);
+    free(place);
+    return ok ? 0 : 1;
+}
+
+/* edit_database, or with check_only every check of it and no folder: notes then gets the lines the write would
+ * print. The check looks at the folder the write would make with no --out, and makes no folder. */
+static int db_run(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
+                  int count, FILE *log, char *written, size_t written_size, int check_only, char **notes, char *err,
+                  size_t err_size) {
+    if (count <= 0) {
+        snprintf(err, err_size, "Give at least one change with --set.");
+        return 1;
+    }
+    work w = {0};
+    w.s = s;
+    if (dataset_open_database(&w.d, s, in_folder, err, err_size))
+        return 1;
+    int result = 1, file_count = 0;
+    db_out_file *files = NULL;
+    char *in = absolute_path(in_folder), *out = NULL, *place = NULL;
+    int made_place = 0;
+    if (!in) {
+        snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_folder);
+        goto done;
+    }
+    if (!db_out_place(in, out_folder, "edited", check_only, &out, &place, &made_place, err, err_size))
+        goto done;
     for (int i = 0; i < count; i++)
         if (!apply_change(&w, &changes[i], log, err, err_size))
             goto done;
@@ -1937,32 +2032,8 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         f->size = (size_t)snprintf((char *)f->data, n, "%s%s\nwith these changes:\n%s", head, in,
                                    w.text ? w.text : "");
     }
-    /* The folder is made under a temporary name beside the new one, checked there, and only then takes its name,
-     * which a file or folder of that name refuses. A stop half way leaves no database under the new name. */
-    tmp = malloc(strlen(out) + 40);
-    if (!tmp) {
-        snprintf(err, err_size, "Out of memory.");
+    if (!db_out_write(out, "edited", files, file_count, check_db_written, &w, err, err_size))
         goto done;
-    }
-    snprintf(tmp, strlen(out) + 40, "%s.bosman-%ld.part", out, process_id());
-    if (path_kind(tmp) != PATH_NONE || make_folders(tmp, why, sizeof why)) {
-        snprintf(err, err_size, "The folder %s cannot be made.", tmp);
-        free(tmp);
-        tmp = NULL;
-        goto done;
-    }
-    if (!write_db_files(files, file_count, tmp, err, err_size) ||
-        !check_db_written(&w, files, file_count - 1, tmp, err, err_size)) {
-        remove_db_folder(files, file_count, tmp);
-        goto done;
-    }
-    int moved = move_folder_to_new_name(tmp, out);
-    if (moved) {
-        remove_db_folder(files, file_count, tmp);
-        snprintf(err, err_size, moved == 1 ? "%s is there already. Bosman Editor never writes over a file or a folder."
-                                           : "The edited database cannot take the name %s.", out);
-        goto done;
-    }
     if (log && w.text)
         fputs(w.text, log);
     snprintf(written, written_size, "%s", out);
@@ -1971,7 +2042,6 @@ done:
     if (result && made_place)
         remove_folder(place); /* only when it is still empty */
     db_files_free(files, file_count);
-    free(tmp);
     free(out);
     free(in);
     free(place);
@@ -2272,7 +2342,7 @@ char *edit_default_out(const char *in_path, int database, char *err, size_t err_
         snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_path);
         return NULL;
     }
-    char *out = default_db_out(in, err, err_size);
+    char *out = default_db_out(in, "edited", err, err_size);
     free(in);
     return out;
 }
