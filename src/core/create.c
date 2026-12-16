@@ -947,9 +947,10 @@ static int finish_club(create_run *r, int index, dataset *d, char *err, size_t e
         if (n && sn) {
             unsigned char *row = row_at(d, clubs, c);
             memset(row + sn->offset, 0, (size_t)sn->size);
-            size_t len = strnlen((const char *)row + n->offset, (size_t)n->size);
-            if (len > (size_t)sn->size - 1)
-                len = (size_t)sn->size - 1;
+            /* The name up to its end or the room of the short name, less its end byte (strnlen is POSIX, not C). */
+            size_t len = 0;
+            while (len < (size_t)n->size && len < (size_t)sn->size - 1 && row[n->offset + len])
+                len++;
             memcpy(row + sn->offset, row + n->offset, len);
         }
     }
