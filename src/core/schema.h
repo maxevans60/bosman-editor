@@ -70,6 +70,10 @@ typedef struct {
     char **parts;
     schema_ratings *save_ratings; /* NULL: the save holds every field as its type says */
     schema_old_bytes *save_old_bytes; /* NULL: every field of every row holds a value */
+    /* The last named record of the table (the schema's named_records, from the game after release 0.8.7): the same
+     * bytes as database_record, with names for some of its unknown bytes, links among them. NULL when the schema
+     * names none, or when it is not the size of database_record. */
+    const schema_record *named_record;
 } schema_table;
 
 typedef struct {
@@ -79,6 +83,27 @@ typedef struct {
     int format_count;
     int *formats;
 } schema_table_id;
+
+/* One entry of needed_names: a key id of the game. Its names (hashes: needs_hash) are alternatives: the game finds
+ * the record when at least one row of the table has one of them. why: codes of the schema's reasons. */
+typedef struct {
+    char *key;
+    int name_count;
+    char (*names)[17];
+    int why_count;
+    char **why;
+} schema_needed;
+
+typedef struct {
+    const schema_table *table;
+    int count;
+    schema_needed *entries;
+} schema_needed_table;
+
+/* The needed_names hash of a name (its bytes up to the first 0 byte, at most size): SHA-256 of the bytes with A to Z
+ * as a to z, the first 16 lowercase hex digits, into out (17 bytes). */
+void schema_needed_hash(const unsigned char *name, size_t size, char out[17]);
+
 
 /* A section of a sectioned save part (save.sectioned_parts): one value, records, or a group that repeats. */
 enum { SECTION_VALUE = 0, SECTION_RECORDS = 1, SECTION_GROUP = 2 };
@@ -140,7 +165,17 @@ typedef struct {
     const schema_field *mark_field; /* the schema version in the mark */
     char *edited_part;
     schema_record edited_record;
+    /* needed_names (game slice G8): the names the game finds records by. has_needed 0: the schema has none (a game
+     * before G8), so the app cannot know them; needed_bad not 0: it has them but the app cannot read them. */
+    int has_needed, needed_bad;
+    int needed_table_count;
+    schema_needed_table *needed_tables;
+    int reason_count;
+    char **reason_codes, **reason_texts;
 } schema;
+
+/* The text of a reason code of needed_names, or NULL. */
+const char *schema_needed_reason(const schema *s, const char *code);
 
 /* Result of schema_load. */
 enum { SCHEMA_OK = 0, SCHEMA_MISSING = 1, SCHEMA_NEWER = 2, SCHEMA_BAD = 3 };
