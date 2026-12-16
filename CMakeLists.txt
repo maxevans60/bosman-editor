@@ -100,10 +100,16 @@ if(BOSMAN_UI)
         target_link_libraries(imgui PUBLIC SDL2::SDL2-static)
     endif()
 
-    # The fonts and icons of look A, built into the program: Inter, JetBrains Mono (OFL) and Lucide (ISC).
-    set(FONT_NAMES font_inter_regular font_inter_medium font_inter_semibold font_mono font_lucide)
-    set(FONT_FILES ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf
-        ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Medium.ttf
+    # The fonts and icons of the look (look 2, Club colour), built into the program: Barlow and Barlow Semi
+    # Condensed, Inter for the signs Barlow lacks and the window icon, JetBrains Mono (all OFL) and Lucide (ISC).
+    set(FONT_NAMES font_barlow_regular font_barlow_medium font_barlow_semibold font_barlow_sc_semibold
+        font_barlow_sc_bold font_inter_regular font_inter_semibold font_mono font_lucide)
+    set(FONT_FILES ${CMAKE_SOURCE_DIR}/third_party/barlow/Barlow-Regular.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/barlow/Barlow-Medium.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/barlow/Barlow-SemiBold.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/barlow/BarlowSemiCondensed-SemiBold.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/barlow/BarlowSemiCondensed-Bold.ttf
+        ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-Regular.ttf
         ${CMAKE_SOURCE_DIR}/third_party/inter/Inter-SemiBold.ttf
         ${CMAKE_SOURCE_DIR}/third_party/jetbrains-mono/JetBrainsMono-Regular.ttf
         ${CMAKE_SOURCE_DIR}/third_party/lucide/lucide.ttf)

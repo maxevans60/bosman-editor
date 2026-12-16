@@ -321,8 +321,8 @@ bool ScoutApp::write_edits(const std::string &target) {
 void ScoutApp::draw_edit_toolbar(float check_x, float write_x, float y) {
     bool any = pending();
     ImGui::SetCursorScreenPos(ImVec2(check_x, y));
-    if (button(ICON_CIRCLE_CHECK, "Check", any))
-        check_edits();
+    if (button(ICON_CIRCLE_CHECK, "Check", any) && !check_edits())
+        sound(ALERT);
     tip("Run every check of the write on the changes\nNothing is written");
     ImGui::SetCursorScreenPos(ImVec2(write_x, y));
     bool save = opened_->d.is_save;
@@ -348,9 +348,13 @@ void ScoutApp::draw_changes() {
     heading("CHANGES");
     size_t n = edits_.size() + moves_.size() + typed_.size();
     if (n) {
+        // The count in a pill of the accent (.badge).
         std::string count = std::to_string(n);
-        ImVec2 m = measure(fonts.small, count.c_str());
-        put(fonts.small, ImVec2(h.x + w - 22.0f - m.x, h.y + 6.0f), ACC, count.c_str());
+        ImVec2 m = measure(fonts.small_medium, count.c_str());
+        float pw = std::max(22.0f, m.x + 12.0f), px = h.x + w - 26.0f - pw;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(px, h.y + 4.0f), ImVec2(px + pw, h.y + 24.0f), ACC, 10.0f);
+        put(fonts.small_medium, ImVec2(px + (pw - m.x) * 0.5f, h.y + 14.0f - fsize(fonts.small_medium) * 0.5f),
+            ink_on(ACC), count.c_str());
         ImGui::SetCursorScreenPos(ImVec2(h.x + w - 22.0f + 4.0f, h.y + 4.0f));
         if (bare_icon("##drop all", ICON_TRASH, FAINT, 18.0f)) {
             edits_.clear();
@@ -368,25 +372,35 @@ void ScoutApp::draw_changes() {
         return;
     }
     int drop = -1, drop_move = -1;
+    // Each change is a small card; a new one springs in from the left (0.34 s), a value the field does not take is red.
     auto line = [&](int id, const std::string &who, const std::string &what, const std::string &tip_text,
                     ImU32 what_colour = MUTE) {
-        ImGui::PushID(id);
+        (void)id;
+        ImGui::PushID(tip_text.c_str()); // by what it changes, so that a card keeps its motion when one above goes
+        ImGui::PushID(who.c_str());
         ImVec2 at = ImGui::GetCursorScreenPos();
-        bool hover = ImGui::IsMouseHoveringRect(at, ImVec2(at.x + w, at.y + 38.0f));
-        if (hover)
-            ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + w, at.y + 38.0f), HOVER, 6.0f);
-        ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f, at.y + 3.0f));
-        clipped(fonts.body, INK2, who.c_str(), at.x + w - 28.0f);
-        ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f, at.y + 20.0f));
-        clipped(fonts.small, what_colour, what.c_str(), at.x + w - 28.0f);
+        const float H = 42.0f;
+        float in = anim(ImGui::GetID("##in"), true, 0.34f, POP);
+        bool bad = what_colour == RED;
+        bool hover = ImGui::IsMouseHoveringRect(at, ImVec2(at.x + w, at.y + H));
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        float dx = -14.0f * (1.0f - in);
+        ImVec2 a(at.x + dx, at.y), b(at.x + w + dx, at.y + H);
+        dl->AddRectFilled(a, b, fade(bad ? RED_SOFT : PANE, in), 7.0f);
+        dl->AddRect(a, b, fade(bad ? IM_COL32(0xf3, 0xc4, 0xc4, 255) : hover ? LINE : LINE2, in), 7.0f);
+        ImGui::SetCursorScreenPos(ImVec2(a.x + 10.0f, at.y + 4.0f));
+        clipped(fonts.medium, fade(INK, in), who.c_str(), a.x + w - 30.0f);
+        ImGui::SetCursorScreenPos(ImVec2(a.x + 10.0f, at.y + 22.0f));
+        clipped(fonts.small, fade(what_colour, in), what.c_str(), a.x + w - 30.0f);
         ImGui::SetCursorScreenPos(at);
-        ImGui::Dummy(ImVec2(w - 26.0f, 38.0f));
+        ImGui::Dummy(ImVec2(w - 28.0f, H));
         tip(tip_text.c_str());
-        ImGui::SetCursorScreenPos(ImVec2(at.x + w - 24.0f, at.y + 9.0f));
+        ImGui::SetCursorScreenPos(ImVec2(at.x + w - 27.0f, at.y + 11.0f));
         bool x = bare_icon("##drop", ICON_X, FAINT);
         tip("Drop this change");
-        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + 38.0f));
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + H + 3.0f));
         ImGui::Dummy(ImVec2(0, 0));
+        ImGui::PopID();
         ImGui::PopID();
         return x;
     };
@@ -484,14 +498,19 @@ void ScoutApp::draw_edit_field(int i, float w) {
         std::snprintf(buf, sizeof buf, "%s", shown.c_str());
         ImGui::SetCursorScreenPos(ImVec2(bx, at.y + 2.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 4));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::PushStyleColor(ImGuiCol_Border, v4(bad ? RED : changed ? ACC : LINE));
+        bool focus = ImGui::GetActiveID() == ImGui::GetID("##v");
+        ImGui::PushStyleColor(ImGuiCol_Border, v4(bad ? RED : changed || focus ? ACC : LINE));
         ImGui::PushStyleColor(ImGuiCol_FrameBg, v4(bad ? RED_SOFT : changed ? ACC_SOFT : PANE));
         ImGui::PushFont(fonts.body);
         ImGui::SetNextItemWidth(box);
         if (ImGui::InputText("##v", buf, sizeof buf, ImGuiInputTextFlags_AutoSelectAll))
             form_set(i, buf);
+        if (focus) // the focus ring: 0 0 0 3px of the accent at 18 %
+            ImGui::GetWindowDrawList()->AddRect(ImVec2(ImGui::GetItemRectMin().x - 2.0f, ImGui::GetItemRectMin().y - 2.0f),
+                                                ImVec2(ImGui::GetItemRectMax().x + 2.0f, ImGui::GetItemRectMax().y + 2.0f),
+                                                fade(ACC, 0.18f), 10.0f, 0, 3.0f);
         ImGui::PopFont();
         ImGui::PopStyleColor(2);
         ImGui::PopStyleVar(3);
@@ -514,24 +533,33 @@ void ScoutApp::draw_edit_drawer() {
     ImVec2 at = ImGui::GetCursorScreenPos();
     ImDrawList *dl = ImGui::GetWindowDrawList();
 
-    // The heading: name, club and close.
+    // The heading on the club's band: name, club and close. The band is drawn after the text (on the channel below
+    // it), when its height is known.
     std::string name = row_label(row);
     std::string sub = people ? value_text("club", row) : value_text("division", row);
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, at.y + 12.0f));
-    ImGui::PushTextWrapPos(at.x + w - 50.0f - ImGui::GetWindowPos().x);
-    text(fonts.title, INK, name.c_str());
+    ImVec2 b0(at.x + 10.0f, at.y + 10.0f);
+    float bw = w - 20.0f;
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + 16.0f, b0.y + 13.0f));
+    ImGui::PushTextWrapPos(b0.x + bw - 48.0f - ImGui::GetWindowPos().x);
+    text(fonts.title, CLUB_INK, name.c_str());
     ImGui::PopTextWrapPos();
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, ImGui::GetCursorScreenPos().y + 2.0f));
-    text(fonts.body, MUTE, sub.empty() ? "-" : sub.c_str());
-    float y = ImGui::GetCursorScreenPos().y + 10.0f;
-    ImGui::SetCursorScreenPos(ImVec2(at.x + w - 16.0f - 28.0f, at.y + 12.0f));
-    if (icon_button("##close", ICON_X)) {
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + 16.0f, ImGui::GetCursorScreenPos().y + 1.0f));
+    text(fonts.body, fade(CLUB_INK, 0.9f), sub.empty() ? "-" : sub.c_str());
+    float band_end = std::max(ImGui::GetCursorScreenPos().y + 11.0f, b0.y + 12.0f + 28.0f + 12.0f);
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + bw - 12.0f - 28.0f, b0.y + 12.0f));
+    bool close = icon_button("##close", ICON_X, true, 28.0f, true);
+    tip("Close\nEsc");
+    dl->ChannelsSetCurrent(0);
+    header_band(dl, b0, ImVec2(b0.x + bw, band_end));
+    dl->ChannelsMerge();
+    if (close) {
         selected_ = -1;
         ImGui::SetCursorScreenPos(at);
         return;
     }
-    tip("Close\nEsc");
-    dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
+    float y = band_end + 10.0f;
 
     // The tabs that have fields.
     static const char *const TAB_NAMES[] = {"Ability", "Attributes", "Positions", "Contract", "Club"};
@@ -561,16 +589,26 @@ void ScoutApp::draw_edit_drawer() {
         if (shown_tabs[k] == edit_tab_)
             on = (int)k;
     }
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, y));
-    int t = tabs("edit tabs", names.data(), nullptr, (int)names.size(), on);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 12.0f, y));
+    int t = tabs("edit tabs", names.data(), nullptr, (int)names.size(), on, 12.0f);
     if (t >= 0)
         edit_tab_ = shown_tabs[t];
-    y += 32.0f;
-    dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
-    ImGui::SetCursorScreenPos(ImVec2(at.x, y + 1.0f));
+    y += TABS_H + 6.0f;
+    ImGui::SetCursorScreenPos(ImVec2(at.x, y));
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 6));
     ImGui::BeginChild("##edit form", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+    {
+        // A new tab's fields come up 6 px into place (0.24 s).
+        static int shown_tab = -1;
+        static double tab_at = 0.0;
+        if (shown_tab != edit_tab_) {
+            shown_tab = edit_tab_;
+            tab_at = ImGui::GetTime();
+        }
+        float in = still() ? 1.0f : ease((float)(ImGui::GetTime() - tab_at) / 0.24f, OUT);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 6.0f * (1.0f - in));
+    }
     ImGui::PopStyleVar();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     float fw = ImGui::GetContentRegionAvail().x;
@@ -750,6 +788,9 @@ void ScoutApp::draw_write_modal() {
                                    "new save."
                                  : "\nMore changes start from the database that is open. To add to these changes, "
                                    "open the new database.");
+        // The done message comes in with a small pop (0.44 s).
+        float in = anim(ImGui::GetID("##written in"), true, 0.44f, POP);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f * (1.0f - in));
         callout(false, save ? "New save written" : "New database written", body.c_str());
         ImGui::Spacing();
         ImGui::Spacing();
@@ -771,6 +812,7 @@ void ScoutApp::draw_write_modal() {
         ImGui::EndPopup();
         return;
     }
+    anim(ImGui::GetID("##written in"), false, 0.0f); // the next done message pops in again
     if (!checked_ok_ || !write_error_.empty()) {
         const std::string &why = !write_error_.empty() ? write_error_ : check_error_;
         callout(true, "The changes cannot be written", why.c_str());
@@ -808,7 +850,7 @@ void ScoutApp::draw_write_modal() {
     text(fonts.small, MUTE, save ? "This save stays as it is." : "This database stays as it is.");
     int a = modal_buttons("Write", "Cancel");
     if (a == 1)
-        write_edits(write_target_);
+        sound(write_edits(write_target_) ? OK : ALERT);
     else if (a == 2)
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();

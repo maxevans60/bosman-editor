@@ -57,7 +57,7 @@ for a in arm64 x86_64; do
     RPATHS="$(otool -arch "$a" -l "$BIN" | grep -A2 LC_RPATH | sed -n 's/^ *path \(.*\) (offset.*/\1/p')"
     [ "$RPATHS" = "@executable_path/../Frameworks" ] || fail "the $a program has the rpaths: $RPATHS"
 done
-for l in GPL-3.0 SDL2-zlib Dear-ImGui-MIT Inter-OFL-1.1 JetBrains-Mono-OFL-1.1 Lucide-ISC zstd-BSD; do
+for l in GPL-3.0 SDL2-zlib Dear-ImGui-MIT Barlow-OFL-1.1 Inter-OFL-1.1 JetBrains-Mono-OFL-1.1 Lucide-ISC zstd-BSD; do
     ls "$APP/Contents/Resources/licences/"*"$l"* >/dev/null 2>&1 || fail "the app has no $l licence file."
 done
 codesign --verify --strict --deep "$APP"

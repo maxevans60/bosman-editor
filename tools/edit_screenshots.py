@@ -3,13 +3,14 @@
 
 Usage:
     python3 tools/edit_screenshots.py <bosman-editor> <schema.json of game 0.8.4> <save of game 0.8.4> <out folder>
-                                      [--database <Data folder>] [--width 800]
+                                      [--database <Data folder>] [--width 800] [--wine]
 
 It writes an edit script (BOSMAN_UI_SCRIPT, src/ui/tour.cpp) that edits a player, a manager and a club of the save,
 moves the player, checks, writes a new save into <out folder>, shows a refusal and, with --database, edits a
 database. The window draws each screen with the code of its clicks and typing and writes one BMP of each to
 <out folder>/edit-tour. On a Mac, sips makes PNG files of the given width in <out folder>. The player, manager and
-club are found by name: Lionel Messi, Arsène Wenger and Arsenal, as in a 2008 save.
+club are found by name: Lionel Messi, Arsène Wenger and Arsenal, as in a 2008 save. --wine runs a Windows program
+under Wine (the container of tools/linux/build.sh), which reads the Linux paths as paths of the drive Z:.
 """
 import os
 import shutil
@@ -17,19 +18,34 @@ import subprocess
 import sys
 
 
+WINE = False
+
+
+def w(path):
+    """A path as the program reads it: under Wine, the Linux root is the drive Z:."""
+    return "Z:" + path.replace("/", "\\") if WINE else path
+
+
+def run_app(app):
+    return ["wine", app] if WINE else [app]
+
+
 def cli_rows(app, schema, where, kind, name):
     """The rows of a search by name, with the window program's command line."""
-    r = subprocess.run([app, "--schema", schema, *where, "--search", kind, "--where", f"name={name}", "--columns",
-                        "row", "--format", "tsv"], capture_output=True, text=True)
+    r = subprocess.run([*run_app(app), "--schema", w(schema), *where, "--search", kind, "--where", f"name={name}",
+                        "--columns", "row", "--format", "tsv"], capture_output=True, text=True)
     return [line for line in r.stdout.splitlines()[1:] if line.isdigit()]
 
 
 def main(argv):
+    global WINE
     args, width, database = [], 800, ""
     rest = argv[1:]
     while rest:
         a = rest.pop(0)
-        if a == "--width":
+        if a == "--wine":
+            WINE = True
+        elif a == "--width":
             width = int(rest.pop(0))
         elif a == "--database":
             database = os.path.abspath(rest.pop(0))
@@ -42,17 +58,17 @@ def main(argv):
     tour = os.path.join(out, "edit-tour")
     shutil.rmtree(tour, ignore_errors=True)
     os.makedirs(tour)
-    arsenal = cli_rows(app, schema, ["--save", save], "team", "Arsenal")
+    arsenal = cli_rows(app, schema, ["--save", w(save)], "team", "Arsenal")
     if not arsenal:
         print("No club Arsenal in the save.")
         return 1
     new_save = os.path.join(tour, "Edited 2008-09.sav")
 
     def shot(name):
-        return f"shot {os.path.join(tour, name + '.bmp')}"
+        return f"shot {w(os.path.join(tour, name + '.bmp'))}"
 
     steps = [
-        f"open {schema} save {save}",
+        f"open {w(schema)} save {w(save)}",
         "mode edit",
         "kind player",
         "find Lionel Messi",
@@ -95,9 +111,9 @@ def main(argv):
         "type balance 150000000",
         "check",
         shot("28-edit-club-checked"),
-        f"writebox {new_save}",
+        f"writebox {w(new_save)}",
         shot("29-edit-write-box"),
-        f"write {new_save}",
+        f"write {w(new_save)}",
         shot("30-edit-written"),
         "close",
         "kind player",
@@ -112,7 +128,7 @@ def main(argv):
     ]
     if database:
         steps += [
-            f"open {schema} database {database}",
+            f"open {w(schema)} database {w(database)}",
             "mode edit",
             "kind player",
             "find Thierry Henry",
@@ -127,7 +143,7 @@ def main(argv):
         f.write("\n".join(steps) + "\n")
     settings = os.path.join(tour, "settings")
     os.makedirs(settings)
-    r = subprocess.run([app], env=dict(os.environ, BOSMAN_UI_SCRIPT=script), timeout=600)
+    r = subprocess.run(run_app(app), env=dict(os.environ, BOSMAN_UI_SCRIPT=w(script)), timeout=600)
     lines = open(script + ".out", encoding="utf-8").read().splitlines() if os.path.exists(script + ".out") else []
     bad = [line for line in lines if line.startswith(("no field", "two fields", "unknown", "open refused")) or line == "found 0"]
     bmps = sorted(f for f in os.listdir(tour) if f.endswith(".bmp"))

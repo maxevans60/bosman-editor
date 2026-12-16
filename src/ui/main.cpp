@@ -99,6 +99,7 @@ static int run_window() {
     set_window_icon(window);
     style_title_bar(window);
     theme::instant = !tour.empty() || !script.empty(); // the tour's pictures show each screen at rest
+    theme::reduced = system_reduces_motion();
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
     if (!renderer)
         renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
@@ -152,6 +153,9 @@ static int run_window() {
             if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE &&
                 event.window.windowID == SDL_GetWindowID(window) && app->may_quit())
                 done = true;
+            // The system's reduced motion can change while the app runs: read it again when the window comes back.
+            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+                theme::reduced = system_reduces_motion();
             if (event.type == SDL_DROPFILE) {
                 app->dropped(event.drop.file);
                 SDL_free(event.drop.file);
@@ -184,7 +188,7 @@ static int run_window() {
         if (app->quit_now())
             done = true;
         ImGui::Render();
-        SDL_SetRenderDrawColor(renderer, 0xf5, 0xf6, 0xf8, 255);
+        SDL_SetRenderDrawColor(renderer, 0xf3, 0xf4, 0xf7, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
         if (!shot.empty()) {
@@ -196,6 +200,7 @@ static int run_window() {
             done = true;
     }
     delete app;
+    theme::sound_quit();
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();

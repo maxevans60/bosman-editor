@@ -70,12 +70,19 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
     fi
 fi
 
-# 3. The window opens and draws each Scout screen (tools/screenshots.py), on X11 under Xvfb; with --windows, the
-#    Windows program as well, under Wine. The pictures go to /out/shots-linux and /out/shots-windows.
-if [ -n "${TEST_SAVE:-}" ]; then
-    rm -rf /out/shots-linux /out/shots-windows
+# 3. The window opens and draws each Scout screen (tools/screenshots.py) and each Edit screen (tools/edit_screenshots.py),
+#    on X11 under Xvfb; with --windows, the Windows program as well, under Wine. The tours use --tour-save (else the
+#    sample save) and --tour-data (else the sample Data folder). The pictures go to /out/shots-linux,
+#    /out/shots-linux-edit, /out/shots-windows and /out/shots-windows-edit.
+SHOT_SAVE="${TOUR_SAVE:-${TEST_SAVE:-}}"
+SHOT_DATA="${TOUR_DATA:-${TEST_DATA:-}}"
+if [ -n "$SHOT_SAVE" ]; then
+    rm -rf /out/shots-linux /out/shots-linux-edit /out/shots-windows /out/shots-windows-edit
     LD_LIBRARY_PATH="$SDLP/lib" timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/screenshots.py \
-        /work/build/bosman-editor /src/tests/data/schema-v1.json "$TEST_SAVE" /out/shots-linux
+        /work/build/bosman-editor /src/tests/data/schema-v1.json "$SHOT_SAVE" /out/shots-linux
+    LD_LIBRARY_PATH="$SDLP/lib" timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I \
+        /src/tools/edit_screenshots.py /work/build/bosman-editor /src/tests/data/schema-0.8.4.json "$SHOT_SAVE" \
+        /out/shots-linux-edit ${SHOT_DATA:+--database "$SHOT_DATA"}
     if [ -n "${TEST_WINDOWS:-}" ]; then
         # The command-line tests above started Wine's session (wineserver and its desktop) with no X display, and it
         # stays a few seconds after the last program. A window program started in that session gets no display
@@ -84,7 +91,14 @@ if [ -n "${TEST_SAVE:-}" ]; then
         wineserver -k || true
         wineserver -w
         timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/screenshots.py \
-            "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-v1.json "$TEST_SAVE" /out/shots-windows --wine
+            "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-v1.json "$SHOT_SAVE" /out/shots-windows --wine
+        wineserver -k || true
+        wineserver -w
+        timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/edit_screenshots.py \
+            "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-0.8.4.json "$SHOT_SAVE" /out/shots-windows-edit \
+            ${SHOT_DATA:+--database "$SHOT_DATA"} --wine
+        wineserver -k || true
+        wineserver -w
     fi
 fi
 
@@ -101,7 +115,8 @@ if [ -n "${APPIMAGE_VERSION:-}" ]; then
     rm -rf "$A" && mkdir -p "$A/usr/bin" "$A/usr/lib" "$A/usr/share/licences"
     cp /out/bosman-editor /out/bosman-editor-cli "$A/usr/bin/"
     cp /out/libSDL2-2.0.so.0 "$A/usr/lib/"
-    for l in LICENSE third_party/imgui/LICENSE.txt third_party/inter/OFL.txt third_party/jetbrains-mono/OFL.txt \
+    for l in LICENSE third_party/imgui/LICENSE.txt third_party/inter/OFL.txt third_party/barlow/OFL.txt \
+        third_party/jetbrains-mono/OFL.txt \
              third_party/lucide/LICENSE third_party/zstd/LICENSE; do test -f "/src/$l"; done
     cp /src/LICENSE "$A/usr/share/licences/LICENSE-Bosman-Editor-GPL-3.0.txt"
     cp "/work/SDL2-$SDL_VER/LICENSE.txt" "$A/usr/share/licences/LICENSE-SDL2-zlib.txt" 2>/dev/null ||
@@ -111,6 +126,7 @@ if [ -n "${APPIMAGE_VERSION:-}" ]; then
           cp "/work/SDL2-$SDL_VER/LICENSE.txt" "$A/usr/share/licences/LICENSE-SDL2-zlib.txt"; }
     cp /src/third_party/imgui/LICENSE.txt "$A/usr/share/licences/LICENSE-Dear-ImGui-MIT.txt"
     cp /src/third_party/inter/OFL.txt "$A/usr/share/licences/LICENSE-Inter-OFL-1.1.txt"
+    cp /src/third_party/barlow/OFL.txt "$A/usr/share/licences/LICENSE-Barlow-OFL-1.1.txt"
     cp /src/third_party/jetbrains-mono/OFL.txt "$A/usr/share/licences/LICENSE-JetBrains-Mono-OFL-1.1.txt"
     cp /src/third_party/lucide/LICENSE "$A/usr/share/licences/LICENSE-Lucide-ISC.txt"
     cp /src/third_party/zstd/LICENSE "$A/usr/share/licences/LICENSE-zstd-BSD.txt"

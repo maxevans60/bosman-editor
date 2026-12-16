@@ -1,0 +1,3 @@
+Barlow and Barlow Semi Condensed 1.408 (https://github.com/jpt/barlow, from https://github.com/google/fonts, ofl/barlow
+and ofl/barlowsemicondensed): Barlow Regular, Medium and SemiBold, Barlow Semi Condensed SemiBold and Bold, unchanged.
+SIL Open Font License 1.1 (OFL.txt). Both families have the same licence text.

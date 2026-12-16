@@ -1,5 +1,6 @@
-// Look A ("pro tool", Q656): the colours, fonts, icons and small drawn widgets of every screen. The reference is
-// lead-notes/ui-mockups/editor/scout-mockups.html, variant A, outside the repo.
+// The look (Q678, look 2 "Club colour"): the colours, fonts, icons, motion, click sounds and small drawn widgets of every
+// screen. Light panes; the accent, the drawer's header band and the main button take the colour of the club of the row
+// the drawer shows. The reference is lead-notes/ui-mockups/editor/premium-look-mockups.html, look 2, outside the repo.
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #pragma once
 
@@ -43,23 +44,32 @@
 namespace theme {
 
 // The colours of the mockup's variables (--bg, --pane, ...).
-extern const ImU32 BG, PANE, LINE, LINE2, INK, INK2, MUTE, FAINT, ACC, ACC_SOFT, SEL, HEAD_BG, HOVER, SEG_BG,
-    CHIP_BG, TRACK, CHECK_LINE, TIP_BG, TIP_INK, RED, RED_SOFT, GREEN, GREEN_SOFT;
+extern const ImU32 BG, PANE, LINE, LINE2, INK, INK2, MUTE, FAINT, HEAD_BG, HOVER, SEG_BG, CHIP_BG, TRACK, CHECK_LINE,
+    TIP_BG, TIP_INK, RED, RED_SOFT, GREEN, GREEN_SOFT;
+// The colours that follow the club (--club, --clubInk, --acc, ...), set by club_colour once a frame. CLUB: the club's
+// colour, for the drawer's header band and the main button; CLUB_INK: dark or light text on it, by contrast. ACC: the
+// club's colour made dark enough for text on white; ACC_SOFT and SEL: pale washes of it.
+extern ImU32 CLUB, CLUB_INK, ACC, ACC_SOFT, SEL;
+// The accent with no club: the blue of the look.
+extern const ImU32 DEFAULT_CLUB;
 // The four colours of an ability bar, low to high, and the text and back of the four attribute bands.
 extern const ImU32 ABILITY[4], BAND_INK[4], BAND_BG[4];
 ImVec4 v4(ImU32 c);
 
 struct Fonts {
-    ImFont *body = nullptr;   // Inter 13, with the icons
-    ImFont *medium = nullptr; // Inter Medium 13, with the icons
-    ImFont *small = nullptr;  // Inter 12, with the icons
+    ImFont *body = nullptr;   // Barlow 14, with the icons
+    ImFont *medium = nullptr; // Barlow Medium 14, with the icons
+    ImFont *small = nullptr;  // Barlow 12.5, with the icons
     ImFont *small_medium = nullptr;
-    ImFont *chip = nullptr;  // Inter SemiBold 12: the attribute chips
-    ImFont *label = nullptr; // Inter SemiBold 11.5: section headings, with the icons
-    ImFont *count = nullptr; // Inter SemiBold 14
-    ImFont *card = nullptr;  // Inter SemiBold 16
-    ImFont *title = nullptr; // Inter SemiBold 17
-    ImFont *kpi = nullptr;   // Inter SemiBold 20
+    ImFont *chip = nullptr;  // Barlow SemiBold 12.5: the attribute chips
+    ImFont *label = nullptr; // Barlow SemiBold 11.5: section headings, with the icons
+    ImFont *count = nullptr; // Barlow Semi Condensed SemiBold 16
+    ImFont *name = nullptr;  // Barlow Semi Condensed SemiBold 15: the names of the results
+    ImFont *card = nullptr;  // Barlow Semi Condensed SemiBold 17
+    ImFont *title = nullptr; // Barlow Semi Condensed SemiBold 23: the drawer's name
+    ImFont *box = nullptr;   // Barlow Semi Condensed SemiBold 21: the title of a box
+    ImFont *kpi = nullptr;   // Barlow Semi Condensed SemiBold 22
+    ImFont *mark = nullptr;  // Barlow Semi Condensed Bold 13: the "B" of the top bar
     ImFont *mono = nullptr;  // JetBrains Mono 11.5
 };
 extern Fonts fonts;
@@ -69,27 +79,59 @@ void load_fonts(float scale);
 // Sets the colours and the sizes of Dear ImGui to look A.
 void apply_style();
 
-// Motion. instant: no motion (the screenshot tour). anim: a value that moves from 0 to 1 while on is true, and back,
-// in about seconds; one per id. ease: a smooth curve on 0 to 1.
-extern bool instant;
-float anim(ImGuiID id, bool on, float seconds = 0.12f);
-float ease(float t);
+// The accent of this frame: the club's colour as 0xRRGGBB, or none (the default blue). A new colour fades in over
+// 0.24 s. Call once a frame before the screens draw.
+void club_colour(bool has, unsigned rgb);
+// Dark or light text on a colour, whichever has more contrast (WCAG).
+ImU32 ink_on(ImU32 back);
+// The contrast ratio of two colours (WCAG), 1 to 21.
+float contrast(ImU32 a, ImU32 b);
+
+// Motion. instant: no motion (the screenshot tour and the edit script). reduced: the system asks for reduced motion,
+// so every move stops at its end state and no sound plays. still(): either.
+extern bool instant, reduced;
+inline bool still() { return instant || reduced; }
+// The curve of a move: SMOOTH (in and out), OUT (cubic ease out, as cubic-bezier(.2,.8,.2,1)) or POP (out with a
+// small overshoot, as cubic-bezier(.2,1.3,.4,1)).
+enum Curve { SMOOTH, OUT, POP };
+// anim: a value that moves from 0 to 1 while on is true, and back, in about seconds; one per id. ease: the curves.
+float anim(ImGuiID id, bool on, float seconds = 0.15f, Curve curve = SMOOTH);
+float ease(float t, Curve curve = SMOOTH);
+// A value that glides to target in about seconds (the slide of a tab's marker); one per id. The first call starts at
+// target.
+float glide(ImGuiID id, float target, float seconds = 0.24f);
 ImU32 mix(ImU32 a, ImU32 b, float t);
-// A soft shadow round the window that is being drawn (a menu, a box, a tooltip).
-void window_shadow(float rounding = 8.0f);
+// The colour with its alpha times a (0 to 1).
+ImU32 fade(ImU32 c, float a);
+
+// Click sounds, as the mockup's sound kit: TICK (buttons, steppers, a row), TAB (tabs, Scout or Edit), PAGE (Players,
+// Staff or Clubs, the drawer opens), OK (a write that worked), ALERT (a check or write that refuses). A sound plays
+// only after a click or a key; a later sound in the same frame takes the place of the first. No sound while still().
+enum Cue { TICK, TAB, PAGE, OK, ALERT };
+void sound(Cue cue);
+// Closes the sound device (at the end).
+void sound_quit();
+
+// A soft shadow under a rectangle: blur px wide, dy lower, alpha (0 to 1) at the edge, in colour (rgb).
+void shadow(ImDrawList *dl, ImVec2 a, ImVec2 b, float rounding, float blur, float dy, float alpha,
+            ImU32 colour = IM_COL32(16, 24, 40, 255));
+// A soft shadow round the window that is being drawn (a menu or a tooltip). big: a box's deep shadow.
+void window_shadow(float rounding = 8.0f, bool big = false);
 // BeginPopup and BeginPopupModal with the shadow.
 bool begin_popup(const char *id, ImGuiWindowFlags flags = 0);
-// Gives the digits 0 to 9 of each font one width, so that numbers line up in columns (Inter's figures differ in
-// width, and Dear ImGui cannot switch on the font's fixed-width figures). Call after the font texture is built.
+// Gives the digits 0 to 9 of each font one width, so that numbers line up in columns (Dear ImGui cannot switch on a
+// font's fixed-width figures). Call after the font texture is built.
 void tabular_digits();
 // Mouse wheel steps that the window moves through smoothly (a mouse wheel, not a trackpad). Call once a frame.
 void smooth_scroll(float wheel_steps);
 
 // Widgets drawn in the look. Each returns true on a click.
-// A button 28 high with a 1 px border: an icon, a label or both. primary: the blue button.
+// A button 28 high with a 1 px border: an icon, a label or both. primary: the main button, in the club's colour.
 bool button(const char *icon, const char *label, bool enabled = true, bool primary = false, float width = 0.0f);
-// A square button 28 by 28 with an icon.
-bool icon_button(const char *id, const char *icon, bool enabled = true, float size = 28.0f);
+// A square button 28 by 28 with an icon. on_band: a glass button on the drawer's header band.
+bool icon_button(const char *id, const char *icon, bool enabled = true, float size = 28.0f, bool on_band = false);
+// The drawer's header band from a to b: the club's colour with fine stripes, a gloss and a shadow in the colour.
+void header_band(ImDrawList *dl, ImVec2 a, ImVec2 b);
 // An icon with no frame (the x of a filter row, the + of a heading).
 bool bare_icon(const char *id, const char *icon, ImU32 colour, float size = 20.0f);
 // A switch, 26 by 16.
