@@ -23,7 +23,8 @@ Then:
       the database did not have
     - the trap of the slice G2 research (a common name with a club may crash the original game at a squad player
       with no common name): the new folder gets its own player_setup.cfg, the game's own file and an INJURY line for
-      the first common-name player of each new club, by common name and club name. The new game reads it
+      the first common-name player of each new club, by common name and club name. The new game reads it, and each
+      line injures its player (injury.dat of the save), while the second common-name player of each club stays fit
     - new game (England, Arsenal, the smoke run's steps): no box, exit 0, a save. Each new person is in the save by
       name and date of birth, with his club and current ability; each new club by name, with its reputation and
       division
@@ -154,6 +155,18 @@ def find(app, source, kind, cols):
     return out
 
 
+def injuries(app, save, repo):
+    """{common name: current injury} of the common-name players in a save: injury.dat holds a record of 0x1f bytes
+    for each staff id, with the current injury at +0xe, -1 when fit (Injury::load 0x62ab00, research
+    2026-12-15-player-setup-cfg.md of the game repo)."""
+    import struct
+    sys.path[:0] = [os.path.join(repo, "tests", d) for d in ("seasons", "seasons/future", "smoke")]
+    import history_check as hc  # noqa: E402  (the game repo's save reader)
+    injury = hc.LazySav(save).read("injury.dat")
+    rows = app.search(save, "player", ("name", "id"), "name~Bosmaninho")
+    return {v["name"]: struct.unpack_from("<h", injury, 0x1F * int(v["id"]) + 0xE)[0] for v in rows.values()}
+
+
 def main(argv):
     keep = arg(argv, "--keep")
     dry = "--dry-run" in argv
@@ -281,6 +294,15 @@ def main(argv):
                 note(f"ok    new game: no box, and all {len(people) - len(missing)} new people at clubs and all "
                      f"{len(made)} new clubs are in the save with their club, current ability and division"
                      + (f" ({len(free_missing)} free agents not kept by the new game's trim)" if free_missing else ""))
+        if save:
+            injured = injuries(app, save, repo)
+            hurt = sorted(n for n, v in injured.items() if v >= 0)
+            want = sorted(f"Bosmaninho{k}0" for k in range(len(CLUBS)))
+            if hurt != want:
+                fail(f"new game: the player_setup.cfg lines injured {hurt}, not {want}")
+            else:
+                note(f"ok    new game: each INJURY line by common name and new club injured its player, and the second "
+                     f"common-name player of each club is fit: {injured}")
         code, boxes, checks, save = season.result()
         took = time.time() - start
         if code != 0 or boxes or checks or not save:

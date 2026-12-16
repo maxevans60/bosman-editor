@@ -55,7 +55,9 @@ int dbcheck_files(const schema *s, edit_db_file *files, int file_count, const ch
 
 /* Whether the report after holds a fault that before does not: more faults of one kind, table and field. Returns 1
  * with the first such fault's words in text, else 0. The check runs on the source and on the files of every write, so
- * that a write adds no fault (the source's own faults stay as they are). */
+ * that a write adds no fault (the source's own faults stay as they are). Rows are not compared, as a new name row moves
+ * the rows after it: a write that mends one fault and adds another of the same group would pass, and a name write
+ * mends none. */
 int dbcheck_added_fault(const dbcheck_report *before, const dbcheck_report *after, char *text, size_t text_size);
 
 /* Prints the report: one line for each fault and note, then a summary. tsv: kind, table, row, field, value, fix ("-"

@@ -1943,36 +1943,127 @@ static int check_db_bytes(const db_out_file *files, int count, const char *folde
     return 1;
 }
 
-/* With name changes: a name table may hold new rows, and staff rows other name links. Staff rows are the same in every
- * byte but their name links; a name table keeps its rows in order with new rows between them (their text, nation and
- * count are checked through the people that use them). */
-static int names_rows_same(const dataset_table *a, const dataset_table *b) {
+/* The text of row of the name table of kind in a dataset, "" for none. */
+static void name_text_of(dataset *d, int kind, int32_t row, char *out, size_t out_size) {
+    char why[200];
+    int t = dataset_find_table(d, NAMES_TABLE[kind]);
+    out[0] = 0;
+    const unsigned char *rec = t >= 0 && row >= 0 && row < d->tables[t].rows ? dataset_row(d, t, row, why, sizeof why)
+                                                                             : NULL;
+    const schema_field *f = rec ? schema_find_field(d->tables[t].record, "name") : NULL;
+    if (f && f->type == FIELD_TEXT) {
+        size_t n = (size_t)f->size < out_size - 1 ? (size_t)f->size : out_size - 1;
+        memcpy(out, rec + f->offset, n);
+        out[n] = 0;
+    }
+}
+
+/* With name changes: a name table may hold new rows, and the records that link to names other links. A record is the
+ * same in every byte but its name links, and each name link names the same text as before, except the names the
+ * changes give (checked on their own). A name table keeps its rows with new rows between them. */
+static int names_rows_same(work *w, dataset *again, int table) {
+    const dataset_table *a = &again->tables[table], *b = &w->d.tables[table];
     if (!a->record || !b->record || a->record->size != b->record->size)
         return (a->record == NULL) == (b->record == NULL);
     size_t size = (size_t)a->record->size;
-    if (names_kind(a->table->name) >= 0)
-        return a->rows >= b->rows;
+    int kind = names_kind(a->table->name);
+    if (kind >= 0) {
+        /* Every old row is there, in its order, with its text and nation; new rows may stand between them. */
+        const schema_field *text = schema_find_field(a->record, "name");
+        const schema_field *nation = schema_find_field(a->record, "nation_id"), *id = schema_find_field(a->record, "id");
+        if (!text || !nation || !id || a->rows < b->rows)
+            return 0;
+        unsigned char *added = malloc((size_t)a->rows + 1);
+        if (!added)
+            return 0;
+        memset(added, 1, (size_t)a->rows + 1);
+        int same = 1;
+        long j = 0;
+        for (long i = 0; same && i < b->rows; i++, j++) {
+            const unsigned char *y = b->data + (size_t)i * size;
+            while (j < a->rows && a->rows - j > b->rows - i &&
+                   (memcmp(a->data + (size_t)j * size + text->offset, y + text->offset, (size_t)text->size) != 0 ||
+                    memcmp(a->data + (size_t)j * size + nation->offset, y + nation->offset, 4) != 0))
+                j++;
+            const unsigned char *x = a->data + (size_t)j * size;
+            same = j < a->rows && memcmp(x + text->offset, y + text->offset, (size_t)text->size) == 0 &&
+                   memcmp(x + nation->offset, y + nation->offset, 4) == 0;
+            if (same)
+                added[j] = 0;
+        }
+        /* Each new row: its id is its row, and it stands in the run of its nation (a row of its nation above or
+         * below it), or its nation had no rows (or is no nation) and it starts no second run. The game indexes one
+         * run of rows a nation (0x539750). */
+        for (j = 0; same && j < a->rows; j++) {
+            if (!added[j])
+                continue;
+            const unsigned char *x = a->data + (size_t)j * size;
+            int32_t rid;
+            memcpy(&rid, x + id->offset, 4); /* little endian on every platform the app builds for */
+            int above = j > 0 && memcmp(x - size + nation->offset, x + nation->offset, 4) == 0;
+            int below = j + 1 < a->rows && memcmp(x + size + nation->offset, x + nation->offset, 4) == 0;
+            int had = 0;
+            for (long k = 0; !had && k < b->rows; k++)
+                had = memcmp(b->data + (size_t)k * size + nation->offset, x + nation->offset, 4) == 0;
+            same = rid == (int32_t)j && (above || below || !had);
+        }
+        free(added);
+        return same;
+    }
     if (a->rows != b->rows)
         return 0;
-    /* The bytes of every link to a name table (a person's names, an official's names) may differ. */
-    unsigned char *skip = calloc(size, 1);
-    if (!skip)
-        return 0;
-    for (int j = 0; j < a->record->field_count; j++) {
-        const schema_field *f = &a->record->fields[j];
-        if (f->type == FIELD_LINK && f->target && names_kind(f->target) >= 0)
-            memset(skip + f->offset, 1, (size_t)f->size);
+    const schema_field *links[8];
+    int kinds[8], n = 0;
+    for (int i = 0; i < a->record->field_count && n < 8; i++) {
+        const schema_field *f = &a->record->fields[i];
+        int k = f->type == FIELD_LINK && f->target && f->count == 1 ? names_kind(f->target) : -1;
+        if (k >= 0) {
+            links[n] = f;
+            kinds[n++] = k;
+        }
+    }
+    if (n == 0)
+        return a->rows == 0 || memcmp(a->data, b->data, (size_t)a->rows * size) == 0;
+    /* The names the changes give, by staff row: a bit for each kind. */
+    unsigned char *given = NULL;
+    if (strcmp(a->table->name, "staff") == 0) {
+        given = calloc((size_t)a->rows + 1, 1);
+        if (!given)
+            return 0;
+        for (int i = 0; i < w->change_count; i++) {
+            int k = names_kind(w->changes[i].field);
+            if (k >= 0 && !w->changes[i].created && w->changes[i].row >= 0 && w->changes[i].row < a->rows)
+                given[w->changes[i].row] |= (unsigned char)(1u << k);
+        }
+        /* A created person had no names before the write: create_check_written checks his names. */
+        for (int i = 0; w->created && i < create_count(w->created); i++) {
+            long r = create_staff_row(w->created, i);
+            if (r >= 0 && r < a->rows)
+                given[r] = 0xff;
+        }
     }
     int same = 1;
     for (long r = 0; same && r < a->rows; r++) {
         const unsigned char *x = a->data + (size_t)r * size, *y = b->data + (size_t)r * size;
-        for (size_t at = 0; at < size; at++)
-            if (!skip[at] && x[at] != y[at]) {
+        for (size_t at = 0; at < size; at++) {
+            int in_link = 0;
+            for (int k = 0; k < n; k++)
+                if (at >= (size_t)links[k]->offset && at < (size_t)links[k]->offset + 4)
+                    in_link = 1;
+            if (!in_link && x[at] != y[at])
                 same = 0;
-                break;
-            }
+        }
+        for (int k = 0; same && k < n; k++) {
+            if (given && strcmp(links[k]->name, NAMES_TABLE[kinds[k]]) == 0 && (given[r] >> kinds[k] & 1))
+                continue;
+            char now[64], was[64];
+            name_text_of(again, kinds[k], dataset_link(again, table, r, x, links[k]), now, sizeof now);
+            name_text_of(&w->d, kinds[k], dataset_link(&w->d, table, r, y, links[k]), was, sizeof was);
+            if (strcmp(now, was) != 0)
+                same = 0;
+        }
     }
-    free(skip);
+    free(given);
     return same;
 }
 
@@ -2013,7 +2104,7 @@ static int check_db_written(void *ctx, const char *folder, char *err, size_t err
     for (int i = 0; ok && i < again.table_count; i++) {
         const dataset_table *a = &again.tables[i], *b = &w->d.tables[i];
         if (w->name_changes)
-            ok = names_rows_same(a, b);
+            ok = names_rows_same(w, &again, i);
         else
             ok = a->rows == b->rows && (a->record == NULL) == (b->record == NULL) &&
                  (!a->record || a->rows == 0 ||
@@ -2315,6 +2406,13 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         const edit_change *c = &changes[i];
         char line[600];
         if (names_kind(c->field) < 0 || c->created)
+            continue;
+        /* A later change of the same name wins: only it is made, so no row is added for nothing. */
+        int later = 0;
+        for (int k = i + 1; k < count; k++)
+            later |= !changes[k].created && changes[k].row == c->row && strcmp(changes[k].field, c->field) == 0 &&
+                     strcmp(changes[k].table, c->table) == 0;
+        if (later)
             continue;
         if (names_set(s, files, file_count, c->row, names_kind(c->field), c->value, line, sizeof line, err,
                       err_size))

@@ -129,6 +129,11 @@ int names_encode(const char *utf8, char *out, size_t out_size, char *err, size_t
             snprintf(err, err_size, "A name holds no control character (a tab or a line end, for example).");
             return 1;
         }
+        if (b == '"') {
+            snprintf(err, err_size, "A name holds no \". The game's player_setup.cfg writes each name between two \" "
+                     "and could not name the person.");
+            return 1;
+        }
         if (n + 1 >= out_size || n >= NAMES_MAX_BYTES) {
             snprintf(err, err_size, "The name \"%s\" is too long: a name row holds at most %d characters.", utf8,
                      NAMES_MAX_BYTES);
@@ -137,7 +142,9 @@ int names_encode(const char *utf8, char *out, size_t out_size, char *err, size_t
         out[n++] = (char)b;
     }
     out[n] = 0;
-    if (n > 0 && (out[0] == ' ' || out[n - 1] == ' ')) {
+    /* A space or a no-break space (0xa0) at either end. */
+    if (n > 0 && (out[0] == ' ' || out[n - 1] == ' ' || (unsigned char)out[0] == 0xa0 ||
+                  (unsigned char)out[n - 1] == 0xa0)) {
         snprintf(err, err_size, "The name \"%s\" starts or ends with a space. The game's search would not find it.",
                  utf8);
         return 1;
@@ -263,8 +270,10 @@ static int name_table_of(db *d, int kind, name_table *nt, char *err, size_t err_
         nt->nation = schema_find_field(r, "nation_id");
         nt->count = schema_find_field(r, "count");
     }
-    if (!r || nt->e->file_no < 0 || nt->e->count < 0 || !nt->text || nt->text->type != FIELD_TEXT || !nt->id ||
-        !nt->nation || !nt->count || nt->count->size != 1) {
+    if (!r || nt->e->file_no < 0 || nt->e->count < 0 || nt->e->offset < 0 ||
+        (size_t)nt->e->offset + (size_t)nt->e->count * (size_t)r->size > d->files[nt->e->file_no].size || !nt->text ||
+        nt->text->type != FIELD_TEXT || nt->text->size < 2 || !nt->id || !nt->nation || !nt->count ||
+        nt->count->size != 1) {
         snprintf(err, err_size, "The database has no %s table that this app reads.", NAMES_TABLE[kind]);
         return 1;
     }
@@ -289,8 +298,9 @@ static int links_to(const schema_field *f, const char *table) {
     return f->type == FIELD_S32 && strncmp(f->name, table, n) == 0 && strcmp(f->name + n, "_id") == 0;
 }
 
-/* Every link into the table at or past row moves up one, in every record of every entry. */
-static void shift_links(db *d, const char *table, long row) {
+/* Every link into the table from row to the last old row (rows before the new one) moves up one, in every record of
+ * every entry. A link past the old rows points to nothing and stays as it is (the whole database check reports it). */
+static void shift_links(db *d, const char *table, long row, long old_rows) {
     for (int k = 0; k < d->entry_count; k++) {
         entry *e = &d->entries[k];
         if (!e->file[0] || e->count <= 0 || !e->record)
@@ -304,7 +314,7 @@ static void shift_links(db *d, const char *table, long row) {
                 unsigned char *p = record_at(d, e, x) + fl->offset;
                 for (int i = 0; i < fl->count; i++) {
                     int32_t v = s32_at(p + 4 * i);
-                    if (v >= row)
+                    if (v >= row && v < old_rows)
                         put_s32(p + 4 * i, v + 1);
                 }
             }
@@ -328,7 +338,8 @@ static int insert_row(db *d, name_table *nt, long row, const char *text, int32_t
     f->size += size;
     unsigned char *p = f->data + at;
     memset(p, 0, size);
-    memcpy(p + nt->text->offset, text, strlen(text));
+    size_t n = strlen(text);
+    memcpy(p + nt->text->offset, text, n < (size_t)nt->text->size ? n : (size_t)nt->text->size - 1);
     put_s32(p + nt->id->offset, (int32_t)row);
     put_s32(p + nt->nation->offset, nation);
     /* A row keeps its own id when it was its row (Update Team data holds other ids, which the game does not read). */
@@ -349,7 +360,7 @@ static int insert_row(db *d, name_table *nt, long row, const char *text, int32_t
             put_s32(ix + o->at + d->f_offset->offset, o->offset);
         }
     }
-    shift_links(d, nt->t->name, row);
+    shift_links(d, nt->t->name, row, e->count - 1);
     return 0;
 }
 
@@ -423,6 +434,29 @@ int names_count_add(const schema *s, edit_db_file *files, int file_count, int ki
     return 0;
 }
 
+/* Whether a record other than the person's own field links to row of the name table: another person or an
+ * official. */
+static int used_elsewhere(db *d, const char *table, long row, const unsigned char *own) {
+    for (int k = 0; k < d->entry_count; k++) {
+        entry *e = &d->entries[k];
+        if (!e->file[0] || e->count <= 0 || !e->record)
+            continue;
+        const schema_record *r = e->record;
+        for (int f = 0; f < r->field_count; f++) {
+            const schema_field *fl = &r->fields[f];
+            if (!links_to(fl, table))
+                continue;
+            for (long x = 0; x < e->count; x++) {
+                const unsigned char *p = record_at(d, e, x) + fl->offset;
+                for (int i = 0; i < fl->count; i++)
+                    if (p + 4 * i != own && s32_at(p + 4 * i) == row)
+                        return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* The person's record and the field of kind. */
 static unsigned char *person(db *d, long staff, int kind, const schema_field **link, const schema_field **nation,
                              char *err, size_t err_size) {
@@ -485,6 +519,13 @@ int names_set(const schema *s, edit_db_file *files, int file_count, long staff, 
         snprintf(label, sizeof label, "%s", common);
     else
         snprintf(label, sizeof label, "%s%s%s", first, first[0] && second[0] ? " " : "", second);
+    /* The same text keeps the row the person has, whatever its nation. A link to no row (-1, a created person) holds
+     * no row to keep: it takes a row of the text. */
+    if (strcmp(before, utf8) == 0 && s32_at(p + link->offset) >= 0) {
+        snprintf(note, note_size, "staff %ld%s%s%s %s: keeps %s\n", staff, label[0] ? " (" : "", label,
+                 label[0] ? ")" : "", NAMES_TABLE[kind], before[0] ? before : "no name");
+        return 0;
+    }
     int added = 0;
     long row = names_use(s, files, file_count, kind, utf8, s32_at(p + nation->offset), &added, err, err_size);
     if (row < 0)
@@ -505,8 +546,14 @@ int names_set(const schema *s, edit_db_file *files, int file_count, long staff, 
     name_table nt;
     if (name_table_of(&d, kind, &nt, err, err_size))
         return 1;
-    if (old >= 0 && old < nt.e->count && names_count_add(s, files, file_count, kind, old, -1, err, err_size))
-        return 1;
+    /* The old row: one use less, but a name that others still use keeps a count of at least 1 (a used name with the
+     * count 0 is a note of the whole database check, Q683). */
+    if (old >= 0 && old < nt.e->count) {
+        unsigned char *c = record_at(&d, nt.e, old) + nt.count->offset;
+        int keep = *c == 1 && used_elsewhere(&d, nt.t->name, old, p + link->offset);
+        if (!keep && names_count_add(s, files, file_count, kind, old, -1, err, err_size))
+            return 1;
+    }
     if (names_count_add(s, files, file_count, kind, row, 1, err, err_size))
         return 1;
     put_s32(p + link->offset, (int32_t)row);
