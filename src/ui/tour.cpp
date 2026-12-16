@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "scout.h"
+#include "names.h"
 #include "scout_util.h"
 #include "theme.h"
 
@@ -442,6 +443,27 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         o << "deletes " << a.deletes_.size() << "\n";
     } else if (cmd == "namesbox") {
         a.open_names();
+    } else if (cmd == "nset") {
+        // A name typed in the names box: first, second or common, then the text (none for an empty box).
+        std::string which = rest.substr(0, rest.find(' ')), value;
+        if (rest.find(' ') != std::string::npos)
+            value = rest.substr(rest.find(' ') + 1);
+        int k = which == "first" ? NAMES_FIRST : which == "second" ? NAMES_SECOND : which == "common" ? NAMES_COMMON : -1;
+        if (k < 0) {
+            o << "unknown nset " << which << "\n";
+        } else {
+            std::snprintf(a.names_buf_[k], sizeof a.names_buf_[k], "%s", value.c_str());
+            o << "nset " << which << "\n";
+        }
+    } else if (cmd == "nsave") {
+        // The names box's Save names button.
+        std::string why;
+        if (a.names_save(why)) {
+            a.close_popups_ = true;
+            o << "names saved\n";
+        } else {
+            o << "names refused " << why << "\n";
+        }
     } else if (cmd == "tip") {
         theme::forced_tip = rest;
     } else if (cmd == "shot") {

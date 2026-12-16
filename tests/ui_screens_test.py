@@ -133,7 +133,7 @@ def create_tests(app, cli, schema_path, schema, work):
         "cset staff.second_name Newtowner",
         "cset staff.born 1985-01-01",
         "cset staff.nation 0",
-        "cset staff.club new",
+        "cset staff.club new:2",
         "cset staff.contract_end 2004-06-30",
         "cset player.current_ability 50",
         "cset player.potential_ability 60",
@@ -151,6 +151,14 @@ def create_tests(app, cli, schema_path, schema, work):
         "create staff 1",
         "cset staff.second_name Copy",
         "cdone",
+        "create staff",
+        "cset staff.second_name Nobody",
+        "cset staff.born 1960-03-03",
+        "cset staff.nation 0",
+        "cset staff.club none",
+        "cset non_player.current_ability 40",
+        "cset non_player.potential_ability 50",
+        "cdone",
         "kind team",
         "select 0",
         "type division none",
@@ -159,7 +167,7 @@ def create_tests(app, cli, schema_path, schema, work):
     ]
     rc, lines = window(app, work, "create", steps)
     check("the window runs the create script", rc == 0 and lines and lines[-1] == "end", lines[:4])
-    check("each Create puts a new row in the changes", "creates 5" in lines, [x for x in lines if "creat" in x])
+    check("each Create puts a new row in the changes", "creates 6" in lines, [x for x in lines if "creat" in x])
     args = ["--create", "player", "--set", "staff", "new", "first_name=Ádám", "--set", "staff", "new", "second_name=Kiss",
             "--set", "staff", "new", "born=1984-02-01", "--set", "staff", "new", "nation=0",
             "--set", "staff", "new", "club=0", "--set", "staff", "new", "contract_end=2005-06-30",
@@ -178,6 +186,9 @@ def create_tests(app, cli, schema_path, schema, work):
             "--set", "staff", "new", "club=none", "--set", "player", "new", "current_ability=60",
             "--set", "player", "new", "potential_ability=120", "--set", "player", "new", "midfielder=20",
             "--create", "staff", "--from", "1", "--set", "staff", "new", "second_name=Copy",
+            "--create", "staff", "--set", "staff", "new", "second_name=Nobody", "--set", "staff", "new", "born=1960-03-03",
+            "--set", "staff", "new", "nation=0", "--set", "staff", "new", "club=none",
+            "--set", "non_player", "new", "current_ability=40", "--set", "non_player", "new", "potential_ability=50",
             "--set", "club", "0", "division=none"]
     rc2, out, err = run(cli, "--schema", schema_path, "--database", db, *args, "--check")
     check("the window's check before the write equals --check line for line",
@@ -307,12 +318,21 @@ def names_tests(app, cli, schema_path, schema, work):
         "kind player",
         "select 0",
         "fields",
-        "type first_name Zoë",
-        "type common_name Zed",
+        # Typing in the drawer: a name too long is red with the core's words.
         f"type second_name {long_name}",
         "check",
         "type second_name second_name 0",
+        # The names box: a name outside the game's characters, no second and no common name, then the good names.
         "namesbox",
+        "nset first Łukasz",
+        "nsave",
+        "nset first Zoë",
+        "nset second",
+        "nset common",
+        "nsave",
+        "nset second second_name 0",
+        "nset common Zed",
+        "nsave",
         "check",
         f"write {win}",
     ])
@@ -325,6 +345,16 @@ def names_tests(app, cli, schema_path, schema, work):
     why = lines_of(lines, "invalid-why")
     check("a name of 51 bytes is red, with the words of the command line's refusal",
           rc2 == 1 and why and why[0] in err and "50" in why[0], (why, err))
+    refused = lines_of(lines, "names refused")
+    rc2, out, err = run(cli, "--schema", schema_path, "--database", db, "--set", "staff", "0", "first_name=Łukasz",
+                        "--check")
+    check("a name outside the game's characters: the box refuses it with the command line's words",
+          rc2 == 1 and len(refused) == 2 and refused[0] and refused[0] in err, (refused, err))
+    rc2, out, err = run(cli, "--schema", schema_path, "--database", db, "--set", "staff", "0", "second_name=",
+                        "--set", "staff", "0", "common_name=", "--check")
+    check("no second and no common name: the box refuses with the command line's words",
+          rc2 == 1 and len(refused) == 2 and refused[1] and refused[1] in err, (refused, err))
+    check("the box's Save names puts the good names in the changes", "names saved" in lines, lines)
     args = ["--set", "staff", "0", "first_name=Zoë", "--set", "staff", "0", "common_name=Zed"]
     rc2, out, err = run(cli, "--schema", schema_path, "--database", db, *args, "--check")
     check("the window's check before the write equals --check line for line",
@@ -348,7 +378,9 @@ def main(argv):
                                ("create", create_tests, (schema_path, schema)),
                                ("delete", delete_tests, (delt.Schema(needed_path),)),
                                ("names", names_tests, (schema_path, schema))):
-            folder = os.path.join(work, name)
+            # Under a folder named Databases, as the game keeps them: a check with no --out then names a new folder
+            # beside the database, and needs no game folder on the system (the Linux container has none).
+            folder = os.path.join(work, "Databases", name)
             os.makedirs(folder)
             fn(app, cli, *args, folder)
     finally:

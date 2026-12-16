@@ -78,7 +78,7 @@ static float rise(double since, int k) {
 static bool danger_button(const char *icon, const char *label, bool enabled) {
     ImU32 club = CLUB, ink = CLUB_INK;
     CLUB = RED;
-    CLUB_INK = IM_COL32(255, 255, 255, 255);
+    CLUB_INK = ink_on(RED);
     bool b = button(icon, label, enabled, true);
     CLUB = club;
     CLUB_INK = ink;
@@ -111,6 +111,49 @@ std::string ScoutApp::row_name(const char *table, long row) {
     if (row < 0 || row >= (long)l.size())
         return std::string();
     return l[row].empty() ? std::string(table) + " " + std::to_string(row) : l[row];
+}
+
+// A whole number at p, little end first, as the files hold it.
+static int32_t int_at(const unsigned char *p) {
+    return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
+}
+
+// Whether the name table holds text for the nation, as names_use (names.c) matches a row: the same text and the same
+// nation, or no nation for a person with none. A name the table does not hold this way gets a new row.
+bool ScoutApp::name_row_held(int kind, const std::string &text, long nation) {
+    if (!opened_ || kind < 0 || kind >= NAMES_KINDS)
+        return false;
+    int t = dataset_find_table(&opened_->d, NAMES_TABLE[kind]), nations = dataset_find_table(&opened_->d, "nation");
+    if (t < 0)
+        return false;
+    long nation_rows = nations >= 0 ? opened_->d.tables[nations].rows : 0;
+    if (nation >= nation_rows)
+        nation = -1;
+    const schema_field *nf = schema_find_field(opened_->d.tables[t].record, "nation_id");
+    const std::vector<std::string> &l = row_labels(NAMES_TABLE[kind]);
+    char err[200];
+    for (long r = 0; r < (long)l.size(); r++) {
+        if (l[r] != text)
+            continue;
+        const unsigned char *rec = nf ? dataset_row(&opened_->d, t, r, err, sizeof err) : nullptr;
+        if (!rec)
+            continue;
+        int32_t rn = int_at(rec + nf->offset);
+        if (nation >= 0 ? rn == nation : rn < 0 || rn >= nation_rows)
+            return true;
+    }
+    return false;
+}
+
+// The nation of a person (a row of the staff table), or -1.
+long ScoutApp::person_nation(long staff) {
+    if (!opened_)
+        return -1;
+    int t = dataset_find_table(&opened_->d, "staff");
+    char err[200];
+    const unsigned char *rec = t >= 0 ? dataset_row(&opened_->d, t, staff, err, sizeof err) : nullptr;
+    const schema_field *nf = rec ? schema_find_field(opened_->d.tables[t].record, "nation") : nullptr;
+    return nf ? int_at(rec + nf->offset) : -1;
 }
 
 bool ScoutApp::row_picker(const char *id, const char *table, const std::string &value, float w, std::string &chosen,
@@ -268,7 +311,8 @@ bool ScoutApp::run_db_check() {
     dbcheck_fixable_ = r.fixable;
     dbcheck_report_free(&r);
     char *out = edit_default_folder(path.c_str(), "fixed", err, sizeof err);
-    std::snprintf(fix_target_, sizeof fix_target_, "%s", out ? out : "");
+    // A path too long for the box stays out of it: the fix then takes the same default folder itself.
+    std::snprintf(fix_target_, sizeof fix_target_, "%s", out && std::strlen(out) < sizeof fix_target_ ? out : "");
     std::free(out);
     dbcheck_ran_ = true;
     return true;
@@ -284,6 +328,19 @@ bool ScoutApp::fix_database(const std::string &target) {
         return false;
     std::string path = trim(data_), out = trim(target.c_str());
     char written[4200] = "", err[2048] = "";
+    if (!out.empty() && out.find('/') == std::string::npos && out.find('\\') == std::string::npos) {
+        // A bare name goes beside the default folder, as in the write box, not in the app's working folder.
+        char *def = edit_default_folder(path.c_str(), "fixed", err, sizeof err);
+        std::string base = def ? folder_of(def) : std::string();
+        std::free(def);
+        err[0] = 0;
+        if (!base.empty()) {
+            char *joined = path_join(base.c_str(), out.c_str());
+            if (joined)
+                out = joined;
+            std::free(joined);
+        }
+    }
     dbcheck_report left;
     int r = dbcheck_fix(&opened_->s, path.c_str(), out.empty() ? nullptr : out.c_str(), nullptr, 0, written,
                         sizeof written, &left, err, sizeof err);
@@ -300,6 +357,13 @@ bool ScoutApp::fix_database(const std::string &target) {
     if (r == 3)
         fix_error_ = std::string("The new folder cannot be checked again: ") + err;
     fix_left_ = r == 3 ? 0 : left.count;
+    std::string left_text;
+    if (r != 3 && left.count) {
+        // The faults left, as --fix-database prints them after the fixes.
+        char *t = dbcheck_text(&left, 0);
+        left_text = "Faults of the new folder, to fix by hand:\n" + std::string(t ? t : "");
+        std::free(t);
+    }
     if (r != 3)
         dbcheck_report_free(&left);
     // The fixes, as --fix-database prints them: the lines of the folder's note from "with these fixes:" on.
@@ -310,7 +374,7 @@ bool ScoutApp::fix_database(const std::string &target) {
     all << f.rdbuf();
     std::string s = all.str();
     size_t at = s.find("with these fixes:\n");
-    fix_lines_ = at == std::string::npos ? std::string() : s.substr(at);
+    fix_lines_ = (at == std::string::npos ? std::string() : s.substr(at)) + left_text;
     return true;
 }
 
@@ -361,7 +425,7 @@ void ScoutApp::draw_dbcheck_modal() {
         }
         tip(pending() ? "Write or drop the changes first" : "Open it here, in place of this database");
         ImGui::SameLine(0, 8);
-        if (button(nullptr, "Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (button(nullptr, "Close") || escape_closes_box()) {
             fixed_.clear();
             ImGui::CloseCurrentPopup();
         }
@@ -373,7 +437,7 @@ void ScoutApp::draw_dbcheck_modal() {
         callout(true, "The database cannot be checked", dbcheck_error_.c_str());
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
-        if (button(nullptr, "Close", true, true) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+        if (button(nullptr, "Close", true, true) || escape_closes_box())
             ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
         return;
@@ -437,7 +501,8 @@ void ScoutApp::draw_dbcheck_modal() {
         for (const Fault &f : dbcheck_faults_) {
             if (f.fixable != fixable)
                 continue;
-            float in = rise(dbcheck_at_, k++);
+            // After the box's drop (0.24 s), as the groups of the mockup wait 220 ms.
+            float in = rise(dbcheck_at_ + 0.22, k++);
             ImVec2 q = ImGui::GetCursorScreenPos();
             q.y += 10.0f * (1.0f - in);
             ImGui::SetCursorScreenPos(ImVec2(q.x + 46.0f, q.y + 8.0f));
@@ -505,7 +570,7 @@ void ScoutApp::draw_dbcheck_modal() {
     float close_w = 20.0f + measure(fonts.medium, "Close").x;
     ImGui::SameLine(0, 0);
     ImGui::SetCursorScreenPos(ImVec2(right - fix_w - 8.0f - close_w, ImGui::GetCursorScreenPos().y));
-    if (button(nullptr, "Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (button(nullptr, "Close") || escape_closes_box()) {
         fix_error_.clear();
         fix_nothing_ = false;
         ImGui::CloseCurrentPopup();
@@ -546,12 +611,24 @@ bool ScoutApp::create_set(const std::string &key, const std::string &value) {
             create_vals_.erase(at);
         return true;
     }
-    if (key == "staff.club" && v == "new" && !create_club_) {
-        // As --set staff new club=new: the club of the last create of a club before this one.
+    if (key == "staff.club") {
+        // "new:k", as the club picker gives it: the k-th create (from 1), a club. "new", as --set staff new club=new:
+        // the club of the last create of a club before this one. Any other club is no create.
         int last = create_edit_ >= 0 ? create_edit_ : (int)creates_.size();
-        for (int k = 0; k < last; k++)
-            if (creates_[k].kind == EDIT_CREATE_CLUB)
-                create_club_ = k + 1;
+        if (v.rfind("new:", 0) == 0) {
+            int k = std::atoi(v.c_str() + 4);
+            if (k < 1 || k > last || creates_[k - 1].kind != EDIT_CREATE_CLUB)
+                return false;
+            create_club_ = k;
+            v = "new";
+        } else if (v == "new") {
+            if (!create_club_)
+                for (int k = 0; k < last; k++)
+                    if (creates_[k].kind == EDIT_CREATE_CLUB)
+                        create_club_ = k + 1;
+        } else {
+            create_club_ = 0;
+        }
     }
     if (at != create_vals_.end())
         at->second = v;
@@ -582,8 +659,11 @@ bool ScoutApp::create_done() {
             if (!given("player.current_ability") || !given("player.potential_ability"))
                 missing.push_back("current and potential ability");
         } else {
-            if (!given("staff.club_job"))
+            // A staff member at a club needs a job. With no club he gets none (create.c).
+            if (value_in(create_vals_, "staff.club") != "none" && !given("staff.club_job"))
                 missing.push_back("a job");
+            if (!given("non_player.current_ability") || !given("non_player.potential_ability"))
+                missing.push_back("current and potential ability");
         }
     }
     if (!person) {
@@ -654,10 +734,13 @@ bool ScoutApp::create_done() {
         c.what = std::string(blank ? "New club" : "New copy of " + copy) +
                  (div.empty() || div == "none" ? "" : ", " + row_name("club_comp", std::strtol(div.c_str(), nullptr, 10)));
     }
-    if (create_edit_ >= 0 && create_edit_ < (int)creates_.size())
+    if (create_edit_ >= 0 && create_edit_ < (int)creates_.size()) {
+        c.id = creates_[create_edit_].id;
         creates_[create_edit_] = c;
-    else
+    } else {
+        c.id = ++create_ids_;
         creates_.push_back(c);
+    }
     edit_generation_++;
     return true;
 }
@@ -711,6 +794,7 @@ void ScoutApp::draw_create_modal() {
     if (create_open_) {
         ImGui::OpenPopup("###create modal");
         create_open_ = false;
+        create_at_ = ImGui::GetTime();
     }
     if (!opened_)
         return;
@@ -784,14 +868,8 @@ void ScoutApp::draw_create_modal() {
             ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 20.0f));
             std::string v = value_in(create_vals_, "staff.club"), chosen;
             std::string shown_v = v == "new" ? "new:" + std::to_string(create_club_) : v;
-            if (row_picker("staff.club", "club", shown_v, half, chosen, "No club, a free agent", clubs)) {
-                create_club_ = 0;
-                if (chosen.rfind("new:", 0) == 0) {
-                    create_club_ = std::atoi(chosen.c_str() + 4);
-                    chosen = "new";
-                }
+            if (row_picker("staff.club", "club", shown_v, half, chosen, "No club, a free agent", clubs))
                 create_set("staff.club", chosen);
-            }
         }
         if (create_kind_ == EDIT_CREATE_PLAYER) {
             // The position: 20 in the one chosen; the box takes the others out.
@@ -833,7 +911,11 @@ void ScoutApp::draw_create_modal() {
             ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 20.0f));
             int job = std::atoi(value_in(create_vals_, "staff.club_job").c_str());
             bool has = !value_in(create_vals_, "staff.club_job").empty();
-            if (field_box("##job", has && job >= 1 && job <= 10 ? JOBS[job] : blank ? "Choose" : "As the copy", half,
+            if (field_box("##job", has && job >= 1 && job <= 10                         ? JOBS[job]
+                          : value_in(create_vals_, "staff.club") == "none" ? "None, with no club"
+                          : blank                                           ? "Choose"
+                                                                            : "As the copy",
+                          half,
                           true, false, has ? INK : FAINT)) {
                 sound(TICK);
                 ImGui::OpenPopup("##jobs");
@@ -853,9 +935,9 @@ void ScoutApp::draw_create_modal() {
             at(1, 3);
             draw_create_field("Contract ends", "staff.contract_end", half, optional);
             at(0, 4);
-            draw_create_field("Current ability, 1 to 200", "non_player.current_ability", half, optional);
+            draw_create_field("Current ability, 1 to 200", "non_player.current_ability", half, blank ? "" : optional);
             at(1, 4);
-            draw_create_field("Potential ability, 1 to 200", "non_player.potential_ability", half, optional);
+            draw_create_field("Potential ability, 1 to 200", "non_player.potential_ability", half, blank ? "" : optional);
         }
         rows = 5;
     } else {
@@ -884,7 +966,8 @@ void ScoutApp::draw_create_modal() {
                                 : club.empty() ? std::string("-")
                                                : row_name("club", std::strtol(club.c_str(), nullptr, 10));
         ImVec2 p = ImGui::GetCursorScreenPos();
-        float in = anim(ImGui::GetID("##preview"), true, 0.52f, OUT);
+        // The row rises in each time the box opens, after the box's drop.
+        float in = rise(create_at_ + 0.22, 0);
         ImDrawList *dl = ImGui::GetWindowDrawList();
         ImVec2 a(p.x, p.y + 6.0f + 10.0f * (1.0f - in)), b(p.x + W, a.y + 44.0f);
         dl->AddRect(a, b, fade(CHECK_LINE, in), 12.0f, 0, 1.0f);
@@ -907,13 +990,15 @@ void ScoutApp::draw_create_modal() {
         // A name the table does not hold gets a new name row.
         std::string fresh;
         static const char *const KEYS[] = {"staff.first_name", "staff.second_name", "staff.common_name"};
-        static const char *const TABLES[] = {"first_name", "second_name", "common_name"};
+        std::string nv = value_in(create_vals_, "staff.nation");
+        long nation = !nv.empty() ? std::strtol(nv.c_str(), nullptr, 10)
+                      : create_from_ >= 0 ? person_nation(create_from_)
+                                          : -1;
         for (int k = 0; k < 3; k++) {
             std::string v = value_in(create_vals_, KEYS[k]);
             if (v.empty())
                 continue;
-            const std::vector<std::string> &l = row_labels(TABLES[k]);
-            if (std::find(l.begin(), l.end(), v) == l.end())
+            if (!name_row_held(k, v, nation))
                 fresh += (fresh.empty() ? "\"" : ", \"") + v + "\"";
         }
         if (!fresh.empty()) {
@@ -947,7 +1032,7 @@ void ScoutApp::draw_create_modal() {
     float cancel_w = 20.0f + measure(fonts.medium, "Cancel").x;
     float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 22.0f;
     ImGui::SetCursorScreenPos(ImVec2(right - go_w - 8.0f - cancel_w, ImGui::GetCursorScreenPos().y));
-    if (button(nullptr, "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (button(nullptr, "Cancel") || escape_closes_box()) {
         create_error_.clear();
         ImGui::CloseCurrentPopup();
     }
@@ -1037,7 +1122,7 @@ void ScoutApp::draw_delete_modal() {
         std::string line;
         int k = 0;
         while (std::getline(in, line)) {
-            float r = rise(opened_at, k++);
+            float r = rise(opened_at + 0.22, k++);
             ImVec2 p = ImGui::GetCursorScreenPos();
             p.y += 10.0f * (1.0f - r);
             ImGui::SetCursorScreenPos(ImVec2(p.x + 34.0f, p.y + 8.0f));
@@ -1064,7 +1149,7 @@ void ScoutApp::draw_delete_modal() {
     float cancel_w = 20.0f + measure(fonts.medium, "Cancel").x;
     float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 22.0f;
     ImGui::SetCursorScreenPos(ImVec2(right - del_w - 8.0f - cancel_w, ImGui::GetCursorScreenPos().y));
-    if (button(nullptr, "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (button(nullptr, "Cancel") || escape_closes_box())
         ImGui::CloseCurrentPopup();
     ImGui::SameLine(0, 8);
     if (danger_button(ICON_TRASH, "Delete", delete_error_.empty())) {
@@ -1098,6 +1183,38 @@ void ScoutApp::open_names() {
     names_open_ = true;
 }
 
+// The words of names_check_person (names.c) when the person would have no second name and no common name, or "".
+std::string ScoutApp::names_none(long staff) const {
+    if (staff < 0 || !trim(names_buf_[NAMES_SECOND]).empty() || !trim(names_buf_[NAMES_COMMON]).empty())
+        return std::string();
+    return "staff " + std::to_string(staff) +
+           " would have no second name and no common name. The game shows one of them for every person, so give him "
+           "one.";
+}
+
+// The box's Save names: each name goes to the form as typing would, a change when it differs and none when it is as
+// it was. Nothing goes when a name is refused: why gets the words of the core.
+bool ScoutApp::names_save(std::string &why) {
+    long staff = -1;
+    for (const edit_field &f : form_) {
+        int k = names_kind(f.field);
+        if (f.kind != EDIT_TEXT || k < 0)
+            continue;
+        staff = f.row;
+        if (!form_valid(f, trim(names_buf_[k]), why))
+            return false;
+    }
+    why = names_none(staff);
+    if (!why.empty())
+        return false;
+    for (int i = 0; i < (int)form_.size(); i++) {
+        int k = names_kind(form_[i].field);
+        if (form_[i].kind == EDIT_TEXT && k >= 0)
+            form_set(i, names_buf_[k]);
+    }
+    return true;
+}
+
 void ScoutApp::draw_names_modal() {
     if (names_open_) {
         ImGui::OpenPopup("###names modal");
@@ -1114,10 +1231,12 @@ void ScoutApp::draw_names_modal() {
     ImGui::Spacing();
     static const char *const LABELS[] = {"First name", "Second name", "Common name, shown in place of both"};
     bool bad = false;
+    long staff = -1;
     for (const edit_field &f : form_) {
         int k = names_kind(f.field);
         if (f.kind != EDIT_TEXT || k < 0)
             continue;
+        staff = f.row;
         ImGui::PushID(k);
         ImGui::Spacing();
         text(fonts.small_medium, INK2, LABELS[k]);
@@ -1148,8 +1267,7 @@ void ScoutApp::draw_names_modal() {
             hint = k == NAMES_COMMON ? "The common name is cleared. The game shows the first and second name."
                                      : "The name is cleared.";
         } else {
-            const std::vector<std::string> &l = row_labels(NAMES_TABLE[k]);
-            hint = std::find(l.begin(), l.end(), now) != l.end()
+            hint = name_row_held(k, now, person_nation(f.row))
                        ? "He takes the name row \"" + now + "\" of the database. Others keep \"" +
                              std::string(f.value[0] ? f.value : "no name") + "\"."
                        : "The app adds a name row \"" + now + "\" in his nation. Others keep \"" +
@@ -1161,23 +1279,29 @@ void ScoutApp::draw_names_modal() {
         ImGui::PopTextWrapPos();
         ImGui::PopID();
     }
+    // The game shows the second or the common name of every person (the core's names_check_person).
+    std::string none = names_none(staff);
+    if (!none.empty()) {
+        bad = true;
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + W);
+        text(fonts.small, RED, none.c_str());
+        ImGui::PopTextWrapPos();
+    }
     ImGui::Spacing();
     ImGui::Spacing();
     float save_w = 20.0f + measure(fonts.medium, "Save names").x, cancel_w = 20.0f + measure(fonts.medium, "Cancel").x;
     float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 22.0f;
     ImGui::SetCursorScreenPos(ImVec2(right - save_w - 8.0f - cancel_w, ImGui::GetCursorScreenPos().y));
-    if (button(nullptr, "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (button(nullptr, "Cancel") || escape_closes_box())
         ImGui::CloseCurrentPopup();
     ImGui::SameLine(0, 8);
     if (button(nullptr, "Save names", !bad, true)) {
-        // Each name goes to the form as typing would: a change when it differs, none when it is as it was.
-        for (int i = 0; i < (int)form_.size(); i++) {
-            int k = names_kind(form_[i].field);
-            if (form_[i].kind == EDIT_TEXT && k >= 0)
-                form_set(i, names_buf_[k]);
-        }
-        sound(OK);
-        ImGui::CloseCurrentPopup();
+        std::string why;
+        bool saved = names_save(why);
+        sound(saved ? OK : ALERT);
+        if (saved)
+            ImGui::CloseCurrentPopup();
     }
     tip(bad ? "Correct the red name first" : "The names go into the changes");
     ImGui::EndPopup();

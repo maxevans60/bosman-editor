@@ -503,8 +503,8 @@ void ScoutApp::draw_changes() {
     for (int i = 0; i < (int)creates_.size(); i++) {
         const PendingCreate &c = creates_[i];
         bool clicked = false;
-        // key: the create's place and kind, so that its card keeps its place while its values change.
-        if (line("create " + std::to_string(i) + " " + std::to_string(c.kind), c.who, c.what,
+        // key: the create's own id, so that its card keeps its motion while its values change and others go.
+        if (line("create " + std::to_string(c.id), c.who, c.what,
                  "Click to change it", ACC, &clicked))
             drop_create_at = i;
         if (clicked)
@@ -912,7 +912,7 @@ void ScoutApp::draw_move_popup() {
         search_filter_free(&filter);
     search_columns_free(cols, count);
     ImGui::Spacing();
-    if (button(nullptr, "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (button(nullptr, "Cancel") || escape_closes_box())
         ImGui::CloseCurrentPopup();
     if (chosen >= 0) {
         add_move(chosen);
@@ -956,7 +956,7 @@ void ScoutApp::draw_write_modal() {
             return;
         }
         ImGui::SameLine(0, 8);
-        if (button(nullptr, "Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (button(nullptr, "Close") || escape_closes_box()) {
             written_.clear();
             ImGui::CloseCurrentPopup();
         }
@@ -970,7 +970,7 @@ void ScoutApp::draw_write_modal() {
         ImGui::Spacing();
         text(fonts.small, MUTE, "Nothing was written.");
         ImGui::Spacing();
-        if (button(nullptr, "Close", true, true) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (button(nullptr, "Close", true, true) || escape_closes_box()) {
             write_error_.clear();
             ImGui::CloseCurrentPopup();
         }

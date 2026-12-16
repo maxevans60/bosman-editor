@@ -248,6 +248,23 @@ static inline int tabs(const char *id, const char *const *names, const char *con
     return clicked;
 }
 
+// Escape in a box: it closes the box only when nothing inside it took the key. A list or menu open over the box, or a
+// text field being typed in, closes with Escape first, and the box stays (ImGui closes such a popup before the frame
+// draws, so the frame before is asked). Call it once a frame, inside the box.
+static inline bool escape_closes_box() {
+    ImGuiContext &g = *GImGui;
+    static ImGuiID last_box = 0;
+    static int last_frame = -1;
+    static bool last_busy = false;
+    ImGuiID box = g.CurrentWindow ? g.CurrentWindow->ID : 0;
+    bool busy = g.OpenPopupStack.Size > g.BeginPopupStack.Size || ImGui::IsAnyItemActive();
+    bool was_busy = last_box == box && last_frame == g.FrameCount - 1 && last_busy;
+    last_box = box;
+    last_frame = g.FrameCount;
+    last_busy = busy;
+    return !busy && !was_busy && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
 // The words of a modal's question and its two buttons. Returns 1 for the first button, 2 for the second, else 0.
 static inline int modal_buttons(const char *yes, const char *no) {
     ImGui::Spacing();
@@ -256,13 +273,13 @@ static inline int modal_buttons(const char *yes, const char *no) {
     if (button(nullptr, yes, true, true))
         answer = 1;
     ImGui::SameLine(0.0f, 8.0f);
-    if (button(nullptr, no) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (button(nullptr, no) || escape_closes_box())
         answer = 2;
     return answer;
 }
 
-// A box over the window: rounded 16, a deep shadow, the title in the heading font. It opens with a 6 px drop in 0.24 s
-// while the window behind dims.
+// A box over the window: rounded 16, a deep shadow, the title in the heading font. It opens with a 6 px drop and a
+// scale from 0.98 to 1 in 0.24 s while the window behind dims.
 static inline bool begin_modal(const char *name) {
     ImGuiID key = ImGui::GetID(name);
     float in = anim(key, ImGui::IsPopupOpen(name), 0.24f, OUT);
@@ -278,6 +295,7 @@ static inline bool begin_modal(const char *name) {
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(2);
     if (open) {
+        scale_window(0.98f + 0.02f * in);
         window_shadow(16.0f, true);
         // The name up to "##" is the title.
         const char *end = std::strstr(name, "##");

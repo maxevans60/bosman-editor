@@ -129,6 +129,11 @@ bool begin_popup(const char *id, ImGuiWindowFlags flags = 0);
 void tabular_digits();
 // Mouse wheel steps that the window moves through smoothly (a mouse wheel, not a trackpad). Call once a frame.
 void smooth_scroll(float wheel_steps);
+// A box that opens grows from scale s (below 1) to 1 about its centre: call it inside the box, each frame of its
+// opening. scale_windows, once a frame after the drawing and before ImGui::Render, scales what the box and its child
+// windows drew in that frame. The mouse acts on the box at its full size, which it reaches in 0.24 s.
+void scale_window(float s);
+void scale_windows();
 
 // Widgets drawn in the look. Each returns true on a click.
 // A button 28 high with a 1 px border: an icon, a label or both. primary: the main button, in the club's colour.

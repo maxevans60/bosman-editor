@@ -111,6 +111,7 @@ class ScoutApp {
         std::vector<std::pair<std::string, std::string>> fields; // "table.field" and value, in the order given
         int club_create = 0; // staff.club "new": the created club it names (from 1)
         std::string who, what;
+        int id = 0; // its own number, for its card in the changes: it keeps its card when an earlier create goes
     };
     struct PendingDelete {
         int kind = 0; // DELETE_STAFF or DELETE_CLUB
@@ -146,6 +147,10 @@ class ScoutApp {
     // A short name of each row of a table (dataset_label), kept while the file is open.
     const std::vector<std::string> &row_labels(const char *table);
     std::string row_name(const char *table, long row);
+    bool name_row_held(int kind, const std::string &text, long nation);
+    std::string names_none(long staff) const;
+    bool names_save(std::string &why);
+    long person_nation(long staff);
     void drop_create(int k);
     void draw_db_toolbar(float x, float y);
     float db_toolbar_width() const;
@@ -331,6 +336,8 @@ class ScoutApp {
     std::vector<PendingDelete> deletes_;
     std::map<std::string, std::vector<std::string>> row_labels_;
     bool create_open_ = false;
+    int create_ids_ = 0;      // the last create's id
+    double create_at_ = 0.0;  // when the create box opened: its preview row rises from it
     int create_kind_ = 1, create_edit_ = -1;
     long create_from_ = -1;
     std::vector<std::pair<std::string, std::string>> create_vals_;

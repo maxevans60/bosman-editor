@@ -772,4 +772,37 @@ void callout(bool error, const char *title, const char *body) {
     ImGui::PopStyleColor(2);
 }
 
+
+// The boxes to scale this frame: the root window's id and its scale.
+static std::vector<std::pair<ImGuiID, float>> scaled;
+
+void scale_window(float s) {
+    ImGuiWindow *w = ImGui::GetCurrentWindow();
+    if (w && s < 1.0f)
+        scaled.emplace_back(w->ID, s);
+}
+
+void scale_windows() {
+    ImGuiContext &g = *GImGui;
+    for (const auto &k : scaled) {
+        ImGuiWindow *root = ImGui::FindWindowByID(k.first);
+        if (!root)
+            continue;
+        ImVec2 c(root->Pos.x + root->Size.x * 0.5f, root->Pos.y + root->Size.y * 0.5f);
+        float s = k.second;
+        auto at = [&](float x, float y) { return ImVec2(c.x + (x - c.x) * s, c.y + (y - c.y) * s); };
+        for (ImGuiWindow *w : g.Windows) {
+            if (w->RootWindow != root || !w->Active || !w->DrawList)
+                continue;
+            for (ImDrawVert &v : w->DrawList->VtxBuffer)
+                v.pos = at(v.pos.x, v.pos.y);
+            for (ImDrawCmd &cmd : w->DrawList->CmdBuffer) {
+                ImVec2 a = at(cmd.ClipRect.x, cmd.ClipRect.y), b = at(cmd.ClipRect.z, cmd.ClipRect.w);
+                cmd.ClipRect = ImVec4(a.x, a.y, b.x, b.y);
+            }
+        }
+    }
+    scaled.clear();
+}
+
 } // namespace theme
