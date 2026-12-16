@@ -684,24 +684,53 @@ int dbcheck_files(const schema *s, edit_db_file *files, int file_count, const ch
     return check_files(s, files, file_count, folder, r, err, err_size);
 }
 
-static int same_group(const dbcheck_fault *a, const dbcheck_fault *b) {
-    return a->kind == b->kind && strcmp(a->table, b->table) == 0 && strcmp(a->field, b->field) == 0;
+static int group_order(const void *pa, const void *pb) {
+    const dbcheck_fault *a = *(const dbcheck_fault *const *)pa, *b = *(const dbcheck_fault *const *)pb;
+    if (a->kind != b->kind)
+        return a->kind < b->kind ? -1 : 1;
+    int c = strcmp(a->table, b->table);
+    return c ? c : strcmp(a->field, b->field);
+}
+
+/* The faults of a report, sorted by kind, table and field. NULL when out of memory. */
+static const dbcheck_fault **sorted_faults(const dbcheck_report *r) {
+    const dbcheck_fault **out = malloc(((size_t)r->count + 1) * sizeof *out);
+    if (!out)
+        return NULL;
+    for (int i = 0; i < r->count; i++)
+        out[i] = &r->faults[i];
+    qsort(out, (size_t)r->count, sizeof *out, group_order);
+    return out;
 }
 
 int dbcheck_added_fault(const dbcheck_report *before, const dbcheck_report *after, char *text, size_t text_size) {
-    for (int i = 0; i < after->count; i++) {
-        const dbcheck_fault *f = &after->faults[i];
-        int seen = 0, had = 0;
-        for (int k = 0; k < after->count; k++)
-            seen += same_group(&after->faults[k], f);
-        for (int k = 0; k < before->count; k++)
-            had += same_group(&before->faults[k], f);
-        if (seen > had) {
-            snprintf(text, text_size, "%s", f->text);
-            return 1;
-        }
+    const dbcheck_fault **x = sorted_faults(before), **y = sorted_faults(after);
+    int added = 0;
+    if (!x || !y) {
+        snprintf(text, text_size, "Out of memory.");
+        added = 1;
     }
-    return 0;
+    /* Walk the groups of after: a group with more faults than the same group of before is new. */
+    int i = 0, k = 0;
+    while (!added && k < after->count) {
+        int k2 = k;
+        while (k2 < after->count && group_order(&y[k2], &y[k]) == 0)
+            k2++;
+        while (i < before->count && group_order(&x[i], &y[k]) < 0)
+            i++;
+        int i2 = i;
+        while (i2 < before->count && group_order(&x[i2], &y[k]) == 0)
+            i2++;
+        if (k2 - k > i2 - i) {
+            snprintf(text, text_size, "%s", y[k]->text);
+            added = 1;
+        }
+        i = i2;
+        k = k2;
+    }
+    free(x);
+    free(y);
+    return added;
 }
 
 int dbcheck_database(const schema *s, const char *folder, dbcheck_report *r, char *err, size_t err_size) {

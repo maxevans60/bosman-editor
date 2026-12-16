@@ -1831,8 +1831,50 @@ static int names_rows_same(work *w, dataset *again, int table) {
     if (!a->record || !b->record || a->record->size != b->record->size)
         return (a->record == NULL) == (b->record == NULL);
     size_t size = (size_t)a->record->size;
-    if (names_kind(a->table->name) >= 0)
-        return a->rows >= b->rows;
+    int kind = names_kind(a->table->name);
+    if (kind >= 0) {
+        /* Every old row is there, in its order, with its text and nation; new rows may stand between them. */
+        const schema_field *text = schema_find_field(a->record, "name");
+        const schema_field *nation = schema_find_field(a->record, "nation_id"), *id = schema_find_field(a->record, "id");
+        if (!text || !nation || !id || a->rows < b->rows)
+            return 0;
+        unsigned char *added = malloc((size_t)a->rows + 1);
+        if (!added)
+            return 0;
+        memset(added, 1, (size_t)a->rows + 1);
+        int same = 1;
+        long j = 0;
+        for (long i = 0; same && i < b->rows; i++, j++) {
+            const unsigned char *y = b->data + (size_t)i * size;
+            while (j < a->rows && a->rows - j > b->rows - i &&
+                   (memcmp(a->data + (size_t)j * size + text->offset, y + text->offset, (size_t)text->size) != 0 ||
+                    memcmp(a->data + (size_t)j * size + nation->offset, y + nation->offset, 4) != 0))
+                j++;
+            const unsigned char *x = a->data + (size_t)j * size;
+            same = j < a->rows && memcmp(x + text->offset, y + text->offset, (size_t)text->size) == 0 &&
+                   memcmp(x + nation->offset, y + nation->offset, 4) == 0;
+            if (same)
+                added[j] = 0;
+        }
+        /* Each new row: its id is its row, and it stands in the run of its nation (a row of its nation above or
+         * below it), or its nation had no rows (or is no nation) and it starts no second run. The game indexes one
+         * run of rows a nation (0x539750). */
+        for (j = 0; same && j < a->rows; j++) {
+            if (!added[j])
+                continue;
+            const unsigned char *x = a->data + (size_t)j * size;
+            int32_t rid;
+            memcpy(&rid, x + id->offset, 4); /* little endian on every platform the app builds for */
+            int above = j > 0 && memcmp(x - size + nation->offset, x + nation->offset, 4) == 0;
+            int below = j + 1 < a->rows && memcmp(x + size + nation->offset, x + nation->offset, 4) == 0;
+            int had = 0;
+            for (long k = 0; !had && k < b->rows; k++)
+                had = memcmp(b->data + (size_t)k * size + nation->offset, x + nation->offset, 4) == 0;
+            same = rid == (int32_t)j && (above || below || !had);
+        }
+        free(added);
+        return same;
+    }
     if (a->rows != b->rows)
         return 0;
     const schema_field *links[8];
@@ -1847,8 +1889,20 @@ static int names_rows_same(work *w, dataset *again, int table) {
     }
     if (n == 0)
         return a->rows == 0 || memcmp(a->data, b->data, (size_t)a->rows * size) == 0;
-    int is_staff = strcmp(a->table->name, "staff") == 0;
-    for (long r = 0; r < a->rows; r++) {
+    /* The names the changes give, by staff row: a bit for each kind. */
+    unsigned char *given = NULL;
+    if (strcmp(a->table->name, "staff") == 0) {
+        given = calloc((size_t)a->rows + 1, 1);
+        if (!given)
+            return 0;
+        for (int i = 0; i < w->change_count; i++) {
+            int k = names_kind(w->changes[i].field);
+            if (k >= 0 && w->changes[i].row >= 0 && w->changes[i].row < a->rows)
+                given[w->changes[i].row] |= (unsigned char)(1u << k);
+        }
+    }
+    int same = 1;
+    for (long r = 0; same && r < a->rows; r++) {
         const unsigned char *x = a->data + (size_t)r * size, *y = b->data + (size_t)r * size;
         for (size_t at = 0; at < size; at++) {
             int in_link = 0;
@@ -1856,22 +1910,20 @@ static int names_rows_same(work *w, dataset *again, int table) {
                 if (at >= (size_t)links[k]->offset && at < (size_t)links[k]->offset + 4)
                     in_link = 1;
             if (!in_link && x[at] != y[at])
-                return 0;
+                same = 0;
         }
-        for (int k = 0; k < n; k++) {
-            int changed = 0;
-            for (int i = 0; is_staff && i < w->change_count; i++)
-                changed |= w->changes[i].row == r && strcmp(w->changes[i].field, links[k]->name) == 0;
-            if (changed)
+        for (int k = 0; same && k < n; k++) {
+            if (given && strcmp(links[k]->name, NAMES_TABLE[kinds[k]]) == 0 && (given[r] >> kinds[k] & 1))
                 continue;
             char now[64], was[64];
             name_text_of(again, kinds[k], dataset_link(again, table, r, x, links[k]), now, sizeof now);
             name_text_of(&w->d, kinds[k], dataset_link(&w->d, table, r, y, links[k]), was, sizeof was);
             if (strcmp(now, was) != 0)
-                return 0;
+                same = 0;
         }
     }
-    return 1;
+    free(given);
+    return same;
 }
 
 /* The whole database check of the new files finds no fault that the database itself does not hold. Returns 1, or 0
@@ -2142,6 +2194,13 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         const edit_change *c = &changes[i];
         char line[600];
         if (names_kind(c->field) < 0)
+            continue;
+        /* A later change of the same name wins: only it is made, so no row is added for nothing. */
+        int later = 0;
+        for (int k = i + 1; k < count; k++)
+            later |= changes[k].row == c->row && strcmp(changes[k].field, c->field) == 0 &&
+                     strcmp(changes[k].table, c->table) == 0;
+        if (later)
             continue;
         if (names_set(s, files, file_count, c->row, names_kind(c->field), c->value, line, sizeof line, err,
                       err_size))

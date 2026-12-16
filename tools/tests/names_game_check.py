@@ -8,7 +8,8 @@ Usage:
         <game repo> --keep <folder> [--dry-run]
 
 <game folder> holds the game's Data folder (3.9.68 data), which the app reads and never writes. The edit set, one run
-of the app into one new folder, from players of English clubs (a new game with England loads them), each with no
+of the app into one new folder, from players of the five top English divisions (a new game with England loads them),
+each with a known date of birth, no
 common name and a name and date of birth that no one else has:
     first       12 people get a new first name (a text no row holds, with a letter of windows-1252 above 0x7f)
     second      6 get a new second name, 6 the second name of another person of their nation (a row reused)
@@ -47,6 +48,8 @@ import database_game_check as dgc  # noqa: E402
 
 SKIP = 77
 KINDS = ("first_name", "second_name", "common_name")
+LOADED = {"English Premier Division", "English First Division", "English Second Division", "English Third Division",
+          "English Conference"}
 
 
 def everyone(app, source):
@@ -109,7 +112,11 @@ def made_up(rnd, taken, letters=6):
 
 def edit_set(app, data, src, rnd):
     """[(staff row, field, text)], {staff row: (old label, new label, born)}, and the INJURY lines."""
-    players = app.search(data, "player", ("name", "born", "club.name"), "club.nation=England")
+    # The new game keeps the clubs of the five top English divisions, and gives a person with an unknown date of birth
+    # (1900-02-01 in the data) a date of its own (the game check of 16 December 2026: 13 of 44 left out otherwise).
+    players = {r: v for r, v in app.search(data, "player", ("name", "born", "club.name", "club.division"),
+                                           "club.nation=England").items()
+               if v["club.division"] in LOADED and not v["born"].startswith("1900")}
     who = everyone(app, data)
     seen = {}
     for r, i in who.items():

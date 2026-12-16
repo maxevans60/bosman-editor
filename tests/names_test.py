@@ -41,7 +41,8 @@ NAMES = {
     "second_name": [("Alpha", 0), ("Beta", 0), ("", 1), ("Gamma", 1)],
     "common_name": [("", -2), ("Zico", 1)],
 }
-COUNTS = {"first_name": [9, 1, 3, 2, 1], "second_name": [1, 1, 0, 2], "common_name": [7, 1]}
+# Bert has the highest count the app writes. Gamma has the count 1 and three users (two people and an official).
+COUNTS = {"first_name": [9, 1, 100, 2, 1], "second_name": [1, 1, 0, 1], "common_name": [7, 1]}
 # Staff rows: nation, first, second, common.
 PEOPLE = [(0, 1, 0, 0), (1, 3, 3, 1), (1, 4, 3, 0), (-1, 2, 1, 0)]
 
@@ -87,6 +88,17 @@ def make(schema, folder):
         d.files[fname] = data
         d.set_entry(TABLES[table], "count", len(rows))
         d.set_entry(TABLES[table], "offset", 0)
+    # The colour table (table id 2) after the common names in their file: a new common name row moves it.
+    _, cfile, _, _, _, _ = d.entry(TABLES["common_name"])
+    _, colfile, _, _, coloff, _ = d.entry(2)
+    colours = bytes(d.files[colfile])
+    d.set_entry(2, "offset", len(d.files[cfile]))
+    d.files[cfile] = d.files[cfile] + colours
+    del d.files[colfile]
+    os.remove(os.path.join(folder, colfile))
+    k = d.entry(2)[0]
+    index = d.files[schema["database"]["index_file"]]
+    index[d.entry_at(k):d.entry_at(k) + 51] = cfile.encode() + bytes(51 - len(cfile))
     # Four staff rows in the file form.
     srec = schema["records"]["staff_file"]
     _, fname, _, _, offset, _ = d.entry(6)
@@ -142,7 +154,7 @@ def tests(app, schema_path, schema, work):
         rows = n.rows("first_name")
         check("reuse: person", n.person(0) == ("Bert", "Alpha", ""), n.person(0))
         check("reuse: same rows", [r[0] for r in rows] == [t for t, _ in NAMES["first_name"]], rows)
-        check("reuse: counts", [r[3] for r in rows] == [9, 0, 4, 2, 1], rows)
+        check("reuse: counts (Bert stays at the cap 100)", [r[3] for r in rows] == [9, 0, 100, 2, 1], rows)
         sizes = {k: len(v) for k, v in n.files.items() if k != "bosman_edited.txt"}
         check("reuse: no file changes size", sizes == {k: len(v) for k, v in src.files.items()}, sizes)
         check("reuse: link", n.get("staff", 0, "first_name", record="staff_file") == 2)
@@ -158,7 +170,7 @@ def tests(app, schema_path, schema, work):
         check("insert: rows", [(r[0], r[2]) for r in rows] ==
               [("", -2), ("Anna", 0), ("Bert", 0), ("Émile", 0), ("Carl", 1), ("Dora", 1)], rows)
         check("insert: ids are rows", [r[1] for r in rows] == list(range(6)), rows)
-        check("insert: counts", [r[3] for r in rows] == [9, 0, 3, 1, 2, 1], rows)
+        check("insert: counts", [r[3] for r in rows] == [9, 0, 100, 1, 2, 1], rows)
         check("insert: index count", n.entry(13)[3] == 6, n.entry(13))
         check("insert: people", [n.person(r) for r in range(4)] ==
               [("Émile", "Alpha", ""), ("Carl", "Gamma", "Zico"), ("Dora", "Gamma", ""), ("Bert", "Beta", "")],
@@ -186,6 +198,12 @@ def tests(app, schema_path, schema, work):
         check("many: second rows", [(r[0], r[2], r[3]) for r in second] ==
               [("Alpha", 0, 1), ("Beta", 0, 0), ("", 1, 0), ("Gamma", 1, 1), ("Alpha", 1, 1), ("Delta", -1, 1)],
               second)
+        _, cfile, _, _, _, _ = n.entry(TABLES["common_name"])
+        _, colfile, _, ccount, coloff, _ = n.entry(2)
+        crec = schema["records"]["colour"]["size"]
+        check("many: the colours after the common names moved with them", colfile == cfile and
+              coloff == 3 * 60 and bytes(n.files[cfile][coloff:coloff + ccount * crec]) ==
+              bytes(src.files[cfile][2 * 60:2 * 60 + ccount * crec]), (colfile, coloff))
         common = n.rows("common_name")
         check("many: common rows", [(r[0], r[2], r[3]) for r in common] ==
               [("", -2, 7), ("Zico", 1, 0), ("Pelé", 0, 1)], common)
@@ -221,7 +239,8 @@ def tests(app, schema_path, schema, work):
     bad = [((0, "first_name=" + "x" * 51), "50"), ((0, "first_name=Łukasz"), "windows-1252"),
            ((0, "first_name=A\tB"), "control"), ((0, "first_name= Anna"), "space"),
            ((0, "first_name=Anna "), "space"), ((2, "second_name="), "second"), ((9, "first_name=Anna"), "row"),
-           ((0, "first_name=" + "é" * 51), "50")]
+           ((0, "first_name=" + "é" * 51), "50"), ((0, "first_name=\u00a0Anna"), "space"),
+           ((0, 'first_name=Mc"Anna'), '"')]
     for k, (change, word) in enumerate(bad):
         o = os.path.join(work, f"bad{k}")
         code, out, err = edit(app, schema_path, db, o, change)
@@ -245,6 +264,24 @@ def tests(app, schema_path, schema, work):
               n.rows("first_name"))
     else:
         check("same name: exit 0", False, (code, err))
+
+    # The same field twice: only the last change is made, and no row is left for the first.
+    o = os.path.join(work, "twice")
+    code, out, err = edit(app, schema_path, db, o, (0, "first_name=Qwrt"), (0, "first_name=Qwrs"))
+    if code == 0:
+        rows = [r[0] for r in Names(schema, o).rows("first_name")]
+        check("twice: the last wins, one new row", Names(schema, o).person(0)[0] == "Qwrs" and "Qwrt" not in rows and
+              len(rows) == 6, rows)
+    else:
+        check("twice: exit 0", False, (code, err))
+    # Dora leaves Gamma, which others still use: its count 1 stays.
+    o = os.path.join(work, "floor")
+    code, out, err = edit(app, schema_path, db, o, (2, "second_name=Beta"))
+    if code == 0:
+        check("count floor: Gamma keeps 1", Names(schema, o).rows("second_name")[3][3] == 1,
+              Names(schema, o).rows("second_name"))
+    else:
+        check("count floor: exit 0", False, (code, err))
 
     check("the database never changes", dct.digest(db) == before)
 
