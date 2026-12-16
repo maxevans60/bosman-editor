@@ -213,7 +213,7 @@ void ScoutApp::drop_edits() {
 std::vector<edit_change> ScoutApp::change_list() const {
     std::vector<edit_change> out;
     for (const Pending &p : edits_)
-        out.push_back(edit_change{p.table.c_str(), p.row, p.field.c_str(), p.value.c_str()});
+        out.push_back(edit_change{p.table.c_str(), p.row, p.field.c_str(), p.value.c_str(), 0, 0});
     return out;
 }
 

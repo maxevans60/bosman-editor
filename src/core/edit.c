@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "container.h"
+#include "create.h"
 #include "dataset.h"
 #include "dump.h"
 #include "dbcheck.h"
@@ -301,6 +302,9 @@ typedef struct {
     int name_changes;
     const edit_change *changes;
     int change_count;
+    /* A database with created rows (--create): every table is written whole, in a new layout of the files. */
+    int whole;
+    create_run *created;
 } work;
 
 static void note(work *w, const char *fmt, ...) {
@@ -1725,11 +1729,142 @@ edit_db_file *edit_read_db_files(const char *in, int *count, char *err, size_t e
 /* The files of the new folder: each .dat file of the database (the files index.dat lists, index.dat, and the other
  * .dat files beside them), with the changed rows written into the bytes of their records. Other files and folders
  * (pictures, tactics, fonts in the game's Data folder) are not database files and stay out. */
+/* One span of a table in the new layout of its file. */
+typedef struct {
+    const dataset_table *t;
+    const struct dataset_span *sp;
+    long new_offset;
+} db_place;
+
+static int cmp_place(const void *a, const void *b) {
+    const db_place *x = a, *y = b;
+    if (x->sp->offset != y->sp->offset)
+        return x->sp->offset < y->sp->offset ? -1 : 1;
+    return x->sp->table_id < y->sp->table_id ? -1 : x->sp->table_id > y->sp->table_id;
+}
+
+/* The files with every table written whole from the dataset, for a database with created rows: a table that grew
+ * moves the tables after it in its file (staff.dat holds staff, non_player and player), so each file that holds a
+ * table is laid out again, in the order of its tables, with the bytes between and after them as they were. index.dat
+ * gets the new offsets and counts, also of an entry with no records that sits in a file that moved. Returns 1, or 0
+ * with a message in err. */
+static int db_relayout(work *w, db_out_file *files, int made, char *err, size_t err_size) {
+    const schema *s = w->s;
+    int n = 0;
+    for (int i = 0; i < w->d.table_count; i++)
+        n += w->d.tables[i].record ? w->d.tables[i].span_count : 0;
+    db_place *places = calloc((size_t)n + 1, sizeof *places);
+    if (!places) {
+        snprintf(err, err_size, "Out of memory.");
+        return 0;
+    }
+    n = 0;
+    for (int i = 0; i < w->d.table_count; i++)
+        for (int k = 0; w->d.tables[i].record && k < w->d.tables[i].span_count; k++)
+            places[n++] = (db_place){&w->d.tables[i], &w->d.tables[i].spans[k], 0};
+    qsort(places, (size_t)n, sizeof *places, cmp_place);
+    int ok = 1;
+    for (int fi = 0; ok && fi < made; fi++) {
+        db_out_file *f = &files[fi];
+        size_t need = f->size, used = 0, from = 0;
+        int any = 0;
+        for (int i = 0; i < n; i++)
+            if (same_name(places[i].sp->file, f->name)) {
+                any = 1;
+                need += (size_t)(places[i].sp->rows - places[i].sp->read_rows) * (size_t)places[i].t->record->size;
+            }
+        if (!any)
+            continue;
+        unsigned char *data = malloc(need + 1);
+        if (!data) {
+            snprintf(err, err_size, "Out of memory.");
+            ok = 0;
+            break;
+        }
+        for (int i = 0; ok && i < n; i++) {
+            const struct dataset_span *sp = places[i].sp;
+            if (!same_name(sp->file, f->name))
+                continue;
+            size_t size = (size_t)places[i].t->record->size, at = (size_t)sp->offset;
+            if (at < from || at > f->size || (f->size - at) / size < (size_t)sp->read_rows) {
+                snprintf(err, err_size, "The tables of %s overlap, so the app cannot lay the file out again.",
+                         f->name);
+                ok = 0;
+                break;
+            }
+            memcpy(data + used, f->data + from, at - from); /* the bytes before the table, as they were */
+            used += at - from;
+            places[i].new_offset = (long)used;
+            memcpy(data + used, places[i].t->data + (size_t)sp->first_row * size, (size_t)sp->rows * size);
+            used += (size_t)sp->rows * size;
+            from = at + (size_t)sp->read_rows * size;
+        }
+        if (!ok) {
+            free(data);
+            break;
+        }
+        memcpy(data + used, f->data + from, f->size - from);
+        used += f->size - from;
+        free(f->data);
+        f->data = data;
+        f->size = used;
+    }
+    /* index.dat: each entry's offset and count. */
+    db_out_file *index = NULL;
+    for (int fi = 0; fi < made; fi++)
+        if (same_name(files[fi].name, s->index_file))
+            index = &files[fi];
+    const schema_field *ffile = schema_find_field(&s->index_entry, "file"), *fid = schema_find_field(&s->index_entry,
+                                                                                                       "table_id"),
+                       *fcount = schema_find_field(&s->index_entry, "count"),
+                       *foff = schema_find_field(&s->index_entry, "offset");
+    if (ok && (!index || !ffile || !fid || !fcount || !foff ||
+               index->size < (size_t)s->index_header.size + (size_t)s->index_entries * (size_t)s->index_entry.size)) {
+        snprintf(err, err_size, "The app cannot write the new index of the database.");
+        ok = 0;
+    }
+    for (int k = 0; ok && k < s->index_entries; k++) {
+        unsigned char *e = index->data + s->index_header.size + (size_t)k * (size_t)s->index_entry.size;
+        int32_t id = (int32_t)read_le(e + fid->offset, 4), count = (int32_t)read_le(e + fcount->offset, 4);
+        int32_t offset = (int32_t)read_le(e + foff->offset, 4);
+        char name[256];
+        size_t len = (size_t)ffile->size < sizeof name - 1 ? (size_t)ffile->size : sizeof name - 1;
+        memcpy(name, e + ffile->offset, len);
+        name[len] = 0;
+        const db_place *own = NULL;
+        long moved = 0;
+        for (int i = 0; i < n; i++) {
+            if (!same_name(places[i].sp->file, name))
+                continue;
+            if (count > 0 && places[i].sp->table_id == id)
+                own = &places[i];
+            else if (places[i].sp->offset + places[i].sp->read_rows * places[i].t->record->size <= offset)
+                moved += (places[i].sp->rows - places[i].sp->read_rows) * places[i].t->record->size;
+        }
+        if (own) {
+            write_le(e + foff->offset, (uint64_t)(uint32_t)own->new_offset, 4);
+            write_le(e + fcount->offset, (uint64_t)(uint32_t)(count + (own->sp->rows - own->sp->read_rows)), 4);
+        } else if (moved) {
+            write_le(e + foff->offset, (uint64_t)(uint32_t)(offset + moved), 4);
+        }
+    }
+    free(places);
+    return ok;
+}
+
 static db_out_file *db_files(work *w, const char *in, int *count, char *err, size_t err_size) {
     int made = 0, ok = 1;
     db_out_file *files = edit_read_db_files(in, &made, err, err_size);
     if (!files)
         return NULL;
+    if (w->whole) {
+        if (!db_relayout(w, files, made, err, err_size)) {
+            db_files_free(files, made);
+            return NULL;
+        }
+        *count = made;
+        return files;
+    }
     /* Each changed row into its file, at the place index.dat gives its records. */
     for (int i = 0; ok && i < w->row_count; i++) {
         const dataset_table *t = &w->d.tables[w->rows[i].table];
@@ -1916,8 +2051,14 @@ static int names_rows_same(work *w, dataset *again, int table) {
             return 0;
         for (int i = 0; i < w->change_count; i++) {
             int k = names_kind(w->changes[i].field);
-            if (k >= 0 && w->changes[i].row >= 0 && w->changes[i].row < a->rows)
+            if (k >= 0 && !w->changes[i].created && w->changes[i].row >= 0 && w->changes[i].row < a->rows)
                 given[w->changes[i].row] |= (unsigned char)(1u << k);
+        }
+        /* A created person had no names before the write: create_check_written checks his names. */
+        for (int i = 0; w->created && i < create_count(w->created); i++) {
+            long r = create_staff_row(w->created, i);
+            if (r >= 0 && r < a->rows)
+                given[r] = 0xff;
         }
     }
     int same = 1;
@@ -1987,12 +2128,14 @@ static int check_db_written(void *ctx, const char *folder, char *err, size_t err
             ok = a->rows == b->rows && (a->record == NULL) == (b->record == NULL) &&
                  (!a->record || a->rows == 0 ||
                   memcmp(a->data, b->data, (size_t)a->rows * (size_t)a->record->size) == 0);
+        if (!ok && getenv("BOSMAN_DEBUG"))
+            fprintf(stderr, "differs: %s rows %ld %ld\n", a->table->name, a->rows, b->rows);
     }
     /* Each person holds the name he was given, read through the new folder's own tables. */
     for (int i = 0; ok && w->name_changes && i < w->change_count; i++) {
         const edit_change *c = &w->changes[i];
         int kind = names_kind(c->field);
-        if (kind < 0)
+        if (kind < 0 || c->created)
             continue;
         int people = dataset_find_table(&again, "staff"), table = dataset_find_table(&again, NAMES_TABLE[kind]);
         const unsigned char *rec = people >= 0 ? dataset_row(&again, people, c->row, why, sizeof why) : NULL;
@@ -2015,8 +2158,12 @@ static int check_db_written(void *ctx, const char *folder, char *err, size_t err
                  strncmp((const char *)name + text->offset, want, (size_t)text->size) == 0;
         /* A later change of the same name wins. */
         for (int k = i + 1; k < w->change_count; k++)
-            if (w->changes[k].row == c->row && strcmp(w->changes[k].field, c->field) == 0)
+            if (!w->changes[k].created && w->changes[k].row == c->row && strcmp(w->changes[k].field, c->field) == 0)
                 ok = 1;
+    }
+    if (ok && w->created && !create_check_written(w->created, &again, err, err_size)) {
+        dataset_close(&again);
+        return 0;
     }
     dataset_close(&again);
     if (!ok)
@@ -2176,13 +2323,19 @@ int edit_write_db_folder(const char *in_folder, const char *out_folder, const ch
 
 /* edit_database, or with check_only every check of it and no folder: notes then gets the lines the write would
  * print. The check looks at the folder the write would make with no --out, and makes no folder. */
+static void note_line(void *ctx, const char *line) {
+    note(ctx, "%s", line);
+}
+
 static int db_run(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
-                  int count, FILE *log, char *written, size_t written_size, int check_only, char **notes, char *err,
-                  size_t err_size) {
-    if (count <= 0) {
+                  int count, const edit_create *creates, int ncreate, FILE *log, char *written,
+                  size_t written_size, int check_only, char **notes, char *err, size_t err_size) {
+    if (count <= 0 && ncreate <= 0) {
         snprintf(err, err_size, "Give at least one change with --set.");
         return 1;
     }
+    edit_change *resolved = NULL;
+    create_leagues *leagues = NULL;
     work w = {0};
     w.s = s;
     if (dataset_open_database(&w.d, s, in_folder, err, err_size))
@@ -2197,9 +2350,36 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
     }
     if (!db_out_place(in, out_folder, "edited", check_only, &out, &place, &made_place, err, err_size))
         goto done;
+    /* The club count of each division before any change (create.c, the leagues). */
+    if (create_leagues_read(&w.d, &leagues, err, err_size))
+        goto done;
+    /* The created rows first (create.c): the changes may name them. Then every table is written whole. */
+    if (ncreate > 0) {
+        if (create_begin(&w.d, creates, ncreate, &w.created, err, err_size))
+            goto done;
+        w.whole = 1;
+    }
+    /* The changes, with the row of a created row worked out. */
+    resolved = calloc((size_t)count + 1, sizeof *resolved);
+    if (!resolved) {
+        snprintf(err, err_size, "Out of memory.");
+        goto done;
+    }
+    for (int i = 0; i < count; i++) {
+        resolved[i] = changes[i];
+        if (changes[i].created) {
+            if (!w.created) {
+                snprintf(err, err_size, "--set %s new: give --create before it.", changes[i].table);
+                goto done;
+            }
+            if (!create_row_of(w.created, &w.d, &changes[i], &resolved[i].row, err, err_size))
+                goto done;
+        }
+    }
+    changes = resolved;
     int name_changes = 0;
     for (int i = 0; i < count; i++) {
-        if (names_kind(changes[i].field) < 0)
+        if (names_kind(changes[i].field) < 0 || changes[i].created)
             continue;
         if (strcmp(changes[i].table, "staff") != 0) {
             snprintf(err, err_size, "Names are fields of the staff table. Give the person's staff row, for example "
@@ -2208,26 +2388,64 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         }
         name_changes++;
     }
-    for (int i = 0; i < count; i++)
-        if (names_kind(changes[i].field) < 0 && !apply_change(&w, &changes[i], log, err, err_size))
+    for (int i = 0; i < count; i++) {
+        const edit_change *c = &changes[i];
+        int handled = 0;
+        if (create_change(w.created, &w.d, c, &handled, err, err_size))
             goto done;
+        if (handled) {
+            if (!c->created) {
+                /* A row of the database: it goes to the files with the other changed rows. */
+                if (!row_for_change(&w, dataset_find_table(&w.d, "club"), c->row, err, err_size))
+                    goto done;
+                note(&w, "club %ld %s: %s\n", c->row, c->field, c->value);
+            }
+            continue;
+        }
+        if (c->created && names_kind(c->field) >= 0)
+            continue;
+        create_given(w.created, c);
+        if (names_kind(c->field) < 0 && !apply_change(&w, c, log, err, err_size))
+            goto done;
+    }
+    if (w.created && create_finish(w.created, &w.d, database_year(&w), note_line, &w, err, err_size))
+        goto done;
+    if (create_leagues_check(&w.d, leagues, err, err_size))
+        goto done;
     for (int i = 0; i < count; i++)
         if (names_kind(changes[i].field) < 0 && !check_row(&w, &changes[i], err, err_size))
             goto done;
+    /* A created person at a club: his contract and wage pass the checks of an edit. */
+    for (int k = 0; k < create_count(w.created); k++) {
+        long person = create_staff_row(w.created, k);
+        int people = dataset_find_table(&w.d, "staff");
+        const schema_field *club = people >= 0 ? schema_find_field(w.d.tables[people].record, "club") : NULL;
+        if (person < 0 || !club || (int32_t)read_le(w.d.tables[people].data + (size_t)person *
+                                                        (size_t)w.d.tables[people].record->size + club->offset, 4) < 0)
+            continue;
+        edit_change e = {"staff", person, "contract_end", "", 0, 0};
+        if (!check_row(&w, &e, err, err_size))
+            goto done;
+        e.field = "wage";
+        if (!check_row(&w, &e, err, err_size))
+            goto done;
+    }
     files = db_files(&w, in, &file_count, err, err_size);
     if (!files)
         goto done;
     /* The names go into the files themselves: a new name row moves the rows after it and every link to them
      * (names.c). */
+    if (w.created && create_names(w.created, s, files, file_count, note_line, &w, err, err_size))
+        goto done;
     for (int i = 0; i < count; i++) {
         const edit_change *c = &changes[i];
         char line[600];
-        if (names_kind(c->field) < 0)
+        if (names_kind(c->field) < 0 || c->created)
             continue;
         /* A later change of the same name wins: only it is made, so no row is added for nothing. */
         int later = 0;
         for (int k = i + 1; k < count; k++)
-            later |= changes[k].row == c->row && strcmp(changes[k].field, c->field) == 0 &&
+            later |= !changes[k].created && changes[k].row == c->row && strcmp(changes[k].field, c->field) == 0 &&
                      strcmp(changes[k].table, c->table) == 0;
         if (later)
             continue;
@@ -2237,13 +2455,14 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         note(&w, "%s", line);
     }
     for (int i = 0; i < count; i++)
-        if (names_kind(changes[i].field) == NAMES_SECOND || names_kind(changes[i].field) == NAMES_COMMON)
+        if (!changes[i].created &&
+            (names_kind(changes[i].field) == NAMES_SECOND || names_kind(changes[i].field) == NAMES_COMMON))
             if (names_check_person(s, files, file_count, changes[i].row, err, err_size))
                 goto done;
     /* The whole database check (slice 2) runs on the new files: the write adds no fault to the database. */
     if (!db_adds_no_fault(s, in, files, file_count, err, err_size))
         goto done;
-    w.name_changes = name_changes;
+    w.name_changes = name_changes || w.created != NULL;
     w.changes = changes;
     w.change_count = count;
     if (check_only) {
@@ -2294,13 +2513,30 @@ done:
     free(place);
     free(w.text);
     free(w.rows);
+    create_free(w.created);
+    create_leagues_free(leagues);
+    free(resolved);
     dataset_close(&w.d);
     return result;
 }
 
+int edit_database_create(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
+                         int count, const edit_create *creates, int create_count, int check_only, FILE *log,
+                         char **notes, char *written, size_t written_size, char *err, size_t err_size) {
+    char spare[8];
+    if (notes)
+        *notes = NULL;
+    if (check_only)
+        return db_run(s, in_folder, NULL, changes, count, creates, create_count, NULL, spare, sizeof spare, 1, notes,
+                      err, err_size);
+    return db_run(s, in_folder, out_folder, changes, count, creates, create_count, log, written, written_size, 0,
+                  NULL, err, err_size);
+}
+
 int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
                   int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size) {
-    return db_run(s, in_folder, out_folder, changes, count, log, written, written_size, 0, NULL, err, err_size);
+    return db_run(s, in_folder, out_folder, changes, count, NULL, 0, log, written, written_size, 0, NULL, err,
+                  err_size);
 }
 
 void edit_list_fields(FILE *out, const schema *s) {
@@ -2367,7 +2603,8 @@ int edit_check(const schema *s, const char *in_path, int database, const edit_ch
             return 1;
         }
         char written[8];
-        return db_run(s, in_path, NULL, changes, count, NULL, written, sizeof written, 1, notes, err, err_size);
+        return db_run(s, in_path, NULL, changes, count, NULL, 0, NULL, written, sizeof written, 1, notes, err,
+                      err_size);
     }
     return save_run(s, in_path, NULL, changes, count, moves, move_count, NULL, NULL, 0, 1, notes, err, err_size);
 }

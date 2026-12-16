@@ -30,6 +30,7 @@ typedef struct {
         char file[256]; /* as index.dat names it */
         long offset;    /* the byte of the first record in the file */
         long first_row, rows;
+        long read_rows; /* the rows of the file; rows past them are new (dataset_insert_rows) */
     } *spans;
 } dataset_table;
 
@@ -64,6 +65,11 @@ int dataset_open_save(dataset *d, const schema *s, const char *path, char *err, 
 /* Opens a database folder (the folder that holds index.dat). */
 int dataset_open_database(dataset *d, const schema *s, const char *folder, char *err, size_t err_size);
 void dataset_close(dataset *d);
+
+/* A database: inserts count blank rows (all bytes 0) at the end of span k of the table, and returns the row of the
+ * first. The rows after them move up by count, and the later spans with them. Links to the table are not changed: the
+ * caller moves them. Returns -1 when out of memory. */
+long dataset_insert_rows(dataset *d, int table, int k, long count);
 
 /* The index of a table, or -1. */
 int dataset_find_table(const dataset *d, const char *name);

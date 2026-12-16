@@ -57,6 +57,7 @@ add_library(bosman_core STATIC
     src/core/files.c
     src/core/json.c
     src/core/names.c
+    src/core/create.c
     src/core/schema.c
     src/core/scoutlist.c
     src/core/sections.c
@@ -218,6 +219,8 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # Person names (full editor slice 5): first, second and common names on a made-up database with name runs by
     # nation, the name rows reused or added in the nation's run, and every link and id that moves with them.
     add_test(NAME names COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/names_test.py
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    add_test(NAME create COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/create_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
     set_tests_properties(sample_save sample_database search_save PROPERTIES SKIP_RETURN_CODE 77)
 endif()
