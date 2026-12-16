@@ -54,7 +54,7 @@ static const ImWchar ICON_RANGES[] = {0xE046, 0xE046, 0xE04E, 0xE04E, 0xE064, 0x
                                       0xE07B, 0xE07B, 0xE09D, 0xE09D, 0xE0B6, 0xE0B6, 0xE0BF, 0xE0BF, 0xE0C4, 0xE0C4,
                                       0xE0D5, 0xE0D5, 0xE0DC, 0xE0DC, 0xE0F0, 0xE0F0, 0xE0F8, 0xE0F8, 0xE10F, 0xE10F,
                                       0xE141, 0xE141, 0xE155, 0xE155, 0xE15C, 0xE15C, 0xE181, 0xE181, 0xE18E, 0xE18E,
-                                      0xE19F, 0xE19F, 0xE1B2, 0xE1B2, 0xE1D0, 0xE1D0, 0xE1F9, 0xE1F9, 0xE226, 0xE226, 0xE247, 0xE247,
+                                      0xE19F, 0xE19F, 0xE1AB, 0xE1AC, 0xE1B2, 0xE1B2, 0xE1D0, 0xE1D0, 0xE1F9, 0xE1F9, 0xE226, 0xE226, 0xE247, 0xE247,
                                       0xE24A, 0xE24A, 0xE465, 0xE465, 0xE58F, 0xE58F, 0};
 
 // Dear ImGui sizes a font by its ascent less its descent; CSS sizes it by its em. This is ascent less descent in ems,
@@ -216,7 +216,7 @@ void apply_style() {
     c[ImGuiCol_ModalWindowDimBg] = v4(hex(0x101828, 72));
 }
 
-bool instant = false, reduced = false;
+bool instant = false, reduced = false, muted = false;
 
 float ease(float t, Curve curve) {
     t = std::min(1.0f, std::max(0.0f, t));
@@ -235,7 +235,8 @@ float anim(ImGuiID id, bool on, float seconds, Curve curve) {
     // Nothing is kept for an id that is off and at rest, so that the rows of a long table add no entries.
     if (!on && store.GetFloat(id, 0.0f) <= 0.0f)
         return 0.0f;
-    float *v = store.GetFloatRef(id, on ? 1.0f : 0.0f);
+    // A new id starts at 0, so that a thing that comes in (a card, a bar, a box) moves in the first time too.
+    float *v = store.GetFloatRef(id, 0.0f);
     float target = on ? 1.0f : 0.0f;
     if (still() || seconds <= 0.0f) {
         *v = target;
@@ -265,8 +266,9 @@ float glide(ImGuiID id, float target, float seconds) {
 
 ImU32 mix(ImU32 a, ImU32 b, float t) {
     ImVec4 x = v4(a), y = v4(b);
-    return ImGui::GetColorU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t,
-                                     x.w + (y.w - x.w) * t));
+    // ColorConvertFloat4ToU32, not GetColorU32: that one multiplies by the style's alpha (lower in a disabled block).
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t,
+                                                 x.w + (y.w - x.w) * t));
 }
 
 ImU32 fade(ImU32 c, float a) {
@@ -300,12 +302,17 @@ void club_colour(bool has, unsigned rgb) {
         if (std::fabs(target[i] - now[i]) < 0.002f)
             now[i] = target[i];
     }
-    CLUB = ImGui::GetColorU32(ImVec4(now[0], now[1], now[2], 1.0f));
+    CLUB = ImGui::ColorConvertFloat4ToU32(ImVec4(now[0], now[1], now[2], 1.0f));
     CLUB_INK = ink_on(CLUB);
-    // The accent is text and lines on white too: darken a light colour (yellow, sky blue) until it reads at 4.5:1.
+    // The accent is text and lines on white and on the selected row's wash too: darken a light colour (yellow, sky
+    // blue) until it reads at 4.5:1 on both.
     ACC = CLUB;
-    for (int i = 0; i < 20 && contrast(ACC, PANE) < 4.5f; i++)
+    for (int i = 0; i < 24; i++) {
+        SEL = mix(PANE, ACC, 0.10f);
+        if (contrast(ACC, PANE) >= 4.5f && contrast(ACC, SEL) >= 4.5f)
+            break;
         ACC = mix(ACC, INK, 0.12f);
+    }
     ACC_SOFT = mix(PANE, ACC, 0.09f);
     SEL = mix(PANE, ACC, 0.10f);
 }
@@ -317,7 +324,7 @@ static bool audio_failed = false;
 static int audio_rate = 44100;
 
 void sound(Cue cue) {
-    if (still() || audio_failed)
+    if (still() || muted || audio_failed)
         return;
     if (!audio) {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
@@ -461,7 +468,7 @@ void smooth_scroll(float wheel) {
             continue;
         }
         *t = std::min(*t, w->ScrollMax.y); // the content can get shorter while it moves
-        float now = w->Scroll.y, k = instant ? 1.0f : 1.0f - std::exp(-ImGui::GetIO().DeltaTime * 18.0f);
+        float now = w->Scroll.y, k = still() ? 1.0f : 1.0f - std::exp(-ImGui::GetIO().DeltaTime * 18.0f);
         float next = now + (*t - now) * k;
         if (std::fabs(*t - next) < 0.5f) {
             next = *t;

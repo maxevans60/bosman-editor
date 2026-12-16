@@ -373,11 +373,11 @@ void ScoutApp::draw_changes() {
     }
     int drop = -1, drop_move = -1;
     // Each change is a small card; a new one springs in from the left (0.34 s), a value the field does not take is red.
-    auto line = [&](int id, const std::string &who, const std::string &what, const std::string &tip_text,
-                    ImU32 what_colour = MUTE) {
-        (void)id;
-        ImGui::PushID(tip_text.c_str()); // by what it changes, so that a card keeps its motion when one above goes
-        ImGui::PushID(who.c_str());
+    // key: what the card changes (not its value), so that a card keeps its place and motion when a card above goes or
+    // its own value changes, and two cards never share an id.
+    auto line = [&](const std::string &key, const std::string &who, const std::string &what,
+                    const std::string &tip_text, ImU32 what_colour = MUTE) {
+        ImGui::PushID(key.c_str());
         ImVec2 at = ImGui::GetCursorScreenPos();
         const float H = 42.0f;
         float in = anim(ImGui::GetID("##in"), true, 0.34f, POP);
@@ -401,20 +401,18 @@ void ScoutApp::draw_changes() {
         ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + H + 3.0f));
         ImGui::Dummy(ImVec2(0, 0));
         ImGui::PopID();
-        ImGui::PopID();
         return x;
     };
     for (int i = 0; i < (int)moves_.size(); i++) {
         const PendingMove &m = moves_[i];
-        if (line(10000 + i, m.who, "Moves to " + m.to, "staff " + std::to_string(m.staff) + " to club " +
+        if (line("move " + std::to_string(m.staff), m.who, "Moves to " + m.to, "staff " + std::to_string(m.staff) + " to club " +
                                                             std::to_string(m.club)))
             drop_move = i;
     }
     std::string drop_typed;
-    int k = 0;
     for (const auto &t : typed_) {
         // A value the field does not take: it blocks Check and Write until it is corrected or dropped.
-        if (line(20000 + k++, t.second.who, t.second.label + "  " + trim(t.second.text.c_str()) + " is not taken",
+        if (line("typed " + t.first, t.second.who, t.second.label + "  " + trim(t.second.text.c_str()) + " is not taken",
                  "Not a value this field takes\nCorrect it on the form, or drop it here", RED))
             drop_typed = t.first;
     }
@@ -425,7 +423,7 @@ void ScoutApp::draw_changes() {
     for (int i = 0; i < (int)edits_.size(); i++) {
         const Pending &p = edits_[i];
         std::string before = p.before.empty() ? "-" : p.before;
-        if (line(i, p.who, p.label + "  " + before + " \xE2\x86\x92 " + p.value,
+        if (line("edit " + p.table + " " + std::to_string(p.row) + " " + p.field, p.who, p.label + "  " + before + " \xE2\x86\x92 " + p.value,
                  p.table + " " + std::to_string(p.row) + " " + p.field + "=" + p.value))
             drop = i;
     }

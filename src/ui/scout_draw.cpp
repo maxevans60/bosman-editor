@@ -97,11 +97,16 @@ bool ScoutApp::club_rgb(long row, unsigned &rgb) {
     if (kind_ != SEARCH_TEAM) {
         int people = search_.table;
         const schema_record *pr = d.tables[people].record;
-        const schema_field *cf = pr ? schema_find_field(pr, "club") : nullptr;
-        const unsigned char *rec = cf ? dataset_row(&d, people, row, err, sizeof err) : nullptr;
-        if (!rec || cf->type != FIELD_LINK || dataset_field_is_old(&d, people, rec, cf))
+        const unsigned char *rec = pr ? dataset_row(&d, people, row, err, sizeof err) : nullptr;
+        if (!rec)
             return false;
-        club = dataset_link(&d, people, row, rec, cf);
+        // The club, or for a national manager with no club the nation's team.
+        club = -1;
+        for (const char *name : {"club", "national_club"}) {
+            const schema_field *cf = schema_find_field(pr, name);
+            if (club < 0 && cf && cf->type == FIELD_LINK && !dataset_field_is_old(&d, people, rec, cf))
+                club = dataset_link(&d, people, row, rec, cf);
+        }
     }
     if (club < 0 || club >= d.tables[clubs].rows)
         return false;
@@ -162,9 +167,10 @@ void ScoutApp::draw() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(3);
-    // The accent of this frame: the club of the row the drawer shows, else the look's blue.
+    // The accent of this frame: the club of the row the drawer shows (while it slides out too), else the look's blue.
     unsigned rgb = 0;
-    bool has = selected_ >= 0 && has_result_ && club_rgb(selected_, rgb);
+    long band_row = selected_ >= 0 ? selected_ : drawer_slide_ > 0.0f ? drawer_row_ : -1;
+    bool has = band_row >= 0 && has_result_ && club_rgb(band_row, rgb);
     club_colour(has, rgb);
     if (close_popups_) {
         close_popups_ = false;
@@ -205,7 +211,14 @@ void ScoutApp::draw_topbar() {
         compare_open_ = false;
     }
 
-    // The file and Open at the right.
+    // The Sound switch at the far right, then the file and Open.
+    float edge = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 14.0f;
+    ImGui::SetCursorScreenPos(ImVec2(edge - 28.0f, at.y));
+    if (icon_button("##sound", theme::muted ? ICON_VOLUME_X : ICON_VOLUME)) {
+        theme::muted = !theme::muted;
+        store_window_settings();
+    }
+    tip(theme::muted ? "Sounds are off. Click to turn them on" : "Sounds are on. Click to turn them off");
     if (opened_) {
         const char *open_label = "Open\xE2\x80\xA6";
         float bw = 10.0f + measure(fonts.medium, ICON_FOLDER_OPEN).x + 6.0f + measure(fonts.medium, open_label).x +
@@ -218,7 +231,7 @@ void ScoutApp::draw_topbar() {
             chip = "Writes a new folder";
         float nw = measure(fonts.body, name.c_str()).x, rw = measure(fonts.small_medium, chip).x + 26.0f;
         float fw = 10.0f + 16.0f + 8.0f + nw + 8.0f + rw + 4.0f;
-        float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 14.0f;
+        float right = edge - 28.0f - 8.0f;
         ImVec2 f0(right - bw - 8.0f - fw, at.y);
         dl->AddRect(f0, ImVec2(f0.x + fw, f0.y + 28.0f), LINE, 9.0f);
         float ty = f0.y + (28.0f - fsize(fonts.body)) * 0.5f;
@@ -456,6 +469,7 @@ void ScoutApp::draw_scout() {
     // in from the right: the results get narrower and the drawer's left part shows first.
     float drawer_w = std::max(300.0f, std::min(DRAWER, avail.x - SIDE - 480.0f));
     float slide = anim(ImGui::GetID("##drawer slide"), selected_ >= 0 && has_result_, 0.34f, OUT);
+    drawer_slide_ = slide;
     bool drawer = slide > 0.0f && drawer_row_ >= 0 && has_result_;
     float main_w = drawer ? std::max(300.0f, avail.x - SIDE - drawer_w * slide) : 0.0f;
     begin_pane("##main", ImVec2(main_w, avail.y), ImVec2(0, 0), PANE,
@@ -1242,11 +1256,11 @@ void ScoutApp::draw_results() {
 
     // The rows rise into place when a file opens and when Players, Staff or Teams is picked (not on each search): the
     // first 12 fade in 35 ms apart, each in 0.52 s.
-    static const void *risen_file = nullptr;
+    static unsigned risen_open = 0;
     static int risen_kind = -1;
     static double risen_at = 0.0;
-    if (risen_file != (const void *)opened_.get() || risen_kind != kind_) {
-        risen_file = opened_.get();
+    if (risen_open != opens_ || risen_kind != kind_) {
+        risen_open = opens_;
         risen_kind = kind_;
         risen_at = ImGui::GetTime();
     }
@@ -1459,6 +1473,10 @@ void ScoutApp::draw_drawer() {
         y += 10.0f;
         const char *ab[2] = {"current_ability", "potential_ability"};
         float bw = (w - 32.0f - 8.0f) * 0.5f;
+        // The bars fill from nothing each time the drawer shows another row (0.6 s).
+        static long grown_row = -1;
+        bool regrow = row != grown_row;
+        grown_row = row;
         for (int i = 0; i < 2; i++) {
             float x = at.x + 16.0f + (float)i * (bw + 8.0f);
             dl->AddRectFilled(ImVec2(x, y), ImVec2(x + bw, y + 62.0f), BG, 12.0f);
@@ -1471,9 +1489,10 @@ void ScoutApp::draw_drawer() {
             put(fonts.kpi, ImVec2(x + 10.0f, y + 23.0f), INK, v.c_str());
             float track = bw - 20.0f;
             dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + track, y + 55.0f), TRACK, 3.0f);
-            // The bar fills from nothing as the drawer shows a row (0.6 s).
-            float grow = anim(ImGui::GetID(("##grow" + std::to_string(i) + "_" + std::to_string(row)).c_str()), true,
-                              0.6f, OUT);
+            ImGuiID grow_id = ImGui::GetID(("##grow" + std::to_string(i)).c_str());
+            if (regrow)
+                anim(grow_id, false, 0.0f);
+            float grow = anim(grow_id, true, 0.6f, OUT);
             float fill = (float)std::min(1.0, std::max(0.0, n / 200.0)) * track * grow;
             dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + fill, y + 55.0f), ACC, 3.0f);
             ImGui::SetCursorScreenPos(ImVec2(x, y));

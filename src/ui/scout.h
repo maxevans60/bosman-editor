@@ -199,6 +199,8 @@ class ScoutApp {
     long selected_ = -1;
     bool scroll_to_selected_ = false;
     bool focus_find_ = false;  // Cmd+F: the name box takes the keys
+    float drawer_slide_ = 0.0f; // how far the drawer shows, 0 to 1, last frame
+    unsigned opens_ = 0;        // files opened so far, so that the rows rise again on each
     long drawer_row_ = -1;     // the row the drawer shows, kept while it slides out // the keyboard moved the selection: the table scrolls to it
     std::vector<long> ticked_;
     int drawer_tab_ = 0; // 0 the attributes, 1 every value

@@ -154,8 +154,11 @@ static int run_window() {
                 event.window.windowID == SDL_GetWindowID(window) && app->may_quit())
                 done = true;
             // The system's reduced motion can change while the app runs: read it again when the window comes back.
+#if defined(__APPLE__) || defined(_WIN32)
+            // The setting can change while the app runs. On Linux the check runs gsettings, so only at the start.
             if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
                 theme::reduced = system_reduces_motion();
+#endif
             if (event.type == SDL_DROPFILE) {
                 app->dropped(event.drop.file);
                 SDL_free(event.drop.file);

@@ -6,11 +6,12 @@ export DEBIAN_FRONTEND=noninteractive
 # The Ubuntu mirrors fail now and then while they sync ("File has unexpected size"): try again.
 update() { for i in 1 2 3 4 5 6; do apt-get update -qq && return 0; sleep 30; done; return 1; }
 update
-# The -dev packages are the headers SDL2 needs for its video drivers; SDL2 loads their libraries at run time.
+# The -dev packages are the headers SDL2 needs for its video and audio drivers (the click sounds); SDL2 loads their
+# libraries at run time.
 apt-get install -y -qq --no-install-recommends build-essential cmake ninja-build pkg-config python3 wget \
     ca-certificates libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev libxss-dev \
     libxxf86vm-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
-    libgl-dev libgles-dev libdrm-dev libgbm-dev xvfb xauth libgl1-mesa-dri fonts-dejavu-core squashfs-tools file \
+    libgl-dev libgles-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev xvfb xauth libgl1-mesa-dri fonts-dejavu-core squashfs-tools file \
     >/dev/null
 if [ -n "${TEST_WINDOWS:-}" ]; then
     dpkg --add-architecture i386 && update && apt-get install -y -qq --no-install-recommends wine wine64 >/dev/null
@@ -18,7 +19,7 @@ fi
 
 # 1. SDL2 from its source release, pinned by hash: the same SDL2 as the game's Linux and Windows builds.
 SDL_VER=2.32.10
-SDLP="/build/sdl2-$SDL_VER"
+SDLP="/build/sdl2-$SDL_VER-audio" # -audio: built with the audio headers, so an older cached SDL2 is not taken
 if [ ! -f "$SDLP/lib/libSDL2-2.0.so.0" ]; then
     mkdir -p /work && cd /work
     wget -q -O sdl2.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VER/SDL2-$SDL_VER.tar.gz"
@@ -80,9 +81,12 @@ if [ -n "$SHOT_SAVE" ]; then
     rm -rf /out/shots-linux /out/shots-linux-edit /out/shots-windows /out/shots-windows-edit
     LD_LIBRARY_PATH="$SDLP/lib" timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/screenshots.py \
         /work/build/bosman-editor /src/tests/data/schema-v1.json "$SHOT_SAVE" /out/shots-linux
-    LD_LIBRARY_PATH="$SDLP/lib" timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I \
-        /src/tools/edit_screenshots.py /work/build/bosman-editor /src/tests/data/schema-0.8.4.json "$SHOT_SAVE" \
-        /out/shots-linux-edit ${SHOT_DATA:+--database "$SHOT_DATA"}
+    # The Edit tour needs a save of the schema-0.8.4 game (--tour-save), so it runs only with one.
+    if [ -n "${TOUR_SAVE:-}" ]; then
+        LD_LIBRARY_PATH="$SDLP/lib" timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I \
+            /src/tools/edit_screenshots.py /work/build/bosman-editor /src/tests/data/schema-0.8.4.json "$SHOT_SAVE" \
+            /out/shots-linux-edit ${SHOT_DATA:+--database "$SHOT_DATA"}
+    fi
     if [ -n "${TEST_WINDOWS:-}" ]; then
         # The command-line tests above started Wine's session (wineserver and its desktop) with no X display, and it
         # stays a few seconds after the last program. A window program started in that session gets no display
@@ -94,11 +98,13 @@ if [ -n "$SHOT_SAVE" ]; then
             "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-v1.json "$SHOT_SAVE" /out/shots-windows --wine
         wineserver -k || true
         wineserver -w
-        timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/edit_screenshots.py \
-            "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-0.8.4.json "$SHOT_SAVE" /out/shots-windows-edit \
-            ${SHOT_DATA:+--database "$SHOT_DATA"} --wine
-        wineserver -k || true
-        wineserver -w
+        if [ -n "${TOUR_SAVE:-}" ]; then
+            timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tools/edit_screenshots.py \
+                "$TEST_WINDOWS/bosman-editor.exe" /src/tests/data/schema-0.8.4.json "$SHOT_SAVE" \
+                /out/shots-windows-edit ${SHOT_DATA:+--database "$SHOT_DATA"} --wine
+            wineserver -k || true
+            wineserver -w
+        fi
     fi
 fi
 
@@ -162,7 +168,8 @@ DESK
     rm -rf /work/x && mkdir -p /work/x
     unsquashfs -q -d /work/x/root -o "$(stat -c %s /work/runtime)" "/out/$NAME" >/dev/null
     for f in AppRun bosman-editor.desktop bosman-editor.png .DirIcon usr/bin/bosman-editor \
-             usr/share/licences/LICENSE-SDL2-zlib.txt usr/share/licences/LICENSE-zstd-BSD.txt; do
+             usr/share/licences/LICENSE-SDL2-zlib.txt usr/share/licences/LICENSE-zstd-BSD.txt \
+             usr/share/licences/LICENSE-Barlow-OFL-1.1.txt usr/share/licences/LICENSE-Inter-OFL-1.1.txt; do
         [ -e "/work/x/root/$f" ] || { echo "check: the AppImage has no $f" >&2; exit 1; }
     done
     LD_LIBRARY_PATH=/work/x/root/usr/lib ldd /work/x/root/usr/bin/bosman-editor |

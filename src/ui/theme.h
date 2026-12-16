@@ -40,6 +40,8 @@
 #define ICON_CIRCLE_CHECK "\xEE\x88\xA6"
 #define ICON_ROWS "\xEE\x96\x8F"
 #define ICON_LIST_CHECKS "\xEE\x87\x90"
+#define ICON_VOLUME "\xEE\x86\xAB"
+#define ICON_VOLUME_X "\xEE\x86\xAC"
 
 namespace theme {
 
@@ -94,7 +96,8 @@ inline bool still() { return instant || reduced; }
 // The curve of a move: SMOOTH (in and out), OUT (cubic ease out, as cubic-bezier(.2,.8,.2,1)) or POP (out with a
 // small overshoot, as cubic-bezier(.2,1.3,.4,1)).
 enum Curve { SMOOTH, OUT, POP };
-// anim: a value that moves from 0 to 1 while on is true, and back, in about seconds; one per id. ease: the curves.
+// anim: a value that moves from 0 to 1 while on is true, and back, in about seconds; one per id, from 0 for a new id.
+// ease: the curves.
 float anim(ImGuiID id, bool on, float seconds = 0.15f, Curve curve = SMOOTH);
 float ease(float t, Curve curve = SMOOTH);
 // A value that glides to target in about seconds (the slide of a tab's marker); one per id. The first call starts at
@@ -107,6 +110,8 @@ ImU32 fade(ImU32 c, float a);
 // Click sounds, as the mockup's sound kit: TICK (buttons, steppers, a row), TAB (tabs, Scout or Edit), PAGE (Players,
 // Staff or Clubs, the drawer opens), OK (a write that worked), ALERT (a check or write that refuses). A sound plays
 // only after a click or a key; a later sound in the same frame takes the place of the first. No sound while still().
+// muted: the Sound switch in the top bar is off.
+extern bool muted;
 enum Cue { TICK, TAB, PAGE, OK, ALERT };
 void sound(Cue cue);
 // Closes the sound device (at the end).

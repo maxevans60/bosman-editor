@@ -13,6 +13,7 @@
 #include "imgui_internal.h" // the column order of a table, and setting its sort for a saved search
 #include "labels.h"
 #include "scout_util.h"
+#include "theme.h"
 
 extern "C" {
 #include "files.h"
@@ -91,6 +92,9 @@ void ScoutApp::load_window_settings() {
         std::snprintf(data_, sizeof data_, "%s", data);
     if (json_int(json_get(root, "open_is_save"), &is_save))
         data_is_save_ = is_save ? 1 : 0;
+    int sound = 1;
+    if (json_int(json_get(root, "sound"), &sound))
+        theme::muted = sound == 0;
     const char *csv = json_string(json_get(root, "csv_folder"));
     if (csv)
         last_csv_folder_ = csv;
@@ -149,6 +153,8 @@ void ScoutApp::store_window_settings() {
     json_text(text, data_);
     text += ",\n  \"open_is_save\": ";
     text += data_is_save_ ? "1" : "0";
+    text += ",\n  \"sound\": ";
+    text += theme::muted ? "0" : "1";
     text += ",\n  \"csv_folder\": ";
     json_text(text, last_csv_folder_);
     text += ",\n  \"list_folder\": ";
@@ -230,6 +236,7 @@ void ScoutApp::open_files() {
     o->data_open = true;
     builtin_open_ = game.empty();
     opened_ = std::move(o);
+    opens_++;
     opened_name_ = base_name(data);
     store_window_settings();
     count_kinds();
