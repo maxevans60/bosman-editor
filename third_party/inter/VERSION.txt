@@ -1,2 +1,3 @@
-Inter 4.0 (https://github.com/rsms/inter, release v4.0, extras/ttf): Regular, Medium and SemiBold, unchanged.
+Inter 4.0 (https://github.com/rsms/inter, release v4.0, extras/ttf): Regular and SemiBold, unchanged. The window icon's
+"B" uses SemiBold. Both fill in the letters and signs that Barlow does not have (arrows, Latin Extended-B).
 SIL Open Font License 1.1 (OFL.txt).

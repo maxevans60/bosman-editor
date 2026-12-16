@@ -186,7 +186,7 @@ void FileDialog::draw() {
         ImGui::EndPopup();
         return;
     }
-    theme::text(theme::fonts.count, theme::INK, title_.c_str());
+    theme::text(theme::fonts.box, theme::INK, title_.c_str());
     ImGui::Spacing();
 
     // The folder: Up, Home, the drives on Windows, and a path to type.

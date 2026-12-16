@@ -1,4 +1,5 @@
-// The window's icon (the "B" mark of the top bar) and, on a Mac, a title bar in the colour of the top bar.
+// The window's icon (the "B" mark of the top bar), on a Mac a title bar in the colour of the top bar, and whether the
+// system asks for reduced motion.
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #include "platform.h"
 
@@ -6,7 +7,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#ifndef SPI_GETCLIENTAREAANIMATION
+#define SPI_GETCLIENTAREAANIMATION 0x1042 // Windows Vista and later; older mingw headers lack it
+#endif
+#endif
 
 // Dear ImGui keeps its own copy of stb_truetype private to imgui_draw.cpp; this is a second private copy.
 #define STBTT_STATIC
@@ -151,5 +162,34 @@ void style_title_bar(SDL_Window *window) {
     send_id(win, sel_registerName("setBackgroundColor:"), white);
 #else
     (void)window;
+#endif
+}
+
+bool system_reduces_motion() {
+    if (const char *e = std::getenv("BOSMAN_REDUCE_MOTION"))
+        if (*e)
+            return std::strcmp(e, "0") != 0;
+#if defined(__APPLE__)
+    // [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]
+    id ws = ((id(*)(id, SEL))objc_msgSend)((id)objc_getClass("NSWorkspace"), sel_registerName("sharedWorkspace"));
+    if (!ws)
+        return false;
+    return ((signed char (*)(id, SEL))objc_msgSend)(ws, sel_registerName("accessibilityDisplayShouldReduceMotion")) != 0;
+#elif defined(_WIN32)
+    BOOL animate = TRUE;
+    if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0))
+        return false;
+    return !animate;
+#else
+    // GNOME and the desktops that follow its settings. No gsettings (or no desktop): motion stays on.
+    if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY"))
+        return false;
+    FILE *p = popen("gsettings get org.gnome.desktop.interface enable-animations 2>/dev/null", "r");
+    if (!p)
+        return false;
+    char line[32] = "";
+    bool off = std::fgets(line, sizeof line, p) && std::strncmp(line, "false", 5) == 0;
+    pclose(p);
+    return off;
 #endif
 }

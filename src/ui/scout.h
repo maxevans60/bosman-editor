@@ -70,6 +70,7 @@ class ScoutApp {
     void draw_results();
     void draw_statusbar();
     void draw_drawer();
+    void drawer_shade(float shown);
     void draw_drawer_values(long row);
     void draw_compare();
     void draw_compare_groups();
@@ -80,6 +81,9 @@ class ScoutApp {
     // Values of a row by schema name, from the columns of "all" (all_index_). False: no such column.
     bool value_of(const char *name, long row, std::string &text, double &number, bool &is_number);
     std::string value_text(const char *name, long row);
+    // The colour of the club of a row (its own, for a club) as 0xRRGGBB: the home shirt through the schema's colour
+    // links, or the other home colour where the shirt is white. False: no club or no colour.
+    bool club_rgb(long row, unsigned &rgb);
     std::string sort_words() const;
     // The column is one the window hides: a field with no known meaning while show_unknown_ is off.
     bool hide_column(const char *name) const;
@@ -195,6 +199,8 @@ class ScoutApp {
     long selected_ = -1;
     bool scroll_to_selected_ = false;
     bool focus_find_ = false;  // Cmd+F: the name box takes the keys
+    float drawer_slide_ = 0.0f; // how far the drawer shows, 0 to 1, last frame
+    unsigned opens_ = 0;        // files opened so far, so that the rows rise again on each
     long drawer_row_ = -1;     // the row the drawer shows, kept while it slides out // the keyboard moved the selection: the table scrolls to it
     std::vector<long> ticked_;
     int drawer_tab_ = 0; // 0 the attributes, 1 every value

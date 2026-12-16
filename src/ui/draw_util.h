@@ -1,5 +1,5 @@
 // The small drawn pieces that the Scout and Edit screens share: text in a font, panes, field boxes, list rows, tabs
-// and modals, in look A (theme.h).
+// and modals, in the look of theme.h.
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #pragma once
 
@@ -16,7 +16,7 @@
 namespace draw {
 using namespace theme;
 
-static const float TOP = 44.0f, SIDE = 268.0f, DRAWER = 384.0f, BAR = 48.0f, STATUS = 28.0f;
+static const float TOP = 48.0f, SIDE = 268.0f, DRAWER = 384.0f, BAR = 48.0f, STATUS = 28.0f, TABS_H = 36.0f;
 
 // Text drawn with a font of its own, as theme.cpp does.
 static inline float fsize(ImFont *f) { return f->FontSize * ImGui::GetIO().FontGlobalScale; }
@@ -66,8 +66,8 @@ static inline bool field_box(const char *id, const char *s, float w, bool chevro
     bool pressed = ImGui::InvisibleButton(id, ImVec2(w, 26.0f));
     float t = anim(ImGui::GetItemID(), ImGui::IsItemHovered());
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 26.0f), PANE, 6.0f);
-    dl->AddRect(at, ImVec2(at.x + w, at.y + 26.0f), mix(LINE, CHECK_LINE, t), 6.0f);
+    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 26.0f), PANE, 8.0f);
+    dl->AddRect(at, ImVec2(at.x + w, at.y + 26.0f), mix(LINE, CHECK_LINE, t), 8.0f);
     float room = w - 14.0f - (chevron ? 16.0f : 0.0f);
     ImVec2 m = measure(fonts.body, s);
     float x = centre ? at.x + (w - m.x) * 0.5f : at.x + 7.0f;
@@ -90,19 +90,22 @@ static inline bool list_row(const char *id, const char *icon, const char *name, 
     bool hover = ImGui::IsItemHovered();
     if (hovered)
         *hovered = hover;
+    if (pressed)
+        sound(TICK);
     float t = anim(ImGui::GetItemID(), hover);
+    float o = anim(ImGui::GetItemID() + 1, on, 0.15f);
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    if (on)
-        dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), SEL, 6.0f);
-    else if (t > 0.0f)
-        dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), mix(IM_COL32(0xf6, 0xf7, 0xf9, 0), HOVER, t), 6.0f);
+    ImU32 hover_back = IM_COL32(0xe9, 0xeb, 0xef, 255);
+    if (o > 0.0f || t > 0.0f)
+        dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), mix(fade(hover_back, t), SEL, o), 9.0f);
     float y = at.y + (h - fsize(font)) * 0.5f;
-    put(font, ImVec2(at.x + 8.0f, y), on ? ACC : icon == std::string(ICON_BOOKMARK) ? FAINT : MUTE, icon);
-    put(font, ImVec2(at.x + 34.0f, y), on ? ACC : INK2, name);
+    ImU32 rest = icon == std::string(ICON_BOOKMARK) ? FAINT : MUTE;
+    put(font, ImVec2(at.x + 8.0f, y), mix(rest, ACC, o), icon);
+    put(font, ImVec2(at.x + 34.0f, y), mix(INK2, ACC, o), name);
     if (count && *count) {
         ImVec2 m = measure(fonts.small, count);
-        put(fonts.small, ImVec2(at.x + w - 8.0f - m.x, at.y + (h - fsize(fonts.small)) * 0.5f),
-            on ? theme::ACC : FAINT, count);
+        put(fonts.small, ImVec2(at.x + w - 8.0f - m.x, at.y + (h - fsize(fonts.small)) * 0.5f), mix(FAINT, ACC, o),
+            count);
     }
     return pressed;
 }
@@ -111,7 +114,7 @@ static inline bool list_row(const char *id, const char *icon, const char *name, 
 static inline bool search_box(const char *id, const char *hint, char *buf, size_t size, float w) {
     ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(30.0f, 6.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 9.0f);
     ImGui::SetNextItemWidth(w);
     bool changed = ImGui::InputTextWithHint(id, hint, buf, size);
     ImGui::PopStyleVar(2);
@@ -120,40 +123,48 @@ static inline bool search_box(const char *id, const char *hint, char *buf, size_
     return changed;
 }
 
-// A segmented control: the tabs of a pane, or Scout and Edit.
+// A segmented control: Scout and Edit, save or database. The white marker slides to the chosen part in 0.24 s.
 static inline int segmented(const char *id, const char *const *names, const char *const *icons, int count, int on,
                      const bool *enabled = nullptr, const char *const *tips = nullptr) {
     ImGui::PushID(id);
     ImVec2 at = ImGui::GetCursorScreenPos();
     ImFont *f = fonts.medium;
-    float w = 4.0f;
+    float w = 6.0f;
     std::vector<float> widths;
     for (int i = 0; i < count; i++) {
         float iw = icons && icons[i] ? measure(f, icons[i]).x + 6.0f : 0.0f;
-        widths.push_back(22.0f + iw + measure(f, names[i]).x);
+        widths.push_back(26.0f + iw + measure(f, names[i]).x);
         w += widths.back();
     }
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 28.0f), SEG_BG, 7.0f);
-    float x = at.x + 2.0f;
+    dl->AddRectFilled(at, ImVec2(at.x + w, at.y + 30.0f), SEG_BG, 10.0f);
+    // The marker: under the chosen part, gliding from the last one.
+    float x = at.x + 3.0f, mx = x;
+    for (int i = 0; i < on && i < count; i++)
+        mx += widths[i];
+    if (on >= 0 && on < count) {
+        float gx = glide(ImGui::GetID("##marker x"), mx - at.x) + at.x;
+        float gw = glide(ImGui::GetID("##marker w"), widths[on]);
+        ImVec2 a(gx, at.y + 3.0f), b(gx + gw, at.y + 27.0f);
+        shadow(dl, a, b, 8.0f, 3.0f, 1.0f, 0.10f);
+        dl->AddRectFilled(a, b, PANE, 8.0f);
+    }
     int clicked = -1;
     for (int i = 0; i < count; i++) {
         bool can = !enabled || enabled[i];
-        ImGui::SetCursorScreenPos(ImVec2(x, at.y + 2.0f));
+        ImGui::SetCursorScreenPos(ImVec2(x, at.y + 3.0f));
         ImGui::PushID(i);
-        if (ImGui::InvisibleButton("##seg", ImVec2(widths[i], 24.0f)) && can)
+        if (ImGui::InvisibleButton("##seg", ImVec2(widths[i], 24.0f)) && can) {
             clicked = i;
+            if (i != on)
+                sound(TAB);
+        }
         ImGui::PopID();
         if (tips && tips[i])
             tip(tips[i]);
-        ImVec2 a(x, at.y + 2.0f), b(x + widths[i], at.y + 26.0f);
-        if (i == on) {
-            dl->AddRectFilled(ImVec2(a.x, a.y + 1.0f), ImVec2(b.x, b.y + 1.0f), IM_COL32(16, 24, 40, 20), 5.0f);
-            dl->AddRectFilled(a, b, PANE, 5.0f);
-            dl->AddRect(a, b, IM_COL32(16, 24, 40, 16), 5.0f);
-        }
-        ImU32 ink = i == on ? INK : can ? MUTE : CHECK_LINE;
-        float tx = x + 11.0f, ty = at.y + (28.0f - fsize(f)) * 0.5f;
+        float t = anim(ImGui::GetID(names[i]), i == on, 0.24f);
+        ImU32 ink = can ? mix(MUTE, INK, t) : CHECK_LINE;
+        float tx = x + 13.0f, ty = at.y + (30.0f - fsize(f)) * 0.5f;
         if (icons && icons[i]) {
             put(f, ImVec2(tx, ty), ink, icons[i]);
             tx += measure(f, icons[i]).x + 6.0f;
@@ -162,39 +173,77 @@ static inline int segmented(const char *id, const char *const *names, const char
         x += widths[i];
     }
     ImGui::SetCursorScreenPos(at);
-    ImGui::Dummy(ImVec2(w, 28.0f));
+    ImGui::Dummy(ImVec2(w, 30.0f));
     ImGui::PopID();
     return clicked;
 }
 
-// Underlined tabs, as the drawer's Attributes and All values.
-static inline int tabs(const char *id, const char *const *names, const char *const *counts, int count, int on) {
+// The tabs of the drawer, in a grey track as wide as the room from the cursor less right_margin: a white marker with a
+// line in the accent at its foot slides to the chosen tab in 0.24 s. TABS_H high.
+static inline int tabs(const char *id, const char *const *names, const char *const *counts, int count, int on,
+                       float right_margin = 16.0f) {
     ImGui::PushID(id);
     ImVec2 at = ImGui::GetCursorScreenPos();
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    float x = at.x;
+    float room = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - right_margin - at.x;
+    std::vector<float> widths;
+    float natural = 0.0f;
+    for (int i = 0; i < count; i++) {
+        float w = measure(fonts.medium, names[i]).x + 20.0f;
+        if (counts && counts[i])
+            w += measure(fonts.small, counts[i]).x + 16.0f;
+        widths.push_back(w);
+        natural += w;
+    }
+    // The tabs share the room: each gets its own width and an equal part of what is left.
+    float extra = std::max(0.0f, (room - 6.0f - natural) / (float)std::max(1, count));
+    for (float &w : widths)
+        w += extra;
+    float total = 6.0f;
+    for (float w : widths)
+        total += w;
+    dl->AddRectFilled(at, ImVec2(at.x + total, at.y + TABS_H), IM_COL32(0xf0, 0xf1, 0xf4, 255), 11.0f);
+    float mx = at.x + 3.0f;
+    for (int i = 0; i < on && i < count; i++)
+        mx += widths[i];
+    if (on >= 0 && on < count) {
+        float gx = glide(ImGui::GetID("##marker x"), mx - at.x) + at.x;
+        float gw = glide(ImGui::GetID("##marker w"), widths[on]);
+        ImVec2 a(gx, at.y + 3.0f), b(gx + gw, at.y + TABS_H - 3.0f);
+        shadow(dl, a, b, 8.0f, 3.0f, 1.0f, 0.10f);
+        dl->AddRectFilled(a, b, PANE, 8.0f);
+        // inset 0 -2px 0 var(--acc): a line at the foot, inside the corners.
+        dl->AddRectFilled(ImVec2(a.x + 6.0f, b.y - 2.0f), ImVec2(b.x - 6.0f, b.y), ACC, 1.0f);
+    }
+    float x = at.x + 3.0f;
     int clicked = -1;
     for (int i = 0; i < count; i++) {
-        float w = measure(fonts.medium, names[i]).x;
-        float cw = counts && counts[i] ? measure(fonts.small, counts[i]).x + 10.0f : 0.0f;
-        ImGui::SetCursorScreenPos(ImVec2(x, at.y));
+        ImGui::SetCursorScreenPos(ImVec2(x, at.y + 3.0f));
         ImGui::PushID(i);
-        if (ImGui::InvisibleButton("##tab", ImVec2(w + (cw ? cw + 6.0f : 0.0f), 32.0f)))
+        if (ImGui::InvisibleButton("##tab", ImVec2(widths[i], TABS_H - 6.0f))) {
             clicked = i;
-        ImGui::PopID();
-        float ty = at.y + (32.0f - fsize(fonts.medium)) * 0.5f;
-        put(fonts.medium, ImVec2(x, ty), i == on ? INK : MUTE, names[i]);
-        if (cw) {
-            float cx = x + w + 6.0f;
-            dl->AddRectFilled(ImVec2(cx, at.y + 9.0f), ImVec2(cx + cw, at.y + 23.0f), CHIP_BG, 4.0f);
-            put(fonts.small, ImVec2(cx + 5.0f, at.y + (32.0f - fsize(fonts.small)) * 0.5f), FAINT, counts[i]);
+            if (i != on)
+                sound(TAB);
         }
-        if (i == on)
-            dl->AddRectFilled(ImVec2(x, at.y + 30.0f), ImVec2(x + w + (cw ? cw + 6.0f : 0.0f), at.y + 32.0f), INK);
-        x += w + (cw ? cw + 6.0f : 0.0f) + 16.0f;
+        bool hover = ImGui::IsItemHovered();
+        ImGui::PopID();
+        float t = anim(ImGui::GetID(names[i]), i == on, 0.24f);
+        ImFont *f = fonts.medium;
+        float cw = counts && counts[i] ? measure(fonts.small, counts[i]).x + 10.0f : 0.0f;
+        float lw = measure(f, names[i]).x + (cw ? cw + 6.0f : 0.0f);
+        float tx = x + (widths[i] - lw) * 0.5f, ty = at.y + (TABS_H - fsize(f)) * 0.5f;
+        put(f, ImVec2(tx, ty), mix(hover ? INK2 : MUTE, INK, t), names[i]);
+        if (cw) {
+            float cx = tx + measure(f, names[i]).x + 6.0f;
+            float cy = at.y + TABS_H * 0.5f;
+            dl->AddRectFilled(ImVec2(cx, cy - 8.0f), ImVec2(cx + cw, cy + 8.0f), mix(PANE, SEG_BG, 1.0f - t * 0.5f),
+                              8.0f);
+            put(fonts.small, ImVec2(cx + 5.0f, cy - fsize(fonts.small) * 0.5f), FAINT, counts[i]);
+        }
+        x += widths[i];
     }
     ImGui::SetCursorScreenPos(at);
-    ImGui::Dummy(ImVec2(x - at.x, 32.0f));
+    ImGui::Dummy(ImVec2(total, TABS_H));
     ImGui::PopID();
     return clicked;
 }
@@ -212,21 +261,28 @@ static inline int modal_buttons(const char *yes, const char *no) {
     return answer;
 }
 
+// A box over the window: rounded 16, a deep shadow, the title in the heading font. It opens with a 6 px drop in 0.24 s
+// while the window behind dims.
 static inline bool begin_modal(const char *name) {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20, 18));
+    ImGuiID key = ImGui::GetID(name);
+    float in = anim(key, ImGui::IsPopupOpen(name), 0.24f, OUT);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22, 18));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 16.0f);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, v4(PANE));
+    ImGui::PushStyleColor(ImGuiCol_Border, v4(IM_COL32(16, 24, 40, 16)));
     const ImGuiViewport *vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f,
+                                   vp->WorkPos.y + vp->WorkSize.y * 0.4f - 6.0f * (1.0f - in)),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     bool open = ImGui::BeginPopupModal(name, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
     if (open) {
-        window_shadow(ImGui::GetStyle().PopupRounding);
+        window_shadow(16.0f, true);
         // The name up to "##" is the title.
         const char *end = std::strstr(name, "##");
         std::string title(name, end ? (size_t)(end - name) : std::strlen(name));
-        text(fonts.count, INK, title.c_str());
+        text(fonts.box, INK, title.c_str());
         ImGui::Spacing();
     }
     return open;

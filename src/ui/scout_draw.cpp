@@ -1,4 +1,4 @@
-// The screens of Scout mode in look A (theme.h): the top bar, the open screen, the sidebar with the filters and the
+// The screens of Scout mode in the look of theme.h: the top bar, the open screen, the sidebar with the filters and the
 // saved searches, the toolbar and the results, the details drawer and the compare view. The searches themselves are
 // in scout.cpp and src/core/search.c.
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
@@ -60,6 +60,79 @@ std::string ScoutApp::value_text(const char *name, long row) {
     return date_text(s);
 }
 
+// The club's colour
+
+// The colour record's three bytes red, green, blue: a field named rgb, or the record's one field of three u8 (the
+// schema of 0.8.4 calls it unknown_37; the colour names "Red 1", "White" and the bytes agree).
+static const schema_field *rgb_field(const schema_record *r) {
+    if (!r)
+        return nullptr;
+    if (const schema_field *f = schema_find_field(r, "rgb"))
+        return f->size == 3 ? f : nullptr;
+    const schema_field *found = nullptr;
+    for (int i = 0; i < r->field_count; i++) {
+        const schema_field &f = r->fields[i];
+        if (f.type == FIELD_U8 && f.count == 3 && f.size == 3) {
+            if (found)
+                return nullptr; // two: not sure which
+            found = &f;
+        }
+    }
+    return found;
+}
+
+static int32_t s32_at(const unsigned char *p) {
+    return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
+}
+
+bool ScoutApp::club_rgb(long row, unsigned &rgb) {
+    if (!opened_ || !search_ok_ || row < 0)
+        return false;
+    dataset &d = opened_->d;
+    char err[256];
+    int clubs = dataset_find_table(&d, "club"), colours = dataset_find_table(&d, "colour");
+    if (clubs < 0 || colours < 0 || !d.tables[clubs].record || !d.tables[colours].record)
+        return false;
+    long club = row;
+    if (kind_ != SEARCH_TEAM) {
+        int people = search_.table;
+        const schema_record *pr = d.tables[people].record;
+        const unsigned char *rec = pr ? dataset_row(&d, people, row, err, sizeof err) : nullptr;
+        if (!rec)
+            return false;
+        // The club, or for a national manager with no club the nation's team.
+        club = -1;
+        for (const char *name : {"club", "national_club"}) {
+            const schema_field *cf = schema_find_field(pr, name);
+            if (club < 0 && cf && cf->type == FIELD_LINK && !dataset_field_is_old(&d, people, rec, cf))
+                club = dataset_link(&d, people, row, rec, cf);
+        }
+    }
+    if (club < 0 || club >= d.tables[clubs].rows)
+        return false;
+    const schema_field *kit = schema_find_field(d.tables[clubs].record, "colours");
+    const schema_field *rf = rgb_field(d.tables[colours].record);
+    const unsigned char *crec = dataset_row(&d, clubs, club, err, sizeof err);
+    if (!kit || !rf || !crec || kit->type != FIELD_LINK || kit->count < 2 || kit->size < 8)
+        return false;
+    // The home kit: the shirt (the second colour), or the first where the shirt is white or close to it (Tottenham
+    // and Juventus have white shirts), so that the band never fades into the white panes.
+    for (int k : {1, 0}) {
+        int32_t id = s32_at(crec + kit->offset + 4 * k);
+        if (id < 0 || id >= d.tables[colours].rows)
+            continue;
+        const unsigned char *col = dataset_row(&d, colours, id, err, sizeof err);
+        if (!col)
+            continue;
+        const unsigned char *b = col + rf->offset;
+        if (b[0] >= 0xd8 && b[1] >= 0xd8 && b[2] >= 0xd8)
+            continue;
+        rgb = (unsigned)b[0] << 16 | (unsigned)b[1] << 8 | b[2];
+        return true;
+    }
+    return false;
+}
+
 std::string ScoutApp::sort_words() const {
     std::string words, rest = run_sort_;
     while (!rest.empty()) {
@@ -94,6 +167,11 @@ void ScoutApp::draw() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(3);
+    // The accent of this frame: the club of the row the drawer shows (while it slides out too), else the look's blue.
+    unsigned rgb = 0;
+    long band_row = selected_ >= 0 ? selected_ : drawer_slide_ > 0.0f ? drawer_row_ : -1;
+    bool has = band_row >= 0 && has_result_ && club_rgb(band_row, rgb);
+    club_colour(has, rgb);
     if (close_popups_) {
         close_popups_ = false;
         ImGui::ClosePopupsOverWindow(ImGui::GetCurrentWindow(), false);
@@ -112,15 +190,15 @@ void ScoutApp::draw() {
 
 void ScoutApp::draw_topbar() {
     float w = ImGui::GetContentRegionAvail().x;
-    begin_pane("##top", ImVec2(w, TOP), ImVec2(14, 8), PANE, ImGuiWindowFlags_NoScrollbar);
+    begin_pane("##top", ImVec2(w, TOP), ImVec2(14, 9), PANE, ImGuiWindowFlags_NoScrollbar);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImVec2 at = ImGui::GetCursorScreenPos();
-    // The mark and the name.
-    dl->AddRectFilled(ImVec2(at.x, at.y + 3.0f), ImVec2(at.x + 22.0f, at.y + 25.0f), INK, 6.0f);
-    ImVec2 m = measure(fonts.label, "B");
-    put(fonts.label, ImVec2(at.x + 11.0f - m.x * 0.5f, at.y + 14.0f - fsize(fonts.label) * 0.5f), PANE, "B");
-    put(fonts.medium, ImVec2(at.x + 30.0f, at.y + (28.0f - fsize(fonts.medium)) * 0.5f), INK, "Bosman Editor");
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 30.0f + measure(fonts.medium, "Bosman Editor").x + 14.0f, at.y));
+    // The mark, in the club's colour, and the name.
+    dl->AddRectFilled(ImVec2(at.x, at.y + 3.0f), ImVec2(at.x + 24.0f, at.y + 27.0f), CLUB, 7.0f);
+    ImVec2 m = measure(fonts.mark, "B");
+    put(fonts.mark, ImVec2(at.x + 12.0f - m.x * 0.5f, at.y + 15.0f - fsize(fonts.mark) * 0.5f), CLUB_INK, "B");
+    put(fonts.count, ImVec2(at.x + 33.0f, at.y + (30.0f - fsize(fonts.count)) * 0.5f), INK, "Bosman Editor");
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 33.0f + measure(fonts.count, "Bosman Editor").x + 16.0f, at.y));
     static const char *const NAMES[] = {"Scout", "Edit"};
     static const char *const ICONS[] = {ICON_SEARCH, ICON_PENCIL};
     const bool can[] = {true, opened_ != nullptr};
@@ -133,7 +211,14 @@ void ScoutApp::draw_topbar() {
         compare_open_ = false;
     }
 
-    // The file and Open at the right.
+    // The Sound switch at the far right, then the file and Open.
+    float edge = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 14.0f;
+    ImGui::SetCursorScreenPos(ImVec2(edge - 28.0f, at.y));
+    if (icon_button("##sound", theme::muted ? ICON_VOLUME_X : ICON_VOLUME)) {
+        theme::muted = !theme::muted;
+        store_window_settings();
+    }
+    tip(theme::muted ? "Sounds are off. Click to turn them on" : "Sounds are on. Click to turn them off");
     if (opened_) {
         const char *open_label = "Open\xE2\x80\xA6";
         float bw = 10.0f + measure(fonts.medium, ICON_FOLDER_OPEN).x + 6.0f + measure(fonts.medium, open_label).x +
@@ -146,14 +231,14 @@ void ScoutApp::draw_topbar() {
             chip = "Writes a new folder";
         float nw = measure(fonts.body, name.c_str()).x, rw = measure(fonts.small_medium, chip).x + 26.0f;
         float fw = 10.0f + 16.0f + 8.0f + nw + 8.0f + rw + 4.0f;
-        float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 14.0f;
+        float right = edge - 28.0f - 8.0f;
         ImVec2 f0(right - bw - 8.0f - fw, at.y);
-        dl->AddRect(f0, ImVec2(f0.x + fw, f0.y + 28.0f), LINE, 7.0f);
+        dl->AddRect(f0, ImVec2(f0.x + fw, f0.y + 28.0f), LINE, 9.0f);
         float ty = f0.y + (28.0f - fsize(fonts.body)) * 0.5f;
         put(fonts.body, ImVec2(f0.x + 10.0f, ty), MUTE, ICON_FILE);
         put(fonts.body, ImVec2(f0.x + 34.0f, ty), INK2, name.c_str());
         ImVec2 r0(f0.x + 34.0f + nw + 8.0f, f0.y + 5.0f);
-        dl->AddRectFilled(r0, ImVec2(r0.x + rw, r0.y + 18.0f), CHIP_BG, 5.0f);
+        dl->AddRectFilled(r0, ImVec2(r0.x + rw, r0.y + 18.0f), editing() ? ACC_SOFT : CHIP_BG, 6.0f);
         float sy = r0.y + (18.0f - fsize(fonts.small_medium)) * 0.5f;
         put(fonts.small_medium, ImVec2(r0.x + 7.0f, sy), editing() ? ACC : MUTE, editing() ? ICON_PENCIL : ICON_LOCK);
         put(fonts.small_medium, ImVec2(r0.x + 23.0f, sy), editing() ? ACC : MUTE, chip);
@@ -348,7 +433,7 @@ void ScoutApp::draw_scout() {
     ImVec2 avail = ImGui::GetContentRegionAvail();
     const ImGuiID compare_in = ImGui::GetID("##compare in"); // one id for the fade, from this window
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    begin_pane("##side", ImVec2(SIDE, avail.y), ImVec2(10, 12), PANE, ImGuiWindowFlags_NoScrollbar);
+    begin_pane("##side", ImVec2(SIDE, avail.y), ImVec2(10, 12), BG, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
     draw_sidebar();
     ImGui::EndChild();
@@ -383,7 +468,8 @@ void ScoutApp::draw_scout() {
     // The drawer is 384 wide as in the mockup, narrower on a small window so that the results keep 480. It slides
     // in from the right: the results get narrower and the drawer's left part shows first.
     float drawer_w = std::max(300.0f, std::min(DRAWER, avail.x - SIDE - 480.0f));
-    float slide = anim(ImGui::GetID("##drawer slide"), selected_ >= 0 && has_result_, 0.16f);
+    float slide = anim(ImGui::GetID("##drawer slide"), selected_ >= 0 && has_result_, 0.34f, OUT);
+    drawer_slide_ = slide;
     bool drawer = slide > 0.0f && drawer_row_ >= 0 && has_result_;
     float main_w = drawer ? std::max(300.0f, avail.x - SIDE - drawer_w * slide) : 0.0f;
     begin_pane("##main", ImVec2(main_w, avail.y), ImVec2(0, 0), PANE,
@@ -393,9 +479,13 @@ void ScoutApp::draw_scout() {
     ImGui::BeginChild("##table", ImVec2(0, table_h), 0, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
     draw_results();
+    if (drawer)
+        drawer_shade(slide);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::EndChild();
     draw_statusbar();
+    if (drawer)
+        drawer_shade(slide);
     ImGui::EndChild();
     ImGui::PopStyleVar();
     if (drawer) {
@@ -413,6 +503,19 @@ void ScoutApp::draw_scout() {
     }
 }
 
+// The drawer's shadow on the list at its left (-18px 0 40px rgba(16,24,40,.06)), drawn at the right edge of the window
+// being drawn: the results draw it in their own window, the toolbar and status bar in theirs.
+void ScoutApp::drawer_shade(float shown) {
+    ImGuiWindow *win = ImGui::GetCurrentWindow();
+    ImDrawList *dl = win->DrawList;
+    float x1 = win->Pos.x + win->Size.x, y0 = win->Pos.y, y1 = win->Pos.y + win->Size.y;
+    dl->PushClipRect(ImVec2(x1 - 24.0f, y0), ImVec2(x1, y1), false);
+    int a = (int)(18.0f * shown);
+    dl->AddRectFilledMultiColor(ImVec2(x1 - 24.0f, y0), ImVec2(x1, y1), IM_COL32(16, 24, 40, 0),
+                                IM_COL32(16, 24, 40, a), IM_COL32(16, 24, 40, a), IM_COL32(16, 24, 40, 0));
+    dl->PopClipRect();
+}
+
 // The sidebar
 
 void ScoutApp::draw_sidebar() {
@@ -424,9 +527,11 @@ void ScoutApp::draw_sidebar() {
     for (int k = 0; k < 3; k++) {
         std::string count = kind_total_[k] >= 0 ? thousands(kind_total_[k]) : "";
         ImGui::PushID(k);
-        if (list_row("##kind", ICONS[k], KIND_TITLES[k], count.c_str(), kind_ == k, 30.0f, fonts.medium) &&
-            kind_ != k)
+        if (list_row("##kind", ICONS[k], KIND_TITLES[k], count.c_str(), kind_ == k, 32.0f, fonts.medium) &&
+            kind_ != k) {
+            sound(PAGE);
             set_kind(k);
+        }
         ImGui::PopID();
         ImGui::Dummy(ImVec2(0, 1));
     }
@@ -991,7 +1096,7 @@ void ScoutApp::draw_results() {
     float inner = std::max(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - 1.0f, fixed + 96.0f);
     char id[32];
     std::snprintf(id, sizeof id, "##results%d", generation_);
-    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8, 7));
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8, 8.5f));
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
@@ -1027,7 +1132,7 @@ void ScoutApp::draw_results() {
 
     // The headings: Dear ImGui's own (sort, move, the menu), with the label drawn in the look.
     ImGuiTable *table = ImGui::GetCurrentTable();
-    ImGui::TableNextRow(ImGuiTableRowFlags_Headers, 32.0f);
+    ImGui::TableNextRow(ImGuiTableRowFlags_Headers, 34.0f);
     for (int col = 0; col < columns; col++) {
         if (!ImGui::TableSetColumnIndex(col))
             continue;
@@ -1047,10 +1152,15 @@ void ScoutApp::draw_results() {
         }
         if (col > 0) {
             int c = col - 1;
-            const char *label = labels_[c].c_str();
+            // The mockup's headings: small capitals, semi-bold, grey; the sorted column's in the accent.
+            std::string upper = labels_[c];
+            for (char &ch : upper)
+                if (ch >= 'a' && ch <= 'z')
+                    ch = (char)(ch - 'a' + 'A');
+            const char *label = upper.c_str();
             float left = at.x, right = table->Columns[col].MaxX - 8.0f;
-            ImFont *f = fonts.small_medium;
-            float y = at.y + 1.0f;
+            ImFont *f = fonts.label;
+            float y = at.y + 2.0f;
             const char *arrow = table->Columns[col].SortDirection == ImGuiSortDirection_Ascending ? ICON_ARROW_UP
                                                                                                  : ICON_ARROW_DOWN;
             std::string order = sorted && table->SortSpecsCount > 1
@@ -1062,7 +1172,7 @@ void ScoutApp::draw_results() {
             if (sorted)
                 put(f, ImVec2(x, y), ACC, arrow);
             ImGui::SetCursorScreenPos(ImVec2(x + aw, y));
-            clipped(f, sorted ? INK : MUTE, label, x + aw + lw);
+            clipped(f, sorted ? ACC : MUTE, label, x + aw + lw);
             if (!order.empty())
                 put(fonts.label, ImVec2(x + aw + lw + 3.0f, y + 1.0f), ACC, order.c_str());
         }
@@ -1144,8 +1254,22 @@ void ScoutApp::draw_results() {
     ImGui::TableSetColumnIndex(0);
     row_line(body_top, LINE);
 
+    // The rows rise into place when a file opens and when Players, Staff or Teams is picked (not on each search): the
+    // first 12 fade in 35 ms apart, each in 0.52 s.
+    static unsigned risen_open = 0;
+    static int risen_kind = -1;
+    static double risen_at = 0.0;
+    if (risen_open != opens_ || risen_kind != kind_) {
+        risen_open = opens_;
+        risen_kind = kind_;
+        risen_at = ImGui::GetTime();
+    }
+    struct Veil {
+        float y0, y1, a;
+    };
+    std::vector<Veil> veils;
     ImGuiListClipper clipper;
-    clipper.Begin((int)result_.row_count, 30.0f);
+    clipper.Begin((int)result_.row_count, 34.0f);
     int keep = -1; // the selected row, kept for the keyboard's scroll to it
     if (scroll_to_selected_)
         for (int i = 0; i < (int)result_.row_count && keep < 0; i++)
@@ -1157,14 +1281,13 @@ void ScoutApp::draw_results() {
     while (clipper.Step()) {
         for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
             long row = result_.rows[i];
-            ImGui::TableNextRow(0, 30.0f);
+            ImGui::TableNextRow(0, 34.0f);
             ImGui::TableSetColumnIndex(0);
             ImGui::PushID((int)row);
             if (i == keep) {
                 ImGui::SetScrollHereY(0.5f);
                 scroll_to_selected_ = false;
             }
-            row_line(table->RowPosY2, LINE2);
             ImVec2 at = ImGui::GetCursorPos();
             if (ImGui::Selectable("##row", row == selected_,
                                   ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
@@ -1172,19 +1295,30 @@ void ScoutApp::draw_results() {
                 drawer_find_[0] = 0;
             }
             bool hover = ImGui::IsItemHovered();
-            float h = anim(ImGui::GetItemID(), hover, 0.10f);
+            if (ImGui::IsItemClicked())
+                sound(selected_ < 0 ? PAGE : TICK); // a click that opens the drawer, or one in the list
+            float h = anim(ImGui::GetItemID(), hover, 0.15f);
+            ImU32 zebra = i % 2 ? IM_COL32(0xfa, 0xfb, 0xfc, 255) : PANE;
             if (row == selected_)
                 ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, SEL);
             else if (h > 0.0f)
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, mix(IM_COL32(0xf6, 0xf7, 0xf9, 0), HOVER, h));
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, mix(zebra, HOVER, h));
+            else if (i % 2)
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, zebra);
             if (row == selected_) {
-                // The blue edge of the selected row, over the cell's own clipping.
+                // The accent edge of the selected row (inset 3px 0 0), over the cell's own clipping.
                 float x0 = table->OuterRect.Min.x;
                 ImDrawList *rl = ImGui::GetWindowDrawList();
-                rl->PushClipRect(ImVec2(x0, std::max(table->RowPosY1, body_top)), ImVec2(x0 + 2.0f, table->RowPosY2),
+                rl->PushClipRect(ImVec2(x0, std::max(table->RowPosY1, body_top)), ImVec2(x0 + 3.0f, table->RowPosY2),
                                  false);
-                rl->AddRectFilled(ImVec2(x0, table->RowPosY1), ImVec2(x0 + 2.0f, table->RowPosY2), ACC);
+                rl->AddRectFilled(ImVec2(x0, table->RowPosY1), ImVec2(x0 + 3.0f, table->RowPosY2), ACC);
                 rl->PopClipRect();
+            }
+            if (i < 12 && !still()) {
+                float t = (float)(ImGui::GetTime() - risen_at) - 0.035f * (float)i;
+                float a = ease(t / 0.52f, OUT);
+                if (a < 1.0f)
+                    veils.push_back({table->RowPosY1, table->RowPosY2, a});
             }
             ImGui::SetCursorPos(ImVec2(at.x, at.y + 1.0f));
             bool ticked = std::find(ticked_.begin(), ticked_.end(), row) != ticked_.end();
@@ -1211,7 +1345,8 @@ void ScoutApp::draw_results() {
                 search_value_free(&v);
                 float right = table->Columns[c + 1].MaxX - 8.0f;
                 if (cols_[c].special == COLUMN_NAME) {
-                    clipped(fonts.medium, INK, textbuf, right);
+                    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y - 1.0f));
+                    clipped(fonts.name, INK, textbuf, right);
                 } else if (num && is_ability(name)) {
                     float w = 26.0f + 8.0f + 26.0f;
                     ImGui::SetCursorScreenPos(ImVec2(std::max(ImGui::GetCursorScreenPos().x, right - w),
@@ -1233,7 +1368,17 @@ void ScoutApp::draw_results() {
             ImGui::PopID();
         }
     }
+    ImRect inner_rect = table->InnerRect;
     ImGui::EndTable();
+    // The rising rows: a veil of the pane over each, clearing as the row comes in.
+    if (!veils.empty()) {
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        dl->PushClipRect(ImVec2(inner_rect.Min.x, body_top), inner_rect.Max, true);
+        for (const Veil &v : veils)
+            dl->AddRectFilled(ImVec2(inner_rect.Min.x, v.y0), ImVec2(inner_rect.Max.x, v.y1),
+                              fade(PANE, 1.0f - v.a));
+        dl->PopClipRect();
+    }
     ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();
 }
@@ -1247,19 +1392,24 @@ void ScoutApp::draw_drawer() {
     float w = ImGui::GetContentRegionAvail().x;
     ImVec2 at = ImGui::GetCursorScreenPos();
 
-    // The heading: name, club, the compare tick and close.
+    // The heading on the club's band: name, club, the compare tick and close. The band is drawn after the text (on
+    // the channel below it), when its height is known.
     std::string name = row_label(row);
     std::string sub = people ? value_text("club", row) : value_text("division", row);
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, at.y + 12.0f));
-    ImGui::PushTextWrapPos(at.x + w - 80.0f - ImGui::GetWindowPos().x);
-    text(fonts.title, INK, name.c_str());
+    ImVec2 b0(at.x + 10.0f, at.y + 10.0f);
+    float band_w = w - 20.0f;
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + 16.0f, b0.y + 13.0f));
+    ImGui::PushTextWrapPos(b0.x + band_w - 76.0f - ImGui::GetWindowPos().x);
+    text(fonts.title, CLUB_INK, name.c_str());
     ImGui::PopTextWrapPos();
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, ImGui::GetCursorScreenPos().y + 2.0f));
-    text(fonts.body, MUTE, sub.c_str());
-    float after = ImGui::GetCursorScreenPos().y;
-    ImGui::SetCursorScreenPos(ImVec2(at.x + w - 16.0f - 28.0f - 4.0f - 28.0f, at.y + 12.0f));
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + 16.0f, ImGui::GetCursorScreenPos().y + 1.0f));
+    text(fonts.body, fade(CLUB_INK, 0.9f), sub.c_str());
+    float band_end = std::max(ImGui::GetCursorScreenPos().y + 11.0f, b0.y + 12.0f + 28.0f + 12.0f);
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + band_w - 12.0f - 28.0f - 4.0f - 28.0f, b0.y + 12.0f));
     bool ticked = std::find(ticked_.begin(), ticked_.end(), row) != ticked_.end();
-    if (icon_button("##cmp", ICON_COMPARE)) {
+    if (icon_button("##cmp", ICON_COMPARE, true, 28.0f, true)) {
         if (ticked)
             ticked_.erase(std::remove(ticked_.begin(), ticked_.end(), row), ticked_.end());
         else {
@@ -1269,13 +1419,18 @@ void ScoutApp::draw_drawer() {
         }
     }
     tip(ticked ? "Untick for compare" : "Tick for compare");
-    ImGui::SetCursorScreenPos(ImVec2(at.x + w - 16.0f - 28.0f, at.y + 12.0f));
-    if (icon_button("##close", ICON_X)) {
+    ImGui::SetCursorScreenPos(ImVec2(b0.x + band_w - 12.0f - 28.0f, b0.y + 12.0f));
+    bool close = icon_button("##close", ICON_X, true, 28.0f, true);
+    tip("Close\nEsc");
+    dl->ChannelsSetCurrent(0);
+    header_band(dl, b0, ImVec2(b0.x + band_w, band_end));
+    dl->ChannelsMerge();
+    if (close) {
         selected_ = -1;
         ImGui::SetCursorScreenPos(at);
         return;
     }
-    tip("Close\nEsc");
+    float after = band_end + 2.0f;
 
     // Key facts in four columns.
     // The contract's wage and end, which the game shows, or the staff record's in a file with no contracts.
@@ -1318,9 +1473,14 @@ void ScoutApp::draw_drawer() {
         y += 10.0f;
         const char *ab[2] = {"current_ability", "potential_ability"};
         float bw = (w - 32.0f - 8.0f) * 0.5f;
+        // The bars fill from nothing each time the drawer shows another row (0.6 s).
+        static long grown_row = -1;
+        bool regrow = row != grown_row;
+        grown_row = row;
         for (int i = 0; i < 2; i++) {
             float x = at.x + 16.0f + (float)i * (bw + 8.0f);
-            dl->AddRect(ImVec2(x, y), ImVec2(x + bw, y + 62.0f), LINE, 8.0f);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + bw, y + 62.0f), BG, 12.0f);
+            dl->AddRect(ImVec2(x, y), ImVec2(x + bw, y + 62.0f), LINE2, 12.0f);
             std::string label = column_label(ab[i]), v;
             double n = 0;
             bool num = false;
@@ -1328,9 +1488,13 @@ void ScoutApp::draw_drawer() {
             put(fonts.small, ImVec2(x + 10.0f, y + 8.0f), MUTE, label.c_str());
             put(fonts.kpi, ImVec2(x + 10.0f, y + 23.0f), INK, v.c_str());
             float track = bw - 20.0f;
-            dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + track, y + 54.0f), TRACK, 2.0f);
-            float fill = (float)std::min(1.0, std::max(0.0, n / 200.0)) * track;
-            dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + fill, y + 54.0f), ACC, 2.0f);
+            dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + track, y + 55.0f), TRACK, 3.0f);
+            ImGuiID grow_id = ImGui::GetID(("##grow" + std::to_string(i)).c_str());
+            if (regrow)
+                anim(grow_id, false, 0.0f);
+            float grow = anim(grow_id, true, 0.6f, OUT);
+            float fill = (float)std::min(1.0, std::max(0.0, n / 200.0)) * track * grow;
+            dl->AddRectFilled(ImVec2(x + 10.0f, y + 50.0f), ImVec2(x + 10.0f + fill, y + 55.0f), ACC, 3.0f);
             ImGui::SetCursorScreenPos(ImVec2(x, y));
             ImGui::PushID(i);
             ImGui::Dummy(ImVec2(bw, 62.0f));
@@ -1351,16 +1515,17 @@ void ScoutApp::draw_drawer() {
             groups = all_index_.count(ATTR_GROUPS[g].fields[i]) > 0;
     if (!groups)
         drawer_tab_ = 1;
+    y += 10.0f;
     std::string count = std::to_string(shown_values);
     static const char *const NAMES[] = {"Attributes", "All values"};
     const char *names[2] = {NAMES[0], NAMES[1]}, *counts[2] = {nullptr, count.c_str()};
-    ImGui::SetCursorScreenPos(ImVec2(at.x + 16.0f, y));
-    int t = groups ? tabs("drawer tabs", names, counts, 2, drawer_tab_) : tabs("drawer tabs", names + 1, counts + 1, 1, 0);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + 12.0f, y));
+    int t = groups ? tabs("drawer tabs", names, counts, 2, drawer_tab_, 12.0f)
+                   : tabs("drawer tabs", names + 1, counts + 1, 1, 0, 12.0f);
     if (t >= 0 && groups)
         drawer_tab_ = t;
-    y += 32.0f;
-    dl->AddLine(ImVec2(at.x, y), ImVec2(at.x + w, y), LINE2);
-    ImGui::SetCursorScreenPos(ImVec2(at.x, y + 1.0f));
+    y += TABS_H + 6.0f;
+    ImGui::SetCursorScreenPos(ImVec2(at.x, y));
 
     if (drawer_tab_ == 1) {
         draw_drawer_values(row);
