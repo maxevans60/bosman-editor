@@ -1808,10 +1808,26 @@ static int check_db_bytes(const db_out_file *files, int count, const char *folde
     return 1;
 }
 
-/* With name changes: a name table may hold new rows, and staff rows other name links. Staff rows are the same in every
- * byte but their name links; a name table keeps its rows in order with new rows between them (their text, nation and
- * count are checked through the people that use them). */
-static int names_rows_same(const dataset_table *a, const dataset_table *b) {
+/* The text of row of the name table of kind in a dataset, "" for none. */
+static void name_text_of(dataset *d, int kind, int32_t row, char *out, size_t out_size) {
+    char why[200];
+    int t = dataset_find_table(d, NAMES_TABLE[kind]);
+    out[0] = 0;
+    const unsigned char *rec = t >= 0 && row >= 0 && row < d->tables[t].rows ? dataset_row(d, t, row, why, sizeof why)
+                                                                             : NULL;
+    const schema_field *f = rec ? schema_find_field(d->tables[t].record, "name") : NULL;
+    if (f && f->type == FIELD_TEXT) {
+        size_t n = (size_t)f->size < out_size - 1 ? (size_t)f->size : out_size - 1;
+        memcpy(out, rec + f->offset, n);
+        out[n] = 0;
+    }
+}
+
+/* With name changes: a name table may hold new rows, and the records that link to names other links. A record is the
+ * same in every byte but its name links, and each name link names the same text as before, except the names the
+ * changes give (checked on their own). A name table keeps its rows with new rows between them. */
+static int names_rows_same(work *w, dataset *again, int table) {
+    const dataset_table *a = &again->tables[table], *b = &w->d.tables[table];
     if (!a->record || !b->record || a->record->size != b->record->size)
         return (a->record == NULL) == (b->record == NULL);
     size_t size = (size_t)a->record->size;
@@ -1819,19 +1835,39 @@ static int names_rows_same(const dataset_table *a, const dataset_table *b) {
         return a->rows >= b->rows;
     if (a->rows != b->rows)
         return 0;
-    int skip[NAMES_KINDS];
-    for (int k = 0; k < NAMES_KINDS; k++) {
-        const schema_field *f = schema_find_field(a->record, NAMES_TABLE[k]);
-        skip[k] = f ? f->offset : -1;
+    const schema_field *links[8];
+    int kinds[8], n = 0;
+    for (int i = 0; i < a->record->field_count && n < 8; i++) {
+        const schema_field *f = &a->record->fields[i];
+        int k = f->type == FIELD_LINK && f->target && f->count == 1 ? names_kind(f->target) : -1;
+        if (k >= 0) {
+            links[n] = f;
+            kinds[n++] = k;
+        }
     }
+    if (n == 0)
+        return a->rows == 0 || memcmp(a->data, b->data, (size_t)a->rows * size) == 0;
+    int is_staff = strcmp(a->table->name, "staff") == 0;
     for (long r = 0; r < a->rows; r++) {
         const unsigned char *x = a->data + (size_t)r * size, *y = b->data + (size_t)r * size;
         for (size_t at = 0; at < size; at++) {
             int in_link = 0;
-            for (int k = 0; k < NAMES_KINDS; k++)
-                if (skip[k] >= 0 && at >= (size_t)skip[k] && at < (size_t)skip[k] + 4)
+            for (int k = 0; k < n; k++)
+                if (at >= (size_t)links[k]->offset && at < (size_t)links[k]->offset + 4)
                     in_link = 1;
             if (!in_link && x[at] != y[at])
+                return 0;
+        }
+        for (int k = 0; k < n; k++) {
+            int changed = 0;
+            for (int i = 0; is_staff && i < w->change_count; i++)
+                changed |= w->changes[i].row == r && strcmp(w->changes[i].field, links[k]->name) == 0;
+            if (changed)
+                continue;
+            char now[64], was[64];
+            name_text_of(again, kinds[k], dataset_link(again, table, r, x, links[k]), now, sizeof now);
+            name_text_of(&w->d, kinds[k], dataset_link(&w->d, table, r, y, links[k]), was, sizeof was);
+            if (strcmp(now, was) != 0)
                 return 0;
         }
     }
@@ -1874,8 +1910,8 @@ static int check_db_written(void *ctx, const char *folder, char *err, size_t err
     int ok = again.table_count == w->d.table_count;
     for (int i = 0; ok && i < again.table_count; i++) {
         const dataset_table *a = &again.tables[i], *b = &w->d.tables[i];
-        if (w->name_changes && (names_kind(a->table->name) >= 0 || strcmp(a->table->name, "staff") == 0))
-            ok = names_rows_same(a, b);
+        if (w->name_changes)
+            ok = names_rows_same(w, &again, i);
         else
             ok = a->rows == b->rows && (a->record == NULL) == (b->record == NULL) &&
                  (!a->record || a->rows == 0 ||

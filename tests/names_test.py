@@ -102,6 +102,9 @@ def make(schema, folder):
         rows += rec_bytes
     d.files[fname] = data[:offset] + rows + data[offset + 2 * srec["size"]:]
     d.set_entry(6, "count", len(PEOPLE))
+    # An official links to names too: Dora (first name row 4) Gamma (second name row 3).
+    d.set("official", 0, "first_name", 4)
+    d.set("official", 0, "second_name", 3)
     # The entries after staff in the same file move by the two added rows.
     for k2, f2, tid, _, off2, _ in d.entries():
         if tid != 6 and f2 == fname and off2 > offset:
@@ -162,6 +165,8 @@ def tests(app, schema_path, schema, work):
               [n.person(r) for r in range(4)])
         check("insert: links moved", [n.get("staff", r, "first_name", record="staff_file") for r in range(4)] ==
               [3, 4, 5, 2])
+        check("insert: the official's link moved", n.get("official", 0, "first_name") == 5 and
+              n.rows("first_name")[5][0] == "Dora", n.get("official", 0, "first_name"))
         check("insert: windows-1252 bytes", b"\xc9mile\0" in bytes(n.files[n.entry(13)[1]]))
         code2, out2, err2 = run(app, "--schema", schema_path, "--check-database", o)
         check("insert: check finds no fault", code2 == 0, out2 + err2)
