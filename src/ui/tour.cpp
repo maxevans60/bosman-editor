@@ -13,9 +13,13 @@
 #include <vector>
 
 #include "scout.h"
+#include "names.h"
+#include "scout_util.h"
 #include "theme.h"
 
 extern "C" {
+#include "delete.h"
+#include "edit.h"
 #include "files.h"
 #include "search.h"
 }
@@ -240,6 +244,9 @@ bool tour_frame(ScoutApp &app, const std::string &dir, long frame, std::string &
 //   find <name>   select <row> | first
 //   type <field> [text]   move <club row>   check   write [path]   writebox   movebox [text]   tab <name>
 //   fields   tip <text>   shot <file.bmp>
+// The screens of a database (db_screens.cpp):
+//   dbcheck   fix [path]   create player|staff|club [<row to copy>]   cset <table>.<field> [value]   cdone
+//   delete   dconfirm   namesbox
 struct Script {
     std::vector<std::string> lines;
     size_t next = 0;
@@ -313,6 +320,11 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         }
         a.form_set(at, text);
         o << "pending " << a.edits_.size() << " invalid " << a.typed_.size() << "\n";
+        if (a.typed_.count(a.field_key(a.form_[at]))) {
+            std::string why;
+            a.form_valid(a.form_[at], trim(text.c_str()), why);
+            o << "invalid-why " << why << "\n";
+        }
         for (const ScoutApp::Pending &p : a.edits_)
             if (p.table == a.form_[at].table && p.row == a.form_[at].row && p.field == a.form_[at].field)
                 o << "change " << p.table << "\t" << p.row << "\t" << p.field << "\t" << p.value << "\n";
@@ -358,6 +370,100 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         for (const edit_field &f : a.form_)
             o << "field " << f.table << " " << f.row << " " << f.field << " " << f.value << (f.locked[0] ? " locked" : "")
               << "\n";
+    } else if (cmd == "dbcheck") {
+        // As the Check database button.
+        bool ran = a.run_db_check();
+        a.dbcheck_open_ = true;
+        if (ran) {
+            o << "dbcheck faults " << a.dbcheck_faults_.size() << " fixable " << a.dbcheck_fixable_ << "\n";
+            std::istringstream report(a.dbcheck_text_);
+            std::string r;
+            while (std::getline(report, r))
+                o << "report " << r << "\n";
+        } else {
+            o << "dbcheck refused " << a.dbcheck_error_ << "\n";
+        }
+    } else if (cmd == "fix") {
+        // As Fix and write a new folder in the check box, to rest (or the box's default folder).
+        if (a.fix_database(rest.empty() ? std::string(a.fix_target_) : rest)) {
+            o << "fixed " << a.fixed_ << "\n";
+            std::istringstream fixes(a.fix_lines_);
+            std::string r;
+            while (std::getline(fixes, r))
+                o << "fixline " << r << "\n";
+        } else {
+            o << (a.fix_nothing_ ? "fix nothing" : "fix refused " + a.fix_error_) << "\n";
+        }
+    } else if (cmd == "create") {
+        std::istringstream r(rest);
+        std::string kind;
+        long from = -1;
+        r >> kind >> from;
+        int k = kind == "player" ? EDIT_CREATE_PLAYER : kind == "staff" ? EDIT_CREATE_STAFF
+                : kind == "club" ? EDIT_CREATE_CLUB : 0;
+        if (!k) {
+            o << "unknown kind " << kind << "\n";
+            return;
+        }
+        a.open_create(k, from);
+        o << "create box " << kind << " " << from << "\n";
+    } else if (cmd == "cset") {
+        // A value typed or chosen in the create box.
+        std::string key = rest.substr(0, rest.find(' ')), value;
+        if (rest.find(' ') != std::string::npos)
+            value = rest.substr(rest.find(' ') + 1);
+        a.create_set(key, value);
+        o << "cset " << key << "\n";
+    } else if (cmd == "cdone") {
+        // The box's Create button.
+        if (a.create_done()) {
+            a.close_popups_ = true;
+            o << "creates " << a.creates_.size() << "\n";
+        } else {
+            o << "create refused " << a.create_error_ << "\n";
+        }
+    } else if (cmd == "delete") {
+        // The trash button on the drawer's band: the delete box with every check of the delete.
+        a.load_form();
+        a.open_delete();
+        if (a.delete_error_.empty()) {
+            o << "delete box\n";
+            std::istringstream notes(a.delete_notes_);
+            std::string n;
+            while (std::getline(notes, n))
+                o << "dnote " << n << "\n";
+        } else {
+            o << "delete box refused " << a.delete_error_ << "\n";
+        }
+    } else if (cmd == "dconfirm") {
+        // The box's Delete button: only when the box let it.
+        if (a.delete_error_.empty())
+            a.delete_done();
+        a.close_popups_ = true;
+        o << "deletes " << a.deletes_.size() << "\n";
+    } else if (cmd == "namesbox") {
+        a.open_names();
+    } else if (cmd == "nset") {
+        // A name typed in the names box: first, second or common, then the text (none for an empty box).
+        std::string which = rest.substr(0, rest.find(' ')), value;
+        if (rest.find(' ') != std::string::npos)
+            value = rest.substr(rest.find(' ') + 1);
+        int k = which == "first" ? NAMES_FIRST : which == "second" ? NAMES_SECOND : which == "common" ? NAMES_COMMON : -1;
+        if (k < 0) {
+            o << "unknown nset " << which << "\n";
+        } else {
+            std::snprintf(a.names_buf_[k], sizeof a.names_buf_[k], "%s", value.c_str());
+            o << "nset " << which << "\n";
+        }
+    } else if (cmd == "nsave") {
+        // The names box's Save names button.
+        std::string why;
+        if (a.names_save(why)) {
+            a.close_popups_ = true;
+            o << "names saved\n";
+        } else {
+            o << "names refused " << why << "\n";
+        }
     } else if (cmd == "tip") {
         theme::forced_tip = rest;
     } else if (cmd == "shot") {

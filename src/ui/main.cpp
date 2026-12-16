@@ -188,6 +188,7 @@ static int run_window() {
         ImGui::NewFrame();
         theme::smooth_scroll(wheel);
         app->draw();
+        theme::scale_windows();
         if (app->quit_now())
             done = true;
         ImGui::Render();

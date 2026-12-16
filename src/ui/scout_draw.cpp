@@ -862,8 +862,10 @@ void ScoutApp::draw_toolbar() {
         cmp_w = bw(ICON_CIRCLE_CHECK, "Check");
         export_w = bw(ICON_PENCIL, opened_->d.is_save ? "Write new save" : "Write new database");
     }
+    // A database in Edit mode: Check database and Create before Check.
+    float db_w = database_edit() ? db_toolbar_width() + 8.0f : 0.0f;
     float ex = right - export_w, lx = ex - (lists ? 8.0f + list_w : 0.0f), cx = lx - 8.0f - cmp_w,
-          rx = cx - 8.0f - rows_w, kx = rx - 8.0f - col_w;
+          rx = cx - 8.0f - db_w - rows_w, kx = rx - 8.0f - col_w;
     float find_w = std::min(160.0f, kx - 12.0f - x);
     if (find_w >= 60.0f) {
         ImGui::SetCursorScreenPos(ImVec2(x, y));
@@ -950,6 +952,8 @@ void ScoutApp::draw_toolbar() {
         ImGui::SetCursorScreenPos(ImVec2(cx, y));
         if (editing()) {
             // Edit mode: Check and Write take the places of Compare, Export list and Export CSV.
+            if (database_edit())
+                draw_db_toolbar(cx - db_w, y);
             draw_edit_toolbar(cx, ex, y);
             ImGui::EndChild();
             ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y + BAR - 0.5f), ImVec2(at.x + w, at.y + BAR - 0.5f),
@@ -1004,7 +1008,7 @@ void ScoutApp::draw_statusbar() {
     std::string checked_ok, checked_err;
     if (editing() && checked_generation_ == edit_generation_) {
         if (checked_ok_) {
-            size_t n = edits_.size() + moves_.size();
+            size_t n = change_count();
             checked_ok = std::to_string(n) + (n == 1 ? " change passes" : " changes pass") + " every check";
         } else {
             checked_err = check_error_;
@@ -1981,6 +1985,12 @@ void ScoutApp::draw_compare_values() {
 void ScoutApp::draw_modals() {
     draw_write_modal();
     draw_leave_modal();
+    if (opened_ && !opened_->d.is_save) {
+        draw_dbcheck_modal();
+        draw_create_modal();
+        draw_delete_modal();
+        draw_names_modal();
+    }
     if (ask_save_) {
         ImGui::OpenPopup("Save search##modal");
         ask_save_ = false;

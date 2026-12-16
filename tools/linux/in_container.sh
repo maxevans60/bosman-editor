@@ -70,6 +70,11 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
         "$TEST_WINDOWS/bosman-editor.exe" /work/win-cli /src/tests/data/schema-0.8.4.json
     wineserver -k || true
     wineserver -w
+    # The database check, create, delete and names screens (full editor slice 7), again in a new Wine session.
+    BOSMAN_TEST_SYSTEM=windows timeout 900 xvfb-run -a -s "-screen 0 1600x1000x24" python3 -I /src/tests/ui_screens_test.py \
+        "$TEST_WINDOWS/bosman-editor.exe" /work/win-cli /src/tests/data/schema-0.8.4.json /src/tests/data/schema-v1-g8.json
+    wineserver -k || true
+    wineserver -w
     if [ -n "${TEST_SAVE:-}" ]; then
         timeout 1800 python3 -I /src/tests/search_test.py /work/win-cli /src/tests/data/schema-v1.json "$TEST_SAVE" \
             /src/tests/expected/search-cp-2008.json 2d7b84fe76e4f27659507341925efcd6

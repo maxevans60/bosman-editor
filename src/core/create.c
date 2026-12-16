@@ -1204,8 +1204,8 @@ int create_leagues_check(dataset *d, const create_leagues *l, char *err, size_t 
             known = l->ids[i] == get_field(d, clubs, q, "id");
         if (!known) {
             snprintf(err, err_size, "club %ld: the game knows the %ld clubs of the American Major League by their "
-                     "ids and stops with a message box at any other club of that division (usa_mls.cpp 1819, "
-                     "0x909ec0). Put the club in another division.", q, l->id_count);
+                     "ids and stops with a message box at any other club of that division. Put the "
+                     "club in another division.", q, l->id_count);
             free(now);
             return 1;
         }

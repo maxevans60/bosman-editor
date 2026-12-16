@@ -18,6 +18,7 @@
 extern "C" {
 #include "edit.h"
 #include "files.h"
+#include "names.h"
 #include "search.h"
 }
 
@@ -119,6 +120,23 @@ bool ScoutApp::form_valid(const edit_field &f, const std::string &text, std::str
         why = f.locked;
         return false;
     }
+    if (f.kind == EDIT_TEXT) {
+        // A name: the core's own check (names.c), with its words.
+        char bytes[NAMES_MAX_BYTES + 1], err[400];
+        if (names_encode(text.c_str(), bytes, sizeof bytes, err, sizeof err)) {
+            why = err;
+            return false;
+        }
+        return true;
+    }
+    if (f.kind == EDIT_ROW) {
+        if (f.none && text == "none")
+            return true;
+        if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos)
+            return false;
+        long long v = std::strtoll(text.c_str(), nullptr, 10);
+        return v >= f.min && v <= f.max;
+    }
     if (f.kind == EDIT_DATE) {
         static const int MONTHS[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
         if (text.size() != 10 || text[4] != '-' || text[7] != '-') {
@@ -197,9 +215,12 @@ void ScoutApp::add_move(long club) {
 }
 
 void ScoutApp::drop_edits() {
+    row_labels_.clear();
     edits_.clear();
     moves_.clear();
     typed_.clear();
+    creates_.clear();
+    deletes_.clear();
     form_.clear();
     form_row_ = -1;
     form_kind_ = -1;
@@ -210,10 +231,28 @@ void ScoutApp::drop_edits() {
     edit_generation_++;
 }
 
-std::vector<edit_change> ScoutApp::change_list() const {
+std::vector<edit_change> ScoutApp::change_list(std::deque<std::string> &keep) const {
     std::vector<edit_change> out;
+    for (size_t k = 0; k < creates_.size(); k++)
+        for (const auto &f : creates_[k].fields) {
+            size_t dot = f.first.find('.');
+            keep.push_back(f.first.substr(0, dot));
+            const char *table = keep.back().c_str();
+            keep.push_back(f.first.substr(dot + 1));
+            const char *field = keep.back().c_str();
+            bool new_club = f.first == "staff.club" && f.second == "new";
+            out.push_back(edit_change{table, 0, field, f.second.c_str(), (int)k + 1,
+                                      new_club ? creates_[k].club_create : 0});
+        }
     for (const Pending &p : edits_)
         out.push_back(edit_change{p.table.c_str(), p.row, p.field.c_str(), p.value.c_str(), 0, 0});
+    return out;
+}
+
+std::vector<edit_create> ScoutApp::create_list() const {
+    std::vector<edit_create> out;
+    for (const PendingCreate &c : creates_)
+        out.push_back(edit_create{c.kind, c.from});
     return out;
 }
 
@@ -223,6 +262,10 @@ std::vector<edit_move> ScoutApp::move_list() const {
         out.push_back(edit_move{m.staff, m.club});
     return out;
 }
+
+// A delete goes in a write of its own, as --delete takes no --set, --move or --create.
+static const char *const DELETE_ALONE = "A delete goes in a write of its own: the rows of the other changes would move "
+                                        "with it. Write the other changes first, or drop them.";
 
 bool ScoutApp::check_edits() {
     check_notes_.clear();
@@ -236,17 +279,39 @@ bool ScoutApp::check_edits() {
                        " not one the field takes. Correct or clear the red fields.";
         return false;
     }
-    if (edits_.empty() && moves_.empty()) {
+    if (!pending()) {
         check_error_ = "No changes yet.";
         return false;
     }
-    std::vector<edit_change> c = change_list();
+    if (!deletes_.empty() && (!edits_.empty() || !moves_.empty() || !creates_.empty())) {
+        check_error_ = DELETE_ALONE;
+        return false;
+    }
+    std::deque<std::string> keep;
+    std::vector<edit_change> c = change_list(keep);
     std::vector<edit_move> m = move_list();
-    char err[2048];
+    std::vector<edit_create> cr = create_list();
+    std::vector<delete_request> dels;
+    for (const PendingDelete &d : deletes_)
+        dels.push_back(delete_request{d.kind, d.row});
+    char err[2048], spare[8];
     char *notes = nullptr;
     std::string path = trim(data_);
-    if (edit_check(&opened_->s, path.c_str(), !opened_->d.is_save, c.data(), (int)c.size(), m.data(), (int)m.size(),
-                   &notes, err, sizeof err)) {
+    int failed;
+    if (opened_->d.is_save)
+        failed = edit_check(&opened_->s, path.c_str(), 0, c.data(), (int)c.size(), m.data(), (int)m.size(), &notes,
+                            err, sizeof err);
+    else if (!moves_.empty())
+        failed = edit_check(&opened_->s, path.c_str(), 1, c.data(), (int)c.size(), m.data(), (int)m.size(), &notes,
+                            err, sizeof err);
+    else if (!dels.empty())
+        failed = delete_database(&opened_->s, path.c_str(), nullptr, dels.data(), (int)dels.size(), 1, nullptr, &notes,
+                                 spare, sizeof spare, err, sizeof err);
+    else
+        failed = edit_database_create(&opened_->s, path.c_str(), nullptr, c.data(), (int)c.size(), cr.data(),
+                                      (int)cr.size(), 1, nullptr, &notes, nullptr, 0, err, sizeof err);
+    if (failed) {
+        std::free(notes);
         check_error_ = err;
         return false;
     }
@@ -272,7 +337,7 @@ bool ScoutApp::write_edits(const std::string &target) {
     write_error_.clear();
     if (!opened_)
         return false;
-    if (!typed_.empty() || (edits_.empty() && moves_.empty())) {
+    if (!typed_.empty() || !pending()) {
         write_error_ = typed_.empty() ? "No changes yet." : "Correct or clear the red fields first.";
         return false;
     }
@@ -281,8 +346,17 @@ bool ScoutApp::write_edits(const std::string &target) {
         write_error_ = "Edit mode does not move players in a database.";
         return false;
     }
-    std::vector<edit_change> c = change_list();
+    if (!deletes_.empty() && (!edits_.empty() || !creates_.empty())) {
+        write_error_ = DELETE_ALONE;
+        return false;
+    }
+    std::deque<std::string> keep;
+    std::vector<edit_change> c = change_list(keep);
     std::vector<edit_move> m = move_list();
+    std::vector<edit_create> cr = create_list();
+    std::vector<delete_request> dels;
+    for (const PendingDelete &d : deletes_)
+        dels.push_back(delete_request{d.kind, d.row});
     char written[4200] = "", err[2048] = "";
     std::string path = trim(data_), out = trim(target.c_str());
     if (!out.empty() && out.find('/') == std::string::npos && out.find('\\') == std::string::npos) {
@@ -295,12 +369,17 @@ bool ScoutApp::write_edits(const std::string &target) {
             std::free(joined);
         }
     }
-    int failed = opened_->d.is_save
-                     ? edit_save(&opened_->s, path.c_str(), out.empty() ? nullptr : out.c_str(), c.data(),
-                                 (int)c.size(), m.data(), (int)m.size(), nullptr, written, sizeof written, err,
-                                 sizeof err)
-                     : edit_database(&opened_->s, path.c_str(), out.empty() ? nullptr : out.c_str(), c.data(),
-                                     (int)c.size(), nullptr, written, sizeof written, err, sizeof err);
+    const char *to = out.empty() ? nullptr : out.c_str();
+    int failed;
+    if (opened_->d.is_save)
+        failed = edit_save(&opened_->s, path.c_str(), to, c.data(), (int)c.size(), m.data(), (int)m.size(), nullptr,
+                           written, sizeof written, err, sizeof err);
+    else if (!dels.empty())
+        failed = delete_database(&opened_->s, path.c_str(), to, dels.data(), (int)dels.size(), 0, nullptr, nullptr,
+                                 written, sizeof written, err, sizeof err);
+    else
+        failed = edit_database_create(&opened_->s, path.c_str(), to, c.data(), (int)c.size(), cr.data(),
+                                      (int)cr.size(), 0, nullptr, nullptr, written, sizeof written, err, sizeof err);
     if (failed) {
         write_error_ = err;
         return false;
@@ -310,6 +389,8 @@ bool ScoutApp::write_edits(const std::string &target) {
     edits_.clear();
     moves_.clear();
     typed_.clear();
+    creates_.clear();
+    deletes_.clear();
     form_row_ = -1;
     checked_generation_ = -1;
     edit_generation_++;
@@ -346,7 +427,7 @@ void ScoutApp::draw_changes() {
     ImVec2 h = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(ImVec2(h.x + 8.0f, h.y + 6.0f));
     heading("CHANGES");
-    size_t n = edits_.size() + moves_.size() + typed_.size();
+    size_t n = change_count();
     if (n) {
         // The count in a pill of the accent (.badge).
         std::string count = std::to_string(n);
@@ -360,6 +441,8 @@ void ScoutApp::draw_changes() {
             edits_.clear();
             moves_.clear();
             typed_.clear();
+            creates_.clear();
+            deletes_.clear();
             edit_generation_++;
         }
         tip("Drop every change");
@@ -376,7 +459,7 @@ void ScoutApp::draw_changes() {
     // key: what the card changes (not its value), so that a card keeps its place and motion when a card above goes or
     // its own value changes, and two cards never share an id.
     auto line = [&](const std::string &key, const std::string &who, const std::string &what,
-                    const std::string &tip_text, ImU32 what_colour = MUTE) {
+                    const std::string &tip_text, ImU32 what_colour = MUTE, bool *clicked = nullptr) {
         ImGui::PushID(key.c_str());
         ImVec2 at = ImGui::GetCursorScreenPos();
         const float H = 42.0f;
@@ -393,7 +476,14 @@ void ScoutApp::draw_changes() {
         ImGui::SetCursorScreenPos(ImVec2(a.x + 10.0f, at.y + 22.0f));
         clipped(fonts.small, fade(what_colour, in), what.c_str(), a.x + w - 30.0f);
         ImGui::SetCursorScreenPos(at);
-        ImGui::Dummy(ImVec2(w - 28.0f, H));
+        if (clicked) {
+            if (ImGui::InvisibleButton("##open", ImVec2(w - 28.0f, H))) {
+                *clicked = true;
+                sound(TICK);
+            }
+        } else {
+            ImGui::Dummy(ImVec2(w - 28.0f, H));
+        }
         tip(tip_text.c_str());
         ImGui::SetCursorScreenPos(ImVec2(at.x + w - 27.0f, at.y + 11.0f));
         bool x = bare_icon("##drop", ICON_X, FAINT);
@@ -403,6 +493,31 @@ void ScoutApp::draw_changes() {
         ImGui::PopID();
         return x;
     };
+    int drop_create_at = -1, drop_delete = -1, open_at = -1;
+    for (int i = 0; i < (int)deletes_.size(); i++) {
+        const PendingDelete &d = deletes_[i];
+        if (line("delete " + std::to_string(d.kind) + " " + std::to_string(d.row), d.who, d.what,
+                 std::string(d.kind == DELETE_CLUB ? "club " : "staff ") + std::to_string(d.row) + " is deleted", RED))
+            drop_delete = i;
+    }
+    for (int i = 0; i < (int)creates_.size(); i++) {
+        const PendingCreate &c = creates_[i];
+        bool clicked = false;
+        // key: the create's own id, so that its card keeps its motion while its values change and others go.
+        if (line("create " + std::to_string(c.id), c.who, c.what,
+                 "Click to change it", ACC, &clicked))
+            drop_create_at = i;
+        if (clicked)
+            open_at = i;
+    }
+    if (open_at >= 0)
+        open_create(creates_[open_at].kind, creates_[open_at].from, open_at);
+    if (drop_create_at >= 0)
+        drop_create(drop_create_at);
+    if (drop_delete >= 0) {
+        deletes_.erase(deletes_.begin() + drop_delete);
+        edit_generation_++;
+    }
     for (int i = 0; i < (int)moves_.size(); i++) {
         const PendingMove &m = moves_[i];
         if (line("move " + std::to_string(m.staff), m.who, "Moves to " + m.to, "staff " + std::to_string(m.staff) + " to club " +
@@ -459,7 +574,7 @@ void ScoutApp::draw_edit_field(int i, float w) {
     const float H = 28.0f;
     // One width for the boxes of a column: the two columns of attributes and positions take two digits.
     bool date = f.kind == EDIT_DATE;
-    float box = w > 250.0f ? 118.0f : date ? 104.0f : 46.0f;
+    float box = f.kind == EDIT_ROW ? std::min(220.0f, w * 0.6f) : w > 250.0f ? 118.0f : date ? 104.0f : 46.0f;
     std::string label = field_label(f);
     float ty = at.y + (H - fsize(fonts.body)) * 0.5f;
     ImGui::SetCursorScreenPos(ImVec2(at.x, ty));
@@ -473,7 +588,7 @@ void ScoutApp::draw_edit_field(int i, float w) {
         tip(tt.c_str());
     }
     float bx = at.x + w - box;
-    if (changed && f.value[0] && !bad) {
+    if (changed && f.value[0] && !bad && f.kind != EDIT_ROW) {
         std::string was = f.value;
         float ww = measure(fonts.small, was.c_str()).x;
         put(fonts.small, ImVec2(bx - 8.0f - ww, at.y + (H - fsize(fonts.small)) * 0.5f), FAINT, was.c_str());
@@ -481,7 +596,18 @@ void ScoutApp::draw_edit_field(int i, float w) {
         float my = at.y + H * 0.5f;
         dl->AddLine(ImVec2(bx - 8.0f - ww, my), ImVec2(bx - 8.0f, my), FAINT);
     }
-    if (f.locked[0]) {
+    if (f.kind == EDIT_ROW && !f.locked[0]) {
+        // A row of another table (a club's division): the name of the row, and a list to choose from.
+        ImGui::SetCursorScreenPos(ImVec2(bx, at.y + 1.0f));
+        std::string chosen;
+        if (row_picker("##row", f.target, shown, box, chosen, "No division"))
+            form_set(i, chosen);
+        std::string tt = changed ? "Was " + (std::string(f.value) == "none" ? std::string("no division")
+                                                                            : row_name(f.target, std::atol(f.value))) +
+                                       "\n" + f.rule
+                                 : std::string(f.rule);
+        tip(tt.c_str());
+    } else if (f.locked[0]) {
         ImVec2 b0(bx, at.y + 2.0f), b1(bx + box, at.y + H - 2.0f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(b0, b1, HEAD_BG, 6.0f);
@@ -540,7 +666,9 @@ void ScoutApp::draw_edit_drawer() {
     dl->ChannelsSplit(2);
     dl->ChannelsSetCurrent(1);
     ImGui::SetCursorScreenPos(ImVec2(b0.x + 16.0f, b0.y + 13.0f));
-    ImGui::PushTextWrapPos(b0.x + bw - 48.0f - ImGui::GetWindowPos().x);
+    // A database: the band holds Copy, Names (a person) and Delete beside Close.
+    int tools = save ? 0 : people ? 3 : 2;
+    ImGui::PushTextWrapPos(b0.x + bw - 48.0f - 34.0f * (float)tools - ImGui::GetWindowPos().x);
     text(fonts.title, CLUB_INK, name.c_str());
     ImGui::PopTextWrapPos();
     ImGui::SetCursorScreenPos(ImVec2(b0.x + 16.0f, ImGui::GetCursorScreenPos().y + 1.0f));
@@ -549,6 +677,30 @@ void ScoutApp::draw_edit_drawer() {
     ImGui::SetCursorScreenPos(ImVec2(b0.x + bw - 12.0f - 28.0f, b0.y + 12.0f));
     bool close = icon_button("##close", ICON_X, true, 28.0f, true);
     tip("Close\nEsc");
+    if (tools) {
+        float tx = b0.x + bw - 12.0f - 28.0f;
+        ImGui::SetCursorScreenPos(ImVec2(tx -= 34.0f, b0.y + 12.0f));
+        if (icon_button("##delete", ICON_TRASH, row >= 0, 28.0f, true)) {
+            sound(TICK);
+            open_delete();
+        }
+        tip(people ? "Delete this person\nEvery link to him goes too" : "Delete this club\nEvery link to it goes too");
+        if (people) {
+            ImGui::SetCursorScreenPos(ImVec2(tx -= 34.0f, b0.y + 12.0f));
+            if (icon_button("##names", ICON_PENCIL, row >= 0, 28.0f, true)) {
+                sound(TICK);
+                open_names();
+            }
+            tip("Edit names");
+        }
+        ImGui::SetCursorScreenPos(ImVec2(tx -= 34.0f, b0.y + 12.0f));
+        if (icon_button("##copy", ICON_PLUS, row >= 0, 28.0f, true)) {
+            sound(TICK);
+            int kind = !people ? EDIT_CREATE_CLUB : kind_ == SEARCH_PLAYER ? EDIT_CREATE_PLAYER : EDIT_CREATE_STAFF;
+            open_create(kind, row);
+        }
+        tip(people ? "Create a copy of this person" : "Create a copy of this club");
+    }
     dl->ChannelsSetCurrent(0);
     header_band(dl, b0, ImVec2(b0.x + bw, band_end));
     dl->ChannelsMerge();
@@ -563,7 +715,8 @@ void ScoutApp::draw_edit_drawer() {
     static const char *const TAB_NAMES[] = {"Ability", "Attributes", "Positions", "Contract", "Club"};
     bool has[5] = {false, false, false, false, false};
     for (const edit_field &f : form_)
-        has[tab_of(f)] = true;
+        if (f.kind != EDIT_TEXT) // the names are in the names box
+            has[tab_of(f)] = true;
     if (people && save)
         has[TAB_CONTRACT] = true; // the move is there
     std::vector<int> shown_tabs;
@@ -612,7 +765,7 @@ void ScoutApp::draw_edit_drawer() {
     float fw = ImGui::GetContentRegionAvail().x;
     std::vector<int> list;
     for (int i = 0; i < (int)form_.size(); i++)
-        if (tab_of(form_[i]) == edit_tab_)
+        if (form_[i].kind != EDIT_TEXT && tab_of(form_[i]) == edit_tab_)
             list.push_back(i);
     auto two_columns = [&](const std::vector<int> &items) {
         float half = (fw - 20.0f) * 0.5f;
@@ -759,7 +912,7 @@ void ScoutApp::draw_move_popup() {
         search_filter_free(&filter);
     search_columns_free(cols, count);
     ImGui::Spacing();
-    if (button(nullptr, "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (button(nullptr, "Cancel") || escape_closes_box())
         ImGui::CloseCurrentPopup();
     if (chosen >= 0) {
         add_move(chosen);
@@ -803,7 +956,7 @@ void ScoutApp::draw_write_modal() {
             return;
         }
         ImGui::SameLine(0, 8);
-        if (button(nullptr, "Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (button(nullptr, "Close") || escape_closes_box()) {
             written_.clear();
             ImGui::CloseCurrentPopup();
         }
@@ -817,7 +970,7 @@ void ScoutApp::draw_write_modal() {
         ImGui::Spacing();
         text(fonts.small, MUTE, "Nothing was written.");
         ImGui::Spacing();
-        if (button(nullptr, "Close", true, true) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (button(nullptr, "Close", true, true) || escape_closes_box()) {
             write_error_.clear();
             ImGui::CloseCurrentPopup();
         }
@@ -831,7 +984,7 @@ void ScoutApp::draw_write_modal() {
     ImGui::PopStyleVar();
     tip(save ? "The game finds saves in its save folder" : "The game lists the folders of its Databases folder");
     ImGui::Spacing();
-    size_t n = edits_.size() + moves_.size();
+    size_t n = change_count();
     std::string what = std::to_string(n) + (n == 1 ? " change" : " changes") + ", checked";
     text(fonts.small, MUTE, what.c_str());
     ImGui::BeginChild("##notes", ImVec2(520, std::min(240.0f, 26.0f + 17.0f * (float)std::count(check_notes_.begin(),
@@ -882,7 +1035,7 @@ void ScoutApp::draw_leave_modal() {
     ImGui::SetNextWindowSize(ImVec2(460, 0));
     if (!begin_modal("Changes not written###leave modal"))
         return;
-    size_t n = edits_.size() + moves_.size() + typed_.size();
+    size_t n = change_count();
     std::string body = std::to_string(n) + (n == 1 ? " change is" : " changes are") + " not written yet. " +
                        (leave_ == 2 ? "Closing the window drops them." : "Opening another file drops them.");
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 420.0f);

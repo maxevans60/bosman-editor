@@ -1012,7 +1012,7 @@ static int apply_move(work *w, const move_fields *m, const edit_move *mv, const 
     for (int k = 0; k < m->c_squad->count; k++)
         if (link_at(trec, m->c_squad, k) == (int32_t)mv->staff) {
             snprintf(err, err_size, "%s holds %s in its squad already (place %d). The move would put him in one squad "
-                     "twice, which stops the game at the next match with the match_man..cpp 1225 box.", to, who,
+                     "twice, which stops the game with an error box at the next match.", to, who,
                      k + 1);
             return 0;
         }
@@ -2724,6 +2724,50 @@ static long finance_row(dataset *d, long club) {
     return -1;
 }
 
+/* Grows the list by one field and returns it, blank, or NULL when out of memory. */
+static edit_field *new_field(field_list *l) {
+    if (l->count == l->cap) {
+        int cap = l->cap ? l->cap * 2 : 64;
+        edit_field *grown = realloc(l->list, (size_t)cap * sizeof *grown);
+        if (!grown)
+            return NULL;
+        l->list = grown;
+        l->cap = cap;
+    }
+    edit_field *e = &l->list[l->count++];
+    memset(e, 0, sizeof *e);
+    return e;
+}
+
+/* A person's name of kind in a database (names.h): the text of the name row he links to, "" for none. --set takes the
+ * text; names.c checks it and keeps the name tables right. */
+static int add_name_field(field_list *l, dataset *d, int people, long row, int kind) {
+    int names = dataset_find_table(d, NAMES_TABLE[kind]);
+    const schema_field *link = schema_find_field(d->tables[people].record, NAMES_TABLE[kind]);
+    if (names < 0 || !link || !d->tables[names].record)
+        return 1;
+    const schema_field *text = schema_find_field(d->tables[names].record, "name");
+    if (!text)
+        return 1;
+    edit_field *e = new_field(l);
+    if (!e)
+        return 0;
+    snprintf(e->table, sizeof e->table, "staff");
+    e->row = row;
+    snprintf(e->field, sizeof e->field, "%s", NAMES_TABLE[kind]);
+    e->kind = EDIT_TEXT;
+    e->max = NAMES_MAX_BYTES;
+    long name = linked_row(d, people, row, NAMES_TABLE[kind], 0);
+    char why[256];
+    const unsigned char *rec = name >= 0 && name < d->tables[names].rows ? dataset_row(d, names, name, why, sizeof why)
+                                                                         : NULL;
+    if (rec)
+        text_to_utf8(rec + text->offset, (size_t)text->size, e->value, sizeof e->value, 0);
+    snprintf(e->rule, sizeof e->rule, "Up to %d characters the game can show%s. Others with the name keep it",
+             NAMES_MAX_BYTES, kind == NAMES_SECOND ? "" : ", or none");
+    return 1;
+}
+
 int edit_fields(dataset *d, int kind, long row, edit_field **out, int *count, char *err, size_t err_size) {
     field_list l = {0};
     int ok = 1;
@@ -2746,6 +2790,32 @@ int edit_fields(dataset *d, int kind, long row, edit_field **out, int *count, ch
         ok = add_field(&l, d, clubs, row, "reputation", locked) && add_field(&l, d, clubs, row, "unknown_07f", locked);
         if (ok && d->is_save)
             ok = add_field(&l, d, dataset_find_table(d, "finance"), finance_row(d, row), "balance", NULL);
+        int comps = dataset_find_table(d, "club_comp");
+        if (ok && !d->is_save && comps >= 0 && schema_find_field(d->tables[clubs].record, "division")) {
+            /* The division: a league of the club's nation, or none (create.c, which keeps the club count of each
+             * division). */
+            edit_field *e = new_field(&l);
+            if (!e) {
+                ok = 0;
+            } else {
+                snprintf(e->table, sizeof e->table, "club");
+                e->row = row;
+                snprintf(e->field, sizeof e->field, "division");
+                e->kind = EDIT_ROW;
+                snprintf(e->target, sizeof e->target, "club_comp");
+                e->max = d->tables[comps].rows - 1;
+                e->none = 1;
+                long v = linked_row(d, clubs, row, "division", 0);
+                if (v >= 0)
+                    snprintf(e->value, sizeof e->value, "%ld", v);
+                else
+                    snprintf(e->value, sizeof e->value, "none");
+                snprintf(e->rule, sizeof e->rule, "A league of the club's nation, or none. Each division keeps its "
+                         "count of clubs, so move a club out before another comes in");
+                if (locked)
+                    snprintf(e->locked, sizeof e->locked, "%s", locked);
+            }
+        }
     } else {
         int people = dataset_find_table(d, "staff");
         if (people < 0 || row < 0 || row >= d->tables[people].rows) {
@@ -2769,6 +2839,8 @@ int edit_fields(dataset *d, int kind, long row, edit_field **out, int *count, ch
         }
         for (int i = 0; STAFF_MENTALS[i] && ok; i++)
             ok = add_field(&l, d, people, row, STAFF_MENTALS[i], NULL);
+        for (int k = 0; k < NAMES_KINDS && ok && !d->is_save; k++)
+            ok = add_name_field(&l, d, people, row, k);
         if (ok && d->is_save) {
             ok = add_field(&l, d, people, row, "value", NULL);
             long contract = linked_row(d, people, row, "contract", 1);
@@ -2821,12 +2893,16 @@ char *edit_default_out(const char *in_path, int database, char *err, size_t err_
             snprintf(err, err_size, "No free name for the edited save next to %s.", in_path);
         return out;
     }
+    return edit_default_folder(in_path, "edited", err, err_size);
+}
+
+char *edit_default_folder(const char *in_path, const char *word, char *err, size_t err_size) {
     char *in = absolute_path(in_path);
     if (!in) {
         snprintf(err, err_size, "The app cannot work out where the folder %s is.", in_path);
         return NULL;
     }
-    char *out = default_db_out(in, "edited", err, err_size);
+    char *out = default_db_out(in, word, err, err_size);
     free(in);
     return out;
 }
