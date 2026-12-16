@@ -54,6 +54,7 @@ typedef struct {
     int table;                    /* the schema table, or -1 */
     long rows;                    /* the records the check reads: the count, or what the file holds */
     long reserve;                 /* table id 16: the reserve rows read after the records */
+    int twice;                    /* a later entry of a table id listed before: not read */
     size_t count_at;              /* the byte of the count in the index file */
 } entry;
 
@@ -245,9 +246,10 @@ static void read_entries(check *c) {
             if (c->entries[j].count != 0 && c->entries[j].table_id == x->table_id) {
                 dbcheck_fault *f = add_fault(c, DBF_INDEX, s->index_file, x->k, "table_id", x->table_id);
                 if (f)
-                    snprintf(f->text, sizeof f->text, "Table id %d is listed twice (entries %d and %d). The game reads "
-                             "both into one table.", x->table_id, c->entries[j].k, x->k);
+                    snprintf(f->text, sizeof f->text, "Table id %d is listed twice (entries %d and %d). The check does "
+                             "not read the table, nor any link into it.", x->table_id, c->entries[j].k, x->k);
                 x->count = 0; /* checked once, by its first entry */
+                x->twice = 1;
                 break;
             }
         if (x->count == 0)
@@ -366,6 +368,7 @@ static void check_counts(check *c) {
     const schema_field *freserve = schema_find_field(&s->index_header, "reserve_nation_comps");
     const schema_field *fmanager = schema_find_field(&s->index_header, "manager_rows");
     long reserve = freserve && freserve->size == 4 ? s32_at(ix->data + freserve->offset) : 0;
+    int reserve_seen = 0;
     for (int i = 0; i < c->entry_count; i++) {
         entry *x = &c->entries[i];
         if (x->count == 0 || x->file_no < 0 || !x->record)
@@ -389,12 +392,14 @@ static void check_counts(check *c) {
                              x->table_id, x->file, x->count, fit, x->record->size, x->offset,
                              room_end(c, x) < c->files[x->file_no].size ? " to the next table of the file" : "");
                 f->fixable = 1;
-                f->fix = x->count > fit && fit > keep ? fit - keep : fit;
+                f->fix = fit > keep ? fit - keep : fit;
                 f->file = c->index_no;
                 f->at = x->count_at;
             }
-            x->rows = x->count > fit && fit > keep ? fit - keep : fit;
+            x->rows = fit > keep ? fit - keep : fit;
         }
+        if (x->table_id == NATION_COMP_ID)
+            reserve_seen = 1;
         if (x->table_id == NATION_COMP_ID && reserve > 0) {
             long more = fit - x->rows;
             x->reserve = reserve <= more ? reserve : (more > 0 ? more : 0);
@@ -408,6 +413,13 @@ static void check_counts(check *c) {
                              NATION_COMP_ID, RESERVE_ROWS, x->file, more > 0 ? more : 0);
             }
         }
+    }
+    if (!reserve_seen && reserve > 0) {
+        dbcheck_fault *f = add_fault(c, DBF_INDEX_HEADER, s->index_file, -1, "reserve_nation_comps", reserve);
+        if (f)
+            snprintf(f->text, sizeof f->text, "The index header has %ld reserve nation comps, which the game reads after "
+                     "the records of table id %d, and the index lists no records of table id %d that it can read.",
+                     reserve, NATION_COMP_ID, NATION_COMP_ID);
     }
     if (fmanager && fmanager->size == 4) {
         long m = s32_at(ix->data + fmanager->offset);
@@ -442,6 +454,13 @@ static void build_tables(check *c) {
             }
             if (!x)
                 continue;
+            for (int i = 0; i < c->entry_count; i++)
+                if (c->entries[i].twice && c->entries[i].table_id == x->table_id) {
+                    v->readable = 0;
+                    snprintf(v->why, sizeof v->why, "table id %d is listed twice", x->table_id);
+                }
+            if (!v->readable)
+                continue;
             if (!x->record || x->file_no < 0) {
                 v->readable = 0;
                 snprintf(v->why, sizeof v->why, "the entry of table id %d cannot be read", x->table_id);
@@ -465,7 +484,7 @@ static void build_tables(check *c) {
             sp->rows = x->rows + x->reserve;
             v->rows += sp->rows;
         }
-        if (v->readable && !v->span_count)
+        if (v->readable && !v->rows)
             v->empty = 1;
         if (!v->readable) {
             snprintf(text, sizeof text, "%s is not checked, nor any link into it: %s.", st->name, v->why);

@@ -318,6 +318,66 @@ def tests(app, schema_path, schema, work):
     check("reserve: the count fix leaves the reserve row",
           code == 3 and got == [("index_count", "index.dat", d.entry(16)[0], "count", 5, "1")], got)
 
+    # A negative count of table id 16 also leaves room for the reserve rows; with no records of table id 16 the
+    # reserve rows have nothing to follow.
+    db = os.path.join(work, "reserve negative")
+    d = clean(schema, db)
+    d.set_header("reserve_nation_comps", 1)
+    d.set_entry(16, "count", -1)
+    d.write()
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--format", "tsv")
+    got = faults(out)
+    check("reserve: a negative count also leaves the reserve row",
+          code == 3 and got == [("index_count", "index.dat", d.entry(16)[0], "count", -1, "1")], got)
+    db = os.path.join(work, "reserve alone")
+    d = clean(schema, db)
+    d.set_header("reserve_nation_comps", 200)
+    d.set_entry(16, "count", 0)
+    d.write()
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--format", "tsv")
+    got = faults(out)
+    check("reserve: reserve rows with no records of table id 16 are a fault",
+          code == 3 and ("index_header", "index.dat", -1, "reserve_nation_comps", 200, "-") in got, got)
+
+    # A count that the fix sets to 0 (the file holds nothing from the offset): the links into the table stay, with
+    # one fault by hand.
+    db = os.path.join(work, "no room")
+    d = clean(schema, db)
+    name4 = d.entry(4)[1]
+    d.set_entry(4, "offset", len(d.files[name4]))
+    d.write()
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--format", "tsv")
+    got = faults(out)
+    check("no room: the count and one index fault, no link fault",
+          code == 3 and ("index_count", "index.dat", d.entry(4)[0], "count", 2, "0") in got and
+          any(g[:4] == ("index", "index.dat", -1, "nation") for g in got) and
+          not any(g[0] in ("link", "name_nation") for g in got), got)
+    out_db = os.path.join(work, "no room fixed")
+    code, out, err = run(app, "--schema", schema_path, "--fix-database", db, "--out", out_db)
+    check("no room: fix exit 3", code == 3, (code, out, err))
+    if os.path.isdir(out_db):
+        f = Db(schema, out_db)
+        check("no room: the count is 0 and the links stay", f.entry(4)[3] == 0 and f.get("club", 0, "nation") == 0 and
+              f.get("staff", 1, "nation") == 0)
+
+    # A table id listed twice: a fault by hand, and no link into its table is checked or fixed.
+    db = os.path.join(work, "twice")
+    d = clean(schema, db)
+    k, name, tid, count, offset, fmt = d.entry(4)
+    at = d.entry_at(len(schema["database"]["table_ids"]))
+    index = d.files[schema["database"]["index_file"]]
+    index[at:at + 51] = name.encode() + bytes(51 - len(name))
+    for field, value in (("table_id", 4), ("count", count), ("offset", offset), ("format", fmt)):
+        struct.pack_into("<i", index, at + d.ef[field], value)
+    d.set("club", 0, "nation", 3)
+    d.write()
+    code, out, err = run(app, "--schema", schema_path, "--check-database", db, "--format", "tsv")
+    got = faults(out)
+    check("twice: one index fault, no link fault into the table",
+          code == 3 and [g[:4] for g in got] == [("index", "index.dat", len(schema["database"]["table_ids"]), "table_id")],
+          got)
+    check("twice: a note that the table is not checked", "note\t" in out and "listed twice" in out, out)
+
     # A table that the index lists no records of, and that records link into: one fault by hand, no link faults,
     # and the fix changes nothing.
     db = os.path.join(work, "empty")
