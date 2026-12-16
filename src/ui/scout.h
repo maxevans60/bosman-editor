@@ -336,7 +336,6 @@ class ScoutApp {
     std::vector<std::pair<std::string, std::string>> create_vals_;
     std::string create_error_;
     int create_club_ = 0;          // staff.club "new" in the box: the created club (from 1)
-    std::string picker_key_;       // the field whose row picker is open
     char picker_find_[128] = "";
     bool delete_open_ = false;
     PendingDelete delete_req_;
