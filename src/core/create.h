@@ -34,9 +34,10 @@ int create_change(create_run *r, dataset *d, const edit_change *c, int *handled,
 void create_given(create_run *r, const edit_change *c);
 
 /* After every change: the blank form's other values, the job, the dates, the place in a club's list, the club's last
- * place and checks of what each create needs. year is the database's year (0: none found). note gets one line for
- * each created row. Returns 0, or 1 with a message in err. */
-int create_finish(create_run *r, dataset *d, int year, void (*note)(void *ctx, const char *line), void *ctx,
+ * place and checks of what each create needs. year is the database's year and start its start year, the year its
+ * first season starts (0: none found). note gets one line for each created row. Returns 0, or 1 with a message in
+ * err. */
+int create_finish(create_run *r, dataset *d, int year, int start, void (*note)(void *ctx, const char *line), void *ctx,
                   char *err, size_t err_size);
 
 /* The created people, for the contract checks of edit.c: the count, and the staff row of person k (-1 for a club). */

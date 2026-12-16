@@ -91,9 +91,10 @@ def name_of(schema, folder, table, row):
     return get(rec, rows[row], "name"), get(rec, rows[row], "nation_id"), get(rec, rows[row], "count")
 
 
-def make(schema, folder):
+def make(schema, folder, joined=(181, 200)):
     """The made-up database: staff, non-players and players in staff.dat, two clubs and two national teams, a coach,
-    a player, links into the national teams, a blank row in each name table."""
+    a player, links into the national teams, a blank row in each name table. joined: the days of 2002 (from 0) on
+    which staff 0 and 1 joined their clubs."""
     ct.database(schema, folder)
     recs = {t: schema["records"][schema["tables"][t]["database"]["record"]] for t in
             ("staff", "non_player", "player", "club", "club_comp", "staff_history", "comp_history", "first_name",
@@ -140,13 +141,13 @@ def make(schema, folder):
     setv("staff", 0, "first_name", 0)
     setv("staff", 0, "second_name", 0)
     setv("staff", 0, "born", (100, 1978, 0))
-    setv("staff", 0, "date_joined", (181, 2002, 0))
+    setv("staff", 0, "date_joined", (joined[0], 2002, 0))
     setv("staff", 0, "contract_end", (181, 2004, 1))
     setv("staff", 1, "non_player", 0)
     setv("staff", 1, "club", 1)
     setv("staff", 1, "club_job", 8)
     setv("staff", 1, "born", (10, 1960, 1))
-    setv("staff", 1, "date_joined", (200, 2002, 0))
+    setv("staff", 1, "date_joined", (joined[1], 2002, 0))
     setv("staff", 1, "contract_end", (180, 2003, 0))
     setv("staff", 1, "preferences_clubs", 2, 0)
     setv("player", 0, "current_ability", 120)
@@ -281,7 +282,8 @@ def tests(app, schema_path, schema, work):
         check("blank player: his staff row", get(srec, s, "id") == 2 and get(srec, s, "player") == 2 and
               get(srec, s, "non_player") == -1 and get(srec, s, "club") == 0 and get(srec, s, "club_job") == 11 and
               get(srec, s, "nation") == 0 and get(srec, s, "born") == (31, 1984) and
-              get(srec, s, "contract_end") == (180, 2005) and get(srec, s, "national_club") == -1,
+              get(srec, s, "contract_end") == (180, 2005) and get(srec, s, "national_club") == -1 and
+              get(srec, s, "date_joined") == (181, 2002),
               str({f["name"]: get(srec, s, f["name"]) for f in srec["fields"] if f.get("count", 1) == 1}))
         p = players[2]
         check("blank player: his player row", get(prec, p, "id") == 2 and get(prec, p, "current_ability") == 100 and
@@ -301,6 +303,21 @@ def tests(app, schema_path, schema, work):
         note = open(os.path.join(out, "bosman_edited.txt"), encoding="utf-8").read()
         check("blank player: the note names the new rows", "staff 2" in note and "player 2" in note, note)
 
+    # The start year: when most joins of the database's year come before 1 July, the data was made in a season that
+    # started the year before (3.9.68: 2002 data, 2001 start), and a new person at a club joins on 1 July of it.
+    early = os.path.join(work, "Early")
+    make(schema, early, joined=(20, 40))
+    o3 = os.path.join(work, "early-out")
+    rc, o, e = dt.run(app, "--schema", schema_path, "--database", early, "--out", o3, "--create", "player",
+                      *sets("staff new second_name=Early", "staff new born=1984-02-01", "staff new nation=0",
+                            "staff new club=0", "player new current_ability=60", "player new potential_ability=90",
+                            "player new attacker=20"))
+    check("start year: written", rc == 0, o + e)
+    if rc == 0:
+        staff, srec = rows_of(schema, o3, "staff")
+        check("start year: joins on 1 July 2001, the start of a 2002 database made before July",
+              get(srec, staff[2], "date_joined") == (181, 2001), str(get(srec, staff[2], "date_joined")))
+
     # A free agent from the blank form.
     rc, o, e, out = create("--create", "player", *sets(
         "staff new second_name=Free", "staff new born=1985-12-31", "staff new nation=1", "staff new club=none",
@@ -312,6 +329,8 @@ def tests(app, schema_path, schema, work):
         check("free agent: no club, in no squad", get(srec, staff[2], "club") == -1 and
               all(2 not in items(crec, c, "squad") for c in clubs))
         no_new_faults("free agent", out)
+        check("free agent: the line says a new game may leave him out", "a free agent. A new game may leave him out"
+              in o + e and "load_all_players = on" in o + e, o + e)
 
     # A non-player from the blank form, a scout of club 1.
     rc, o, e, out = create("--create", "staff", *sets(
@@ -434,10 +453,10 @@ def tests(app, schema_path, schema, work):
             ("a row to copy past the table", ["--create", "player", "--from", "99"], "has 2 staff rows"),
             ("a division of another nation", sets("club 0 division=1"), "a league of its own nation"),
             ("new with no --create", sets("staff new second_name=X"), "--create"),
-            ("a league with one club more", sets("club 1 division=0"), "holds 2 clubs after the changes and 1"),
-            ("a league with one club less", sets("club 0 division=none"), "holds 0 clubs after the changes and 1"),
+            ("a league with one club more", sets("club 1 division=0"), "is full: it holds 1 club in the database"),
+            ("a league with one club less", sets("club 0 division=none"), "Put a club in the division"),
             ("a new club with no room in its league", ["--create", "club", "--from", "0"] +
-             sets("club new name=Copy United"), "holds 2 clubs after the changes and 1"),
+             sets("club new name=Copy United"), "Move a club out of the division first"),
             ("a blank player with no position", ["--create", "player"] + sets(
                 "staff new second_name=X", "staff new born=1980-01-01", "staff new nation=0", "staff new club=none",
                 "player new current_ability=50", "player new potential_ability=60", "player new goalkeeper=1",

@@ -694,7 +694,7 @@ static int same_text(const unsigned char *a, const unsigned char *b, size_t size
     return i == size || (!a[i] && !b[i]);
 }
 
-static int finish_person(create_run *r, made *m, dataset *d, int year, char *err, size_t err_size) {
+static int finish_person(create_run *r, made *m, dataset *d, int year, int start, char *err, size_t err_size) {
     (void)r;
     int staff = table_of(d, "staff"), clubs = table_of(d, "club");
     int player = m->kind == EDIT_CREATE_PLAYER;
@@ -809,7 +809,8 @@ static int finish_person(create_run *r, made *m, dataset *d, int year, char *err
         if (joined && !given(m, "staff", "date_joined") && (!same_club || (!end_kept &&
                                                                           !given(m, "staff", "contract_end")))) {
             unsigned char b[8];
-            date_bytes(b, 181 + leap(year), year ? year : 2001); /* 1 July */
+            long y = start ? start : year ? year : 2001;
+            date_bytes(b, 181 + leap(y), y); /* 1 July of the start year: the day the database's first season starts */
             memcpy(row_at(d, staff, s) + joined->offset, b, 8);
         }
         if (end && !given(m, "staff", "contract_end") && (!same_club || !end_kept)) {
@@ -983,7 +984,7 @@ static int finish_club(create_run *r, int index, dataset *d, char *err, size_t e
     return 0;
 }
 
-int create_finish(create_run *r, dataset *d, int year, void (*note)(void *ctx, const char *line), void *ctx,
+int create_finish(create_run *r, dataset *d, int year, int start, void (*note)(void *ctx, const char *line), void *ctx,
                   char *err, size_t err_size) {
     if (!r)
         return 0;
@@ -994,9 +995,9 @@ int create_finish(create_run *r, dataset *d, int year, void (*note)(void *ctx, c
             int club = m->kind == EDIT_CREATE_CLUB;
             if (club != (pass == 0))
                 continue;
-            if (club ? finish_club(r, i, d, err, err_size) : finish_person(r, m, d, year, err, err_size))
+            if (club ? finish_club(r, i, d, err, err_size) : finish_person(r, m, d, year, start, err, err_size))
                 return 1;
-            char line[600], label[200] = "", copy[64] = "";
+            char line[900], label[200] = "", copy[64] = "";
             if (m->from >= 0)
                 snprintf(copy, sizeof copy, ", a copy of %s %ld", club ? "club" : "staff", m->from);
             if (club) {
@@ -1019,9 +1020,18 @@ int create_finish(create_run *r, dataset *d, int year, void (*note)(void *ctx, c
                 char where[64] = "a free agent";
                 if (c >= 0)
                     snprintf(where, sizeof where, "at club %lld", (long long)c);
-                snprintf(line, sizeof line, "created staff %ld (%s %ld)%s, %s\n", m->staff,
+                /* The trim of a new game (database_trim_staff_tables 0x524d70, its keep loop 0x525331 to 0x525952)
+                 * keeps a person with no club of a nation the game plays by a draw of 1 in 20 (0x5254dc) at database
+                 * size 1 or 2, unless his ability, potential or reputation passes a test of about 150 (0x5256b8 to
+                 * 0x525878). The 3.9.68 data loses its free agents the same way: a new game of the game check kept
+                 * 86 of its 2,101 English ones. The game's option load_all_players keeps every row (0x525353). */
+                snprintf(line, sizeof line, "created staff %ld (%s %ld)%s, %s%s\n", m->staff,
                          m->kind == EDIT_CREATE_PLAYER ? "player" : "non_player",
-                         m->kind == EDIT_CREATE_PLAYER ? m->player : m->non_player, copy, where);
+                         m->kind == EDIT_CREATE_PLAYER ? m->player : m->non_player, copy, where,
+                         c >= 0 ? "" : ". A new game may leave him out: at database size 1 or 2 it keeps a free agent "
+                                       "only by a draw of 1 in 20, unless his ability, potential or reputation is "
+                                       "about 150 or more. Set load_all_players = on in the game's options to keep "
+                                       "every player");
                 for (int k = 0; k < NAMES_KINDS; k++)
                     m->copied[k] = m->from >= 0 ? (long)get_field(d, staff, m->staff, NAMES_TABLE[k]) : -1;
             }
@@ -1203,12 +1213,18 @@ int create_leagues_check(dataset *d, const create_leagues *l, char *err, size_t 
                 snprintf(err, err_size, "club_comp %ld (%s): no club of the database plays in it, so it is no league "
                          "(a cup or a league the database does not use). Give a club a division that clubs of the "
                          "database play in.", v, name);
+            else if (now[v] > l->count[v])
+                snprintf(err, err_size, "club_comp %ld (%s) is full: it holds %ld club%s in the database, and the "
+                         "edit puts %ld in it. Each division keeps its club count, because a league of the game takes the "
+                         "clubs of its division in club table order up to a fixed count, and a club past the count "
+                         "plays no league. Move a club out of the division first (--set club <row> division=... or "
+                         "division=none) for each club you add.", v, name, l->count[v], l->count[v] == 1 ? "" : "s",
+                         now[v]);
             else
                 snprintf(err, err_size, "club_comp %ld (%s) holds %ld clubs after the changes and %ld in the database. "
-                         "A league of the game takes the clubs of its division in club table order up to a fixed "
-                         "count: with fewer clubs a new game stops, and a club past the count plays no league. Move as "
-                         "many clubs out of the division (--set club <row> division=..., or none) as you put in.", v,
-                         name, now[v], l->count[v]);
+                         "Each division keeps its club count, because a new game stops at a league with fewer clubs. "
+                         "Put a club in the division (--set club <row> division=%ld) for each club you move out.", v,
+                         name, now[v], l->count[v], v);
             free(now);
             return 1;
         }

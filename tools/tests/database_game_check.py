@@ -213,8 +213,9 @@ def wait_for_room(keep):
         time.sleep(30)
 
 
-def play(program, game, repo, work, db, env_extra, days, timeout):
-    """A new game on the database folder db. Returns (exit code, box lines, check lines, save path or None)."""
+def play(program, game, repo, work, db, env_extra, days, timeout, settings=""):
+    """A new game on the database folder db, with more lines of settings.txt in settings. Returns (exit code, box
+    lines, check lines, save path or None)."""
     sys.path.insert(0, os.path.join(repo, "tests", "smoke"))
     import smoke_run  # noqa: E402  (the game's own smoke tools)
     shutil.rmtree(work, ignore_errors=True)
@@ -223,7 +224,7 @@ def play(program, game, repo, work, db, env_extra, days, timeout):
         os.makedirs(d)
     shutil.copytree(db, os.path.join(user, "Databases", NAME))
     with open(os.path.join(user, "settings.txt"), "w") as f:
-        f.write(f"display = classic\ndatabase = folder:{NAME}\n")
+        f.write(f"display = classic\ndatabase = folder:{NAME}\n{settings}")
     s = [x.split("#")[0].strip() for x in smoke_run.STEPS]
     i = s.index("2000 dump {d}/4-news.bmp")
     steps = s[:i + 1] + HOLIDAY + ["7000000 quit"]
