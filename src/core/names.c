@@ -519,8 +519,9 @@ int names_set(const schema *s, edit_db_file *files, int file_count, long staff, 
         snprintf(label, sizeof label, "%s", common);
     else
         snprintf(label, sizeof label, "%s%s%s", first, first[0] && second[0] ? " " : "", second);
-    /* The same text keeps the row the person has, whatever its nation. */
-    if (strcmp(before, utf8) == 0) {
+    /* The same text keeps the row the person has, whatever its nation. A link below 0 is no row: "" then takes the
+     * blank row. */
+    if (strcmp(before, utf8) == 0 && s32_at(p + link->offset) >= 0) {
         snprintf(note, note_size, "staff %ld%s%s%s %s: keeps %s\n", staff, label[0] ? " (" : "", label,
                  label[0] ? ")" : "", NAMES_TABLE[kind], before[0] ? before : "no name");
         return 0;
