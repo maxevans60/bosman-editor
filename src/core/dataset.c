@@ -591,9 +591,14 @@ long dataset_insert_rows(dataset *d, int table, int k, long count) {
         return -1;
     size_t size = (size_t)t->record->size;
     long at = t->spans[k].first_row + t->spans[k].rows;
-    unsigned char *grown = realloc(t->data, (size_t)(t->rows + count) * size + 1);
+    /* Data the table does not own (a part of a save read in place) is copied, never grown in place. */
+    unsigned char *grown = t->owns_data ? realloc(t->data, (size_t)(t->rows + count) * size + 1)
+                                        : malloc((size_t)(t->rows + count) * size + 1);
     if (!grown)
         return -1;
+    if (!t->owns_data && t->rows > 0)
+        memcpy(grown, t->data, (size_t)t->rows * size);
+    t->owns_data = 1;
     memmove(grown + (size_t)(at + count) * size, grown + (size_t)at * size, (size_t)(t->rows - at) * size);
     memset(grown + (size_t)at * size, 0, (size_t)count * size);
     t->data = grown;

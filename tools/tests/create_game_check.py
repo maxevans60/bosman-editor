@@ -80,10 +80,16 @@ def plan(app, data, rnd):
         raise SystemExit(f"the {CONFERENCE} is not club_comp row {CONFERENCE_ROW}")
     by_rep = sorted(clubs, key=lambda r: (int(clubs[r]["reputation"]), r))
     moved, kept = by_rep[:5], by_rep[5:]
+    # Each division keeps its club count (the app refuses else): the 5 clubs of the Conference with the lowest
+    # reputation leave it for no division.
+    conf = app.search(data, "team", ("reputation",), f"division={CONFERENCE}")
+    out = sorted((r for r in conf if r < first_national), key=lambda r: (int(conf[r]["reputation"]), r))[:5]
     args, people, made = [], {}, {}
     for r in moved:
         args += ["--set", "club", str(r), f"division={CONFERENCE_ROW}",
                  "--set", "club", str(r), f"last_division={CONFERENCE_ROW}"]
+    for r in out:
+        args += ["--set", "club", str(r), "division=none"]
     english = app.search(data, "player", ("name", "first_name", "second_name", "born", "current_ability"),
                          "club.nation=England", "current_ability>0", "potential_ability>0")
     plain = sorted(r for r, v in english.items() if v["name"] == f"{v['first_name']} {v['second_name']}")
@@ -210,7 +216,7 @@ def main(argv):
         fail(f"the app refused: {err.strip()[:600]}")
     else:
         note(f"ok    {len(people)} new people and {len(made)} new clubs written in {took:.1f} s to {db}, and "
-             f"{len(moved)} clubs moved to the {CONFERENCE}")
+             f"{len(moved)} clubs moved to the {CONFERENCE}, and 5 of its clubs to no division")
     if dg.folder_md5(data) != before:
         fail("the database the app read changed")
     else:

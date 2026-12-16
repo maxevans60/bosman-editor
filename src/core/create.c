@@ -28,7 +28,7 @@
 #include "names.h"
 #include "text.h"
 
-#define MAX_GIVEN 64
+#define MAX_GIVEN 256 /* more than the editable fields of staff, player and non_player together */
 
 typedef struct {
     int kind;
@@ -178,10 +178,17 @@ static int cmp_u64(const void *a, const void *b) {
 static int fill_common(dataset *d, int t, long row, int (*want)(dataset *d, long r), const char *const *skip) {
     const dataset_table *tb = &d->tables[t];
     long rows = row; /* the rows before the new one: the database's own (and earlier new rows) */
-    long step = rows / 20000 + 1;
+    long step = rows / 20000 + 1, picked = 0;
     uint64_t *v = malloc((size_t)(rows / step + 2) * sizeof *v);
-    if (!v)
+    long *pick = malloc((size_t)(rows / step + 2) * sizeof *pick);
+    if (!v || !pick) {
+        free(v);
+        free(pick);
         return 0;
+    }
+    for (long r = 0; r < rows; r += step)
+        if (!want || want(d, r))
+            pick[picked++] = r;
     for (int j = 0; j < tb->record->field_count; j++) {
         const schema_field *f = &tb->record->fields[j];
         int sk = 0;
@@ -194,9 +201,9 @@ static int fill_common(dataset *d, int t, long row, int (*want)(dataset *d, long
             continue;
         for (int k = 0; k < count; k++) {
             long n = 0;
-            for (long r = 0; r < rows; r += step)
-                if (!want || want(d, r))
-                    v[n++] = rd(tb->data + (size_t)r * (size_t)tb->record->size + f->offset + (size_t)k * size, size);
+            for (long i = 0; i < picked; i++)
+                v[n++] = rd(tb->data + (size_t)pick[i] * (size_t)tb->record->size + f->offset + (size_t)k * size,
+                            size);
             if (!n)
                 continue;
             qsort(v, (size_t)n, sizeof *v, cmp_u64);
@@ -213,6 +220,7 @@ static int fill_common(dataset *d, int t, long row, int (*want)(dataset *d, long
         }
     }
     free(v);
+    free(pick);
     return 1;
 }
 
@@ -259,6 +267,12 @@ int create_begin(dataset *d, const edit_create *creates, int count, create_run *
         m->from = c->from;
         m->staff = m->player = m->non_player = m->club = -1;
         if (c->kind == EDIT_CREATE_CLUB) {
+            const struct dataset_span *cs = &d->tables[clubs].spans[club_span(d, clubs)];
+            if (c->from >= cs->first_row + cs->read_rows && is_club(d, clubs, c->from)) {
+                snprintf(err, err_size, "--create club --from %ld: club %ld is a club of this edit. Copy a club of the "
+                         "database.", c->from, c->from);
+                return 1;
+            }
             if (c->from >= 0 && (c->from >= d->tables[clubs].rows || !is_club(d, clubs, c->from))) {
                 snprintf(err, err_size, "--create club --from %ld: club %ld is %s. Copy a club.", c->from, c->from,
                          c->from >= d->tables[clubs].rows ? "past the clubs of the database" : "a national team");
@@ -289,9 +303,12 @@ int create_begin(dataset *d, const edit_create *creates, int count, create_run *
         int player = c->kind == EDIT_CREATE_PLAYER;
         long src_role = -1;
         if (c->from >= 0) {
-            if (c->from >= d->tables[staff].rows) {
-                snprintf(err, err_size, "--create %s --from %ld: the database has %ld staff rows.", KIND_NAME[c->kind],
-                         c->from, d->tables[staff].rows);
+            long own = d->tables[staff].rows; /* the staff rows of the database: not the people of this edit */
+            for (int q = 0; q < i; q++)
+                own -= creates[q].kind != EDIT_CREATE_CLUB;
+            if (c->from >= own) {
+                snprintf(err, err_size, "--create %s --from %ld: the database has %ld staff rows. Copy a person of "
+                         "the database.", KIND_NAME[c->kind], c->from, own);
                 return 1;
             }
             int64_t pl = get_field(d, staff, c->from, "player"), np = get_field(d, staff, c->from, "non_player");
@@ -308,6 +325,12 @@ int create_begin(dataset *d, const edit_create *creates, int count, create_run *
                          KIND_NAME[c->kind], c->from, player ? "player" : "non_player", (long)src_role);
                 return 1;
             }
+        }
+        if (d->tables[staff].span_count < 1 || d->tables[player ? players : others].span_count < 1) {
+            snprintf(err, err_size, "--create %s: the database's index.dat gives the %s table no place in a file "
+                     "(no rows), so the app cannot add a row to it.", KIND_NAME[c->kind],
+                     d->tables[staff].span_count < 1 ? "staff" : player ? "player" : "non_player");
+            return 1;
         }
         long s = add_row(d, staff), role = add_row(d, player ? players : others);
         if (s < 0 || role < 0) {
@@ -364,8 +387,13 @@ void create_given(create_run *r, const edit_change *c) {
     if (!r || c->created < 1 || c->created > r->count)
         return;
     made *m = &r->m[c->created - 1];
+    char key[48];
+    snprintf(key, sizeof key, "%s.%s", c->table, c->field);
+    for (int i = 0; i < m->given_count; i++)
+        if (strcmp(m->given[i], key) == 0)
+            return;
     if (m->given_count < MAX_GIVEN)
-        snprintf(m->given[m->given_count++], sizeof m->given[0], "%s.%s", c->table, c->field);
+        snprintf(m->given[m->given_count++], sizeof m->given[0], "%s", key);
 }
 
 static int given(const made *m, const char *table, const char *field) {
@@ -428,14 +456,8 @@ static int check_division(dataset *d, long club, long comp, const char *field, c
                  (long long)nation);
         return 0;
     }
-    int k = club_span(d, clubs);
-    const struct dataset_span *sp = &d->tables[clubs].spans[k];
-    for (long r = sp->first_row; r < sp->first_row + sp->read_rows; r++)
-        if (get_field(d, clubs, r, "division") == comp)
-            return 1;
-    snprintf(err, err_size, "club %ld %s: no club of the database plays in club_comp %ld, so it is no league (a cup "
-             "or a league the database does not use).", club, field, comp);
-    return 0;
+    /* Whether a club of the database plays in it: create_leagues_check, against the database as read. */
+    return 1;
 }
 
 static int set_text(dataset *d, int t, long row, const char *field, const char *value, char *err, size_t err_size) {
@@ -468,9 +490,14 @@ int create_change(create_run *r, dataset *d, const edit_change *c, int *handled,
                      c->row >= d->tables[clubs].rows || c->row < 0 ? "not a row of the club table" : "a national team");
             return 1;
         }
+        /* none: no division, as the 4,128 clubs of the 3.9.68 data that play no league (-2). */
+        if (strcmp(c->value, "none") == 0) {
+            put_field(d, clubs, c->row, c->field, -2);
+            return 0;
+        }
         if (!whole(c->value, &v) || !check_division(d, c->row, (long)v, c->field, err, err_size)) {
             if (!whole(c->value, &v))
-                snprintf(err, err_size, "club %ld %s: give a row of club_comp.", c->row, c->field);
+                snprintf(err, err_size, "club %ld %s: give a row of club_comp, or none.", c->row, c->field);
             return 1;
         }
         put_field(d, clubs, c->row, c->field, v);
@@ -482,8 +509,13 @@ int create_change(create_run *r, dataset *d, const edit_change *c, int *handled,
     if (!create_row_of(r, d, c, &row, err, err_size))
         return 1;
     made *m = &r->m[c->created - 1];
-    create_given(r, c);
     int person = m->kind != EDIT_CREATE_CLUB;
+    if (person && names_kind(c->field) >= 0 && strcmp(c->table, "staff") != 0) {
+        snprintf(err, err_size, "--set %s new %s: the names of a person are fields of staff. Write --set staff new "
+                 "%s=....", c->table, c->field, c->field);
+        return 1;
+    }
+    create_given(r, c);
     long long v;
     if (person && strcmp(c->table, "staff") == 0) {
         int kind = names_kind(c->field);
@@ -641,6 +673,14 @@ static const char *const PERSON_SKIP[] = {"id", "first_name", "second_name", "co
                                           "national_job", "player", "non_player", NULL};
 static const char *const ROLE_SKIP[] = {"id", "staff", NULL};
 
+/* Two texts of size bytes are the same, case ignored (ASCII letters). */
+static int same_text(const unsigned char *a, const unsigned char *b, size_t size) {
+    size_t i = 0;
+    while (i < size && a[i] && b[i] && (a[i] | 0x20) == (b[i] | 0x20))
+        i++;
+    return i == size || (!a[i] && !b[i]);
+}
+
 static int finish_person(create_run *r, made *m, dataset *d, int year, char *err, size_t err_size) {
     (void)r;
     int staff = table_of(d, "staff"), clubs = table_of(d, "club");
@@ -658,6 +698,20 @@ static int finish_person(create_run *r, made *m, dataset *d, int year, char *err
                 return 1;
             }
         const char *role_name = player ? "player" : "non_player";
+        static const char *const POS[] = {"goalkeeper", "sweeper", "defender", "defensive_midfielder", "midfielder",
+                                          "attacking_midfielder", "attacker", "wing_back", NULL};
+        static const char *const SIDES[] = {"right_side", "left_side", "centre", NULL};
+        int positions = 0, sides = 0;
+        for (int q = 0; POS[q]; q++)
+            positions += given(m, "player", POS[q]);
+        for (int q = 0; SIDES[q]; q++)
+            sides += given(m, "player", SIDES[q]);
+        if (player && !positions) {
+            snprintf(err, err_size, "--create player: a blank form needs a position: --set player new <position>=20 "
+                     "(goalkeeper, sweeper, defender, defensive_midfielder, midfielder, attacking_midfielder, "
+                     "attacker or wing_back).");
+            return 1;
+        }
         if (!given(m, role_name, "current_ability") || !given(m, role_name, "potential_ability")) {
             snprintf(err, err_size, "--create %s: a blank form needs --set %s new current_ability=... and "
                      "potential_ability=... (1 to 200).", KIND_NAME[m->kind], role_name);
@@ -694,6 +748,23 @@ static int finish_person(create_run *r, made *m, dataset *d, int year, char *err
         }
         if (!player)
             clear_links(d, rt, role, "staff");
+        /* The positions and sides not given: 1, the lowest rating, which 3.9.68 gives about a third of its players
+         * in each (the most common value of each on its own would mix 0 and 1). With no side given: the centre. */
+        for (int q = 0; player && POS[q]; q++)
+            if (!given(m, "player", POS[q]))
+                put_field(d, rt, role, POS[q], 1);
+        for (int q = 0; player && SIDES[q]; q++)
+            if (!given(m, "player", SIDES[q]))
+                put_field(d, rt, role, SIDES[q], !sides && strcmp(SIDES[q], "centre") == 0 ? 20 : 1);
+    }
+    /* The birth date: a year of a person who can have a contract in the database's year. Year 1900 marks an empty
+     * date in the data. */
+    const schema_field *bf = fld(d, staff, "born");
+    long born = bf ? (long)rd(row_at(d, staff, s) + bf->offset + 2, 2) : 0;
+    if (bf && year && (born <= 1900 || born > year - 14)) {
+        snprintf(err, err_size, "staff %ld: born in %ld. A new person is born from 1901 to %d (14 years before the "
+                 "database's year %d). Give --set staff new born=YYYY-MM-DD.", s, born, year - 14, year);
+        return 1;
     }
     int64_t club = get_field(d, staff, s, "club");
     if (club >= 0 && !is_club(d, clubs, (long)club)) {
@@ -720,7 +791,12 @@ static int finish_person(create_run *r, made *m, dataset *d, int year, char *err
             date_bytes(b, 181 + leap(year), year ? year : 2001); /* 1 July */
             memcpy(row_at(d, staff, s) + joined->offset, b, 8);
         }
-        if (end && !given(m, "staff", "contract_end") && !same_club) {
+        /* A copy at his source's club keeps the source's dates, unless a new game would not keep the contract end
+         * (edit.c check_db_contract: the database's year to 8 years after it): much of the 3.9.68 data holds
+         * 1 February 1900. */
+        long end_year = end ? (long)rd(row_at(d, staff, s) + end->offset + 2, 2) : 0;
+        int end_kept = year == 0 || (end_year >= year && end_year <= year + 8);
+        if (end && !given(m, "staff", "contract_end") && (!same_club || !end_kept)) {
             unsigned char b[8];
             long y = (year ? year : 2001) + 2;
             date_bytes(b, 180 + leap(y), y); /* 30 June */
@@ -846,22 +922,28 @@ static int finish_club(create_run *r, int index, dataset *d, char *err, size_t e
             memcpy(row + sn->offset, row + n->offset, len);
         }
     }
-    /* No two clubs with one name: the game and its rules find clubs by name. */
-    const schema_field *nf = fld(d, clubs, "name");
+    /* No two clubs with one name: the game and its rules find clubs by name. No two clubs of a nation with one short
+     * name (club records research: the game's lists show the short name). */
+    const schema_field *nf = fld(d, clubs, "name"), *sf = fld(d, clubs, "short_name");
+    int64_t nation = get_field(d, clubs, c, "nation");
     for (long q = 0; nf && q < d->tables[clubs].rows; q++) {
         if (q == c)
             continue;
-        const char *a = (const char *)row_at(d, clubs, q) + nf->offset, *b = (const char *)row_at(d, clubs, c) +
-                                                                            nf->offset;
-        size_t i = 0;
-        while (i < (size_t)nf->size && a[i] && b[i] && (a[i] | 0x20) == (b[i] | 0x20))
-            i++;
-        if (i == (size_t)nf->size || (!a[i] && !b[i])) {
+        if (sf && is_club(d, clubs, q) && get_field(d, clubs, q, "nation") == nation &&
+            same_text(row_at(d, clubs, q) + sf->offset, row_at(d, clubs, c) + sf->offset, (size_t)sf->size)) {
+            char name[200];
+            text_to_utf8(row_at(d, clubs, c) + sf->offset, (size_t)sf->size, name, sizeof name, 0);
+            snprintf(err, err_size, "club %ld of the same nation holds the short name \"%s\" already. Give the new "
+                     "club a short name of its own: --set club new short_name=....", q, name);
+            return 1;
+        }
+        const char *b = (const char *)row_at(d, clubs, c) + nf->offset;
+        if (same_text(row_at(d, clubs, q) + nf->offset, row_at(d, clubs, c) + nf->offset, (size_t)nf->size)) {
             char name[200];
             text_to_utf8((const unsigned char *)b, (size_t)nf->size, name, sizeof name, 0);
             snprintf(err, err_size, "club %ld %s holds the name \"%s\" already. The game and its rules find clubs by "
-                     "name, so give the new club a name of its own.", q, is_club(d, clubs, q) ? "" : "(a national team)",
-                     name);
+                     "name, so give the new club a name of its own.", q,
+                     is_club(d, clubs, q) ? "" : "(a national team)", name);
             return 1;
         }
     }
@@ -918,8 +1000,7 @@ int create_finish(create_run *r, dataset *d, int year, void (*note)(void *ctx, c
                          m->kind == EDIT_CREATE_PLAYER ? "player" : "non_player",
                          m->kind == EDIT_CREATE_PLAYER ? m->player : m->non_player, copy, where);
                 for (int k = 0; k < NAMES_KINDS; k++)
-                    m->copied[k] = m->from >= 0 && !m->names[k] ? (long)get_field(d, staff, m->staff, NAMES_TABLE[k])
-                                                                : -1;
+                    m->copied[k] = m->from >= 0 ? (long)get_field(d, staff, m->staff, NAMES_TABLE[k]) : -1;
             }
             if (note)
                 note(ctx, line);
@@ -986,6 +1067,106 @@ int create_check_written(const create_run *r, dataset *again, char *err, size_t 
         }
     }
     return 1;
+}
+
+/* ---- The leagues ---- */
+
+struct create_leagues {
+    long comps;
+    long *count;    /* the clubs of each club_comp row as division, in the database as read */
+    int64_t mls;    /* the club_comp row of the American Major League, or -1 */
+    int64_t *ids;   /* the ids of its clubs */
+    long id_count;
+};
+
+static int64_t mls_comp(dataset *d) {
+    int comps = table_of(d, "club_comp");
+    const schema_field *nf = comps >= 0 ? fld(d, comps, "name") : NULL;
+    for (long q = 0; nf && q < d->tables[comps].rows; q++)
+        if (strncmp((const char *)row_at(d, comps, q) + nf->offset, "American Major League", (size_t)nf->size) == 0)
+            return q;
+    return -1;
+}
+
+int create_leagues_read(dataset *d, create_leagues **out, char *err, size_t err_size) {
+    int comps = table_of(d, "club_comp"), clubs = table_of(d, "club");
+    *out = NULL;
+    if (comps < 0 || clubs < 0)
+        return 0;
+    create_leagues *l = calloc(1, sizeof *l);
+    if (!l || !(l->count = calloc((size_t)d->tables[comps].rows + 1, sizeof *l->count)) ||
+        !(l->ids = calloc((size_t)d->tables[clubs].rows + 1, sizeof *l->ids))) {
+        create_leagues_free(l);
+        snprintf(err, err_size, "Out of memory.");
+        return 1;
+    }
+    l->comps = d->tables[comps].rows;
+    l->mls = mls_comp(d);
+    for (long q = 0; q < d->tables[clubs].rows; q++) {
+        int64_t v = is_club(d, clubs, q) ? get_field(d, clubs, q, "division") : -1;
+        if (v >= 0 && v < l->comps)
+            l->count[v]++;
+        if (v >= 0 && v == l->mls)
+            l->ids[l->id_count++] = get_field(d, clubs, q, "id");
+    }
+    *out = l;
+    return 0;
+}
+
+int create_leagues_check(dataset *d, const create_leagues *l, char *err, size_t err_size) {
+    int comps = table_of(d, "club_comp"), clubs = table_of(d, "club");
+    if (!l || comps < 0 || clubs < 0)
+        return 0;
+    long *now = calloc((size_t)l->comps + 1, sizeof *now);
+    if (!now) {
+        snprintf(err, err_size, "Out of memory.");
+        return 1;
+    }
+    for (long q = 0; q < d->tables[clubs].rows; q++) {
+        int64_t v = is_club(d, clubs, q) ? get_field(d, clubs, q, "division") : -1;
+        if (v < 0 || v >= l->comps)
+            continue;
+        now[v]++;
+        int known = v != l->mls;
+        for (long i = 0; !known && i < l->id_count; i++)
+            known = l->ids[i] == get_field(d, clubs, q, "id");
+        if (!known) {
+            snprintf(err, err_size, "club %ld: the game knows the 12 clubs of the American Major League by their ids "
+                     "and stops with a message box at any other club of that division (usa_mls.cpp 1819, 0x909ec0). "
+                     "Put the club in another division.", q);
+            free(now);
+            return 1;
+        }
+    }
+    const schema_field *nf = fld(d, comps, "name");
+    for (long v = 0; v < l->comps; v++)
+        if (now[v] != l->count[v]) {
+            char name[160] = "";
+            if (nf)
+                text_to_utf8(row_at(d, comps, v) + nf->offset, (size_t)nf->size, name, sizeof name, 0);
+            if (l->count[v] == 0)
+                snprintf(err, err_size, "club_comp %ld (%s): no club of the database plays in it, so it is no league "
+                         "(a cup or a league the database does not use). Give a club a division that clubs of the "
+                         "database play in.", v, name);
+            else
+                snprintf(err, err_size, "club_comp %ld (%s) holds %ld clubs after the changes and %ld in the database. A "
+                     "league of the game takes the clubs of its division in club table order up to a fixed count: "
+                     "with fewer clubs a new game stops, and a club past the count plays no league. Move as many "
+                     "clubs out of the division (--set club <row> division=..., or none) as you put in.", v, name,
+                     now[v], l->count[v]);
+            free(now);
+            return 1;
+        }
+    free(now);
+    return 0;
+}
+
+void create_leagues_free(create_leagues *l) {
+    if (!l)
+        return;
+    free(l->count);
+    free(l->ids);
+    free(l);
 }
 
 void create_free(create_run *r) {

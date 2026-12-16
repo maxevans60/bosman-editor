@@ -2335,6 +2335,7 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         return 1;
     }
     edit_change *resolved = NULL;
+    create_leagues *leagues = NULL;
     work w = {0};
     w.s = s;
     if (dataset_open_database(&w.d, s, in_folder, err, err_size))
@@ -2348,6 +2349,9 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         goto done;
     }
     if (!db_out_place(in, out_folder, "edited", check_only, &out, &place, &made_place, err, err_size))
+        goto done;
+    /* The club count of each division before any change (create.c, the leagues). */
+    if (create_leagues_read(&w.d, &leagues, err, err_size))
         goto done;
     /* The created rows first (create.c): the changes may name them. Then every table is written whole. */
     if (ncreate > 0) {
@@ -2405,6 +2409,8 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
             goto done;
     }
     if (w.created && create_finish(w.created, &w.d, database_year(&w), note_line, &w, err, err_size))
+        goto done;
+    if (create_leagues_check(&w.d, leagues, err, err_size))
         goto done;
     for (int i = 0; i < count; i++)
         if (names_kind(changes[i].field) < 0 && !check_row(&w, &changes[i], err, err_size))
@@ -2508,6 +2514,7 @@ done:
     free(w.text);
     free(w.rows);
     create_free(w.created);
+    create_leagues_free(leagues);
     free(resolved);
     dataset_close(&w.d);
     return result;

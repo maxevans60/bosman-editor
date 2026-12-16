@@ -258,10 +258,10 @@ def tests(app, schema_path, schema, work):
 
     # A player from the blank form, at club 0.
     rc, o, e, out = create("--create", "player", *sets(
-        "staff new first_name=Ádám", "staff new second_name=first_name 0", "staff new common_name=",
+        "staff new first_name=Ádám", "staff new second_name=second_name 0", "staff new common_name=",
         "staff new born=1984-02-01", "staff new nation=0", "staff new club=0",
         "staff new contract_end=2005-06-30", "player new current_ability=100", "player new potential_ability=150",
-        "player new pace=15"))
+        "player new pace=15", "player new attacker=20"))
     check("blank player: written", rc == 0 and os.path.isdir(out), o + e)
     check("the database is unchanged", dt.digest(src) == before)
     if rc == 0:
@@ -286,13 +286,16 @@ def tests(app, schema_path, schema, work):
         p = players[2]
         check("blank player: his player row", get(prec, p, "id") == 2 and get(prec, p, "current_ability") == 100 and
               get(prec, p, "potential_ability") == 150 and get(prec, p, "pace") == 15)
+        check("blank player: the position given, 1 in the others, and the centre with no side given",
+              [get(prec, p, f) for f in ("attacker", "goalkeeper", "defender", "centre", "left_side")] ==
+              [20, 1, 1, 20, 1])
         check("blank player: in the squad of club 0", items(crec, clubs[0], "squad")[:2] == [0, 2])
         first = name_of(schema, out, "first_name", get(srec, s, "first_name"))
         second = name_of(schema, out, "second_name", get(srec, s, "second_name"))
         common = name_of(schema, out, "common_name", get(srec, s, "common_name"))
         check("blank player: a new first name with his nation and the count 1", first == ("Ádám", 0, 1), str(first))
-        check("blank player: the second name that the database holds, one more use", second == ("first_name 0", 0, 4)
-              or second[0] == "first_name 0" and second[2] == 1, str(second))
+        check("blank player: the second name that the database holds, one more use", second == ("second_name 0", 0, 4),
+              str(second))
         check("blank player: no common name is the blank row", common[0] == "", str(common))
         no_new_faults("blank player", out)
         note = open(os.path.join(out, "bosman_edited.txt"), encoding="utf-8").read()
@@ -300,8 +303,8 @@ def tests(app, schema_path, schema, work):
 
     # A free agent from the blank form.
     rc, o, e, out = create("--create", "player", *sets(
-        "staff new second_name=Free", "staff new born=1990-12-31", "staff new nation=1", "staff new club=none",
-        "player new current_ability=60", "player new potential_ability=120"))
+        "staff new second_name=Free", "staff new born=1985-12-31", "staff new nation=1", "staff new club=none",
+        "player new current_ability=60", "player new potential_ability=120", "player new midfielder=20"))
     check("free agent: written", rc == 0, o + e)
     if rc == 0:
         staff, srec = rows_of(schema, out, "staff")
@@ -332,9 +335,10 @@ def tests(app, schema_path, schema, work):
     # A club from the blank form, and a player at it. The national teams move up one row.
     rc, o, e, out = create("--create", "club", *sets(
         "club new name=New Town", "club new short_name=New Town", "club new nation=0", "club new division=0",
-        "club new stadium=1", "club new reputation=3000"), "--create", "player", *sets(
+        "club new stadium=1", "club new reputation=3000", "club 0 division=none"), "--create", "player", *sets(
         "staff new second_name=Newtowner", "staff new born=1985-01-01", "staff new nation=0", "staff new club=new",
-        "staff new contract_end=2004-06-30", "player new current_ability=50", "player new potential_ability=60"))
+        "staff new contract_end=2004-06-30", "player new current_ability=50", "player new potential_ability=60",
+        "player new goalkeeper=20"))
     check("blank club: written", rc == 0, o + e)
     if rc == 0:
         clubs, crec = rows_of(schema, out, "club")
@@ -348,6 +352,7 @@ def tests(app, schema_path, schema, work):
         check("blank club: its row", get(crec, c, "id") == 2 and get(crec, c, "name") == "New Town" and
               get(crec, c, "nation") == 0 and get(crec, c, "division") == 0 and get(crec, c, "last_division") == 0
               and get(crec, c, "stadium") == 1 and get(crec, c, "reputation") == 3000)
+        check("blank club: club 0 left the division to make room", get(crec, clubs[0], "division") == -2)
         check("blank club: the national teams take ids 3 and 4", [get(crec, clubs[r], "id") for r in (3, 4)] == [3, 4])
         check("blank club: every link to a national team moved", get(srec, staff[0], "national_club") == 3 and
               items(srec, staff[1], "preferences_clubs")[0] == 3 and get(hrec, hist[0], "club") == 4 and
@@ -374,7 +379,8 @@ def tests(app, schema_path, schema, work):
         check("copy of a player: in the squad of club 0", items(crec, clubs[0], "squad")[:2] == [0, 2])
         check("copy of a player: his names count one more use", name_of(schema, out, "first_name", 0)[2] == 4)
         no_new_faults("copy of a player", out)
-    rc, o, e, out = create("--create", "club", "--from", "0", *sets("club new name=Copy United"))
+    rc, o, e, out = create("--create", "club", "--from", "0",
+                           *sets("club new name=Copy United", "club 0 division=none"))
     check("copy of a club: written", rc == 0, o + e)
     if rc == 0:
         clubs, crec = rows_of(schema, out, "club")
@@ -385,12 +391,23 @@ def tests(app, schema_path, schema, work):
         no_new_faults("copy of a club", out)
 
     # A club changes division (to make room in a league for a new club).
-    rc, o, e, out = create(*sets("club 1 division=0", "club 1 last_division=0"))
-    check("division: an existing club moves to another league of its nation", rc == 0, o + e)
+    rc, o, e, out = create(*sets("club 1 division=0", "club 1 last_division=0", "club 0 division=3"))
+    check("division: two clubs change leagues", rc == 0, o + e)
+    if rc == 0:
+        clubs, crec = rows_of(schema, out, "club")
+        check("division: the new divisions in the folder", [get(crec, clubs[r], "division") for r in (0, 1)] == [3, 0]
+              and get(crec, clubs[1], "last_division") == 0 and get(crec, clubs[0], "last_division") == 0)
+        no_new_faults("division", out)
 
     # --check writes nothing.
-    rc, o, e, out = create("--create", "player", "--from", "0", "--check", out=False)
-    check("--check with --create: passes and writes nothing", rc == 0 and not os.path.exists(out), o + e)
+    # --check takes no --out. A database in a folder named Databases has its default new folder next to it, on
+    # every system, so the check finds a place without the game's user folder.
+    dbs = os.path.join(work, "Databases")
+    shutil.copytree(src, os.path.join(dbs, "Check"))
+    rc, o, e = dt.run(app, "--schema", schema_path, "--database", os.path.join(dbs, "Check"), "--create", "player",
+                      "--from", "0", "--check")
+    check("--check with --create: passes and writes nothing", rc == 0 and sorted(os.listdir(dbs)) == ["Check"] and
+          "created staff" in o, o + e)
 
     # Refused, with no folder.
     for name, args, words in (
@@ -399,24 +416,41 @@ def tests(app, schema_path, schema, work):
                 "player new current_ability=50", "player new potential_ability=60"), "born"),
             ("a nation past the nations", ["--create", "player"] + sets(
                 "staff new second_name=X", "staff new born=1980-01-01", "staff new nation=9", "staff new club=none",
-                "player new current_ability=50", "player new potential_ability=60"), "nation"),
+                "player new current_ability=50", "player new potential_ability=60"), "a row of the nation table"),
             ("a national team as club", ["--create", "player", "--from", "0"] + sets("staff new club=2"),
              "national team"),
             ("a player job for a non-player", ["--create", "staff"] + sets(
                 "staff new second_name=X", "staff new born=1980-01-01", "staff new nation=0", "staff new club=1",
                 "staff new club_job=11", "non_player new current_ability=50", "non_player new potential_ability=60"),
-             "club_job"),
+             "a staff member's job is"),
             ("a name of 51 bytes", ["--create", "player", "--from", "0"] + sets("staff new second_name=" + "x" * 51),
-             "50"),
+             "at most 50 characters"),
             ("a letter windows-1252 does not have", ["--create", "player", "--from", "0"] +
              sets("staff new second_name=Ō"), "windows-1252"),
             ("a club name that the database holds", ["--create", "club", "--from", "0"] + sets("club new name=club 1"),
-             "club 1"),
-            ("a copy of a club with its own name", ["--create", "club", "--from", "0"], "name"),
-            ("a copy of a non-player as a player", ["--create", "player", "--from", "1"], "player"),
-            ("a row to copy past the table", ["--create", "player", "--from", "99"], "99"),
-            ("a division of another nation", sets("club 0 division=1"), "nation"),
+             "already"),
+            ("a copy of a club with its own name", ["--create", "club", "--from", "0"], "give the new club a name"),
+            ("a copy of a non-player as a player", ["--create", "player", "--from", "1"], "is a non-player"),
+            ("a row to copy past the table", ["--create", "player", "--from", "99"], "staff rows"),
+            ("a division of another nation", sets("club 0 division=1"), "a league of its own nation"),
             ("new with no --create", sets("staff new second_name=X"), "--create"),
+            ("a league with one club more", sets("club 1 division=0"), "holds 2 clubs after the changes and 1"),
+            ("a league with one club less", sets("club 0 division=none"), "holds 0 clubs after the changes and 1"),
+            ("a new club with no room in its league", ["--create", "club", "--from", "0"] +
+             sets("club new name=Copy United"), "holds 2 clubs after the changes and 1"),
+            ("a blank player with no position", ["--create", "player"] + sets(
+                "staff new second_name=X", "staff new born=1980-01-01", "staff new nation=0", "staff new club=none",
+                "player new current_ability=50", "player new potential_ability=60"), "needs a position"),
+            ("a copy of a club of this edit", ["--create", "club", "--from", "0"] +
+             sets("club new name=A", "club 0 division=none") + ["--create", "club", "--from", "2"] +
+             sets("club new name=B"), "a club of this edit"),
+            ("a copy of a person of this edit", ["--create", "player", "--from", "0", "--create", "player", "--from",
+                                                 "2"], "Copy a person of the database"),
+            ("a short name a club of the nation holds", ["--create", "club", "--from", "0"] +
+             sets("club new name=One", "club new short_name=Same") + ["--create", "club", "--from", "0"] +
+             sets("club new name=Two", "club new short_name=same"), "short name"),
+            ("a name in the player table", ["--create", "player", "--from", "0"] + sets("player new first_name=Bob"),
+             "fields of staff"),
     ):
         rc, o, e, out = create(*args)
         check("refused: " + name, rc in (1, 2) and words in e and not os.path.exists(out) and

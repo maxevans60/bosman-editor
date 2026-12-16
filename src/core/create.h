@@ -54,4 +54,13 @@ int create_check_written(const create_run *r, dataset *again, char *err, size_t 
 
 void create_free(create_run *r);
 
+/* The leagues (research 2026-10-18-league-sizes.md of the game repo): each division keeps the count of clubs of the
+ * database as read, and no club comes into the American Major League that the database does not hold there.
+ * create_leagues_read runs before any change, create_leagues_check after them. Each returns 0, or 1 with a message
+ * in err. */
+typedef struct create_leagues create_leagues;
+int create_leagues_read(dataset *d, create_leagues **out, char *err, size_t err_size);
+int create_leagues_check(dataset *d, const create_leagues *l, char *err, size_t err_size);
+void create_leagues_free(create_leagues *l);
+
 #endif
