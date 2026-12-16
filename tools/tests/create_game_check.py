@@ -31,7 +31,8 @@ Then:
       the save by name and date of birth, with his club and current ability; each new club by name, with its
       reputation and division. The trim of a new game (0x524d70) keeps a free agent only by a random draw, as for
       the free agents of the data
-    - the same new game with load_all_players = on: each new person, the free agents too, is in its save
+    - the same new game with load_all_players = on: each new person, the free agents too, is in its save, a free
+      agent with no club (a new game moves the current ability of people with no club, so it is not compared)
     - season: the same new game at RECOMP_TURBO=6 with RECOMP_CHECKS=1 to 1 July 2002: no box, no check line, and
       in its save each new club has a last division of the English league and a last place in it from 1 to 24 (the
       season change writes the final place of the season it played)
@@ -311,7 +312,11 @@ def main(argv):
                     g = got.get((name, born))
                     if not g:
                         missing.append((kind, name, born))
-                    elif g["current_ability"] != want["current_ability"] or g["club"] != want["club"]:
+                    # A new game moves the current ability of people with no club (in the game check's
+                    # load_all_players game, 1,291 of 1,444 English free agents of the 3.9.68 data, and 872 of its
+                    # 4,103 English players at clubs, 869 of them upwards): a free agent's ability is not compared.
+                    elif g["club"] != want["club"] or (want["club"] and
+                                                       g["current_ability"] != want["current_ability"]):
                         differ.append((kind, name, born, want, {c: g[c] for c in ("current_ability", "club")}))
             teams = {v["name"]: v for v in app.search(save, "team", ("name", "reputation", "division")).values()}
             club_wrong = [(c, w, teams.get(c)) for c, w in made.items() if not teams.get(c) or
@@ -325,8 +330,9 @@ def main(argv):
                 fail(f"{label}: {len(missing)} new people missing, {len(differ)} differ, clubs {club_wrong[:3]}; "
                      f"first {missing[:3]} {differ[:3]}")
             else:
-                note(f"ok    {label}: no box, and all {n} new people{' (the free agents too)' if want_free else ' at clubs'}"
-                     f" and all {len(made)} new clubs are in the save with their club, current ability and division")
+                who = " (the free agents too)" if want_free else " at clubs"
+                note(f"ok    {label}: no box, and all {n} new people{who} and all {len(made)} new clubs are in the "
+                     f"save with their club, current ability (at clubs) and division")
             return save
 
         save = people_in("new game", new, False)
