@@ -40,6 +40,8 @@ static const char USAGE[] =
     "       bosman-editor --schema <...> --save <file> --set <table> <row> <field>=<value>... [--out <file>]\n"
     "       bosman-editor --schema <...> --save <file> --move <player row> <club row>... [--out <file>]\n"
     "       bosman-editor --schema <...> --database <folder> --set <table> <row> <field>=<value>... [--out <folder>]\n"
+    "       bosman-editor --schema <...> --database <folder> --create player|staff|club [--from <row>]\n"
+    "                     [--set <table> new <field>=<value>]... [--out <folder>]\n"
     "       bosman-editor --schema <...> --save <file> | --database <folder> --set ... --move ... --check\n"
     "       bosman-editor --schema <...> --save <file> | --database <folder> --edit-fields player|staff|team <row>\n"
     "       bosman-editor --schema <...> --list-edits\n"
@@ -88,6 +90,19 @@ static const char USAGE[] =
     "  --out           the new file of --set and --move (default: \"<save> (edited).sav\" next to the save), or\n"
     "                  the new folder of an edited database (default: \"<database> (edited)\" in the game's\n"
     "                  Databases folder). It must not exist yet\n"
+    "  --create        with --database: a new player, staff member (a non-player) or club, from the blank form or,\n"
+    "                  with --from, a copy of a staff row (a person) or a club row. --set <table> new <field>=<value>\n"
+    "                  then names the new row: staff, player or non_player of a new person, club of a new club. A new\n"
+    "                  person takes first_name, second_name, common_name, born, nation, club (a club row, none for a\n"
+    "                  free agent, or new for the club of the last --create club) and club_job (a staff member: 1\n"
+    "                  chairman, 2 to 4 director, 5 manager, 6 or 7 assistant, 8 coach, 9 scout, 10 physio) and\n"
+    "                  date_joined, and every field of --list-edits. The blank form of a player needs born, nation,\n"
+    "                  club, current_ability and potential_ability. A new club takes name, short_name, nation,\n"
+    "                  division, last_division and stadium, and its blank form needs name, nation, division, stadium\n"
+    "                  and reputation. A person joins the first free place of his club's list; a club goes after the\n"
+    "                  last club, and the national teams move up one row. --set club <row> division=<club_comp row>\n"
+    "                  moves a club of the database to another league of its nation. Give --create again for each\n"
+    "                  new row\n"
     "  --list-edits    lists the fields that --set changes, with the values the game accepts\n"
     "  --check         with --set and --move: runs every check and prints the changes, and writes nothing\n"
     "  --check-database checks a whole database: the counts and the header of index.dat, each id that\n"
@@ -400,6 +415,9 @@ static char *g_settings;
 /* The changes of --set, freed by cli_main. */
 static edit_change *g_edits;
 static int g_edit_count;
+/* The creates of --create, freed by cli_main. */
+static edit_create *g_creates;
+static int g_create_count;
 /* The moves of --move, freed by cli_main. */
 static edit_move *g_moves;
 static int g_move_count;
@@ -413,7 +431,12 @@ int cli_main(int argc, char **argv) {
     g_edit_count = 0;
     g_moves = NULL;
     g_move_count = 0;
+    g_creates = NULL;
+    g_create_count = 0;
     int code = cli_run(argc, argv);
+    free(g_creates);
+    g_creates = NULL;
+    g_create_count = 0;
     free(g_moves);
     g_moves = NULL;
     g_move_count = 0;
@@ -449,10 +472,12 @@ static int cli_run(int argc, char **argv) {
     }
     g_edits = calloc((size_t)argc + 1, sizeof *g_edits);
     g_moves = calloc((size_t)argc + 1, sizeof *g_moves);
+    g_creates = calloc((size_t)argc + 1, sizeof *g_creates);
+    int last_club_create = 0;
     int list_edits = 0, check_only = 0;
     const char *check_db = NULL, *fix_db = NULL;
     const char *out_path = NULL;
-    if (!g_edits || !g_moves) {
+    if (!g_edits || !g_moves || !g_creates) {
         free(actions);
         free(q.where);
         return 1;
@@ -507,7 +532,19 @@ static int cli_run(int argc, char **argv) {
             edit_change *e = &g_edits[g_edit_count];
             char *end;
             errno = 0;
-            e->row = strtol(argv[i + 2], &end, 10);
+            int is_new = strcmp(argv[i + 2], "new") == 0;
+            if (is_new) {
+                if (!g_create_count) {
+                    free(actions);
+                    free(q.where);
+                    return usage("--set <table> new names the row of a --create: give --create before it.");
+                }
+                e->created = g_create_count;
+                e->row = 0;
+                end = "";
+            } else {
+                e->row = strtol(argv[i + 2], &end, 10);
+            }
             const char *eq = strchr(argv[i + 3], '=');
             if (*end || !argv[i + 2][0] || errno || e->row < 0 || !eq || eq == argv[i + 3]) {
                 free(actions);
@@ -528,8 +565,35 @@ static int cli_run(int argc, char **argv) {
             name[n] = 0;
             e->field = name;
             e->value = eq + 1;
+            if (strcmp(e->value, "new") == 0)
+                e->value_created = last_club_create;
             g_edit_count++;
             i += 3;
+        } else if (strcmp(a, "--create") == 0 && more >= 1) {
+            const char *k = argv[++i];
+            int kind = strcmp(k, "player") == 0 ? EDIT_CREATE_PLAYER : strcmp(k, "staff") == 0 ? EDIT_CREATE_STAFF
+                       : strcmp(k, "club") == 0 ? EDIT_CREATE_CLUB : 0;
+            if (!kind) {
+                free(actions);
+                free(q.where);
+                return usage("--create makes a player, staff or club.");
+            }
+            g_creates[g_create_count++] = (edit_create){kind, -1};
+            if (kind == EDIT_CREATE_CLUB)
+                last_club_create = g_create_count;
+        } else if (strcmp(a, "--from") == 0 && more >= 1) {
+            char *end;
+            errno = 0;
+            long row = strtol(argv[i + 1], &end, 10);
+            if (!g_create_count || g_creates[g_create_count - 1].from >= 0 || *end || !argv[i + 1][0] || errno ||
+                row < 0) {
+                free(actions);
+                free(q.where);
+                return usage("--from follows --create and gives the row to copy: a staff row for a person, a club "
+                             "row for a club, for example --create player --from 1297.");
+            }
+            g_creates[g_create_count - 1].from = row;
+            i++;
         } else if (strcmp(a, "--move") == 0 && more >= 2) {
             edit_move *m = &g_moves[g_move_count];
             char *end1, *end2;
@@ -646,7 +710,7 @@ static int cli_run(int argc, char **argv) {
         }
     }
     /* Edit mode: --set and --move with --save and nothing else that reads or writes. */
-    int editing = g_edit_count || g_move_count;
+    int editing = g_edit_count || g_move_count || g_create_count;
     /* The whole database check and fix: alone, with --schema, --format and (the fix) --out. */
     if (check_db || fix_db) {
         const char *bad = NULL;
@@ -681,6 +745,8 @@ static int cli_run(int argc, char **argv) {
             bad = "--check writes nothing, so it takes no --out.";
         else if (!list_edits && save_path && db_path)
             bad = "Give --save or --database, not both.";
+        else if (!list_edits && g_create_count && !db_path)
+            bad = "--create makes a new row in a database: give --database. A save cannot take a new row.";
         else if (!list_edits && db_path && g_move_count)
             bad = "--move moves a player in a save. A database cannot take a move yet: edit his club in the game, "
                   "or move him in a save of the new game.";
@@ -862,8 +928,12 @@ static int cli_run(int argc, char **argv) {
             edit_list_fields(stdout, &s);
         } else if (check_only) {
             char why[2048], *notes = NULL;
-            if (edit_check(&s, db_path ? db_path : save_path, db_path != NULL, g_edits, g_edit_count, g_moves,
-                           g_move_count, &notes, why, sizeof why)) {
+            int failed = g_create_count
+                             ? edit_database_create(&s, db_path, NULL, g_edits, g_edit_count, g_creates, g_create_count,
+                                                    1, NULL, &notes, NULL, 0, why, sizeof why)
+                             : edit_check(&s, db_path ? db_path : save_path, db_path != NULL, g_edits, g_edit_count,
+                                          g_moves, g_move_count, &notes, why, sizeof why);
+            if (failed) {
                 fprintf(stderr, "%s\nNothing was written: this was a check.\n", why);
                 code = 1;
             } else {
@@ -874,8 +944,8 @@ static int cli_run(int argc, char **argv) {
         } else {
             char written[4200], why[2048];
             if (db_path) {
-                if (edit_database(&s, db_path, out_path, g_edits, g_edit_count, stdout, written, sizeof written, why,
-                                  sizeof why)) {
+                if (edit_database_create(&s, db_path, out_path, g_edits, g_edit_count, g_creates, g_create_count, 0,
+                                         stdout, NULL, written, sizeof written, why, sizeof why)) {
                     fprintf(stderr, "%s\nNo folder was written.\n", why);
                     code = 1;
                 } else {

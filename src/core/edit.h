@@ -16,7 +16,19 @@ typedef struct {
     long row;
     const char *field;
     const char *value;
+    /* A database: not 0 when the row is a row that a --create makes, the created-th create (from 1); row is then
+     * not read. value_created not 0: the value "new" names the club that create made. */
+    int created;
+    int value_created;
 } edit_change;
+
+/* One --create in a database: a new player, staff member (a non-player) or club, from the blank form (from -1) or a
+ * copy of a row (a row of staff for a person, of club for a club). */
+enum { EDIT_CREATE_PLAYER = 1, EDIT_CREATE_STAFF = 2, EDIT_CREATE_CLUB = 3 };
+typedef struct {
+    int kind;
+    long from;
+} edit_create;
 
 /* One move: a player (a row of the staff table) to a club (a row of the club table). The move takes him out of every
  * squad and first team of a club that holds him, puts him in the first free place of the club's squad, and names the
@@ -44,6 +56,13 @@ int edit_save(const schema *s, const char *in_path, const char *out_path, const 
  * path. Returns 0, or 1 with a message for the player in err: then no folder is written. */
 int edit_database(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
                   int count, FILE *log, char *written, size_t written_size, char *err, size_t err_size);
+
+/* edit_database with creates: the rows of each create are made first, then the changes, which name a created row by
+ * edit_change.created. With check_only, every check runs and no folder is written: notes then gets the lines the
+ * write would print (the caller frees). */
+int edit_database_create(const schema *s, const char *in_folder, const char *out_folder, const edit_change *changes,
+                         int count, const edit_create *creates, int create_count, int check_only, FILE *log,
+                         char **notes, char *written, size_t written_size, char *err, size_t err_size);
 
 /* One file of a new database folder: its name and its bytes. */
 typedef struct {

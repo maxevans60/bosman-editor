@@ -562,6 +562,7 @@ int dataset_open_database(dataset *d, const schema *s, const char *folder, char 
             sp->offset = x->offset;
             sp->first_row = rows;
             sp->rows = count;
+            sp->read_rows = count;
             rows += count;
         }
         t->rows = rows;
@@ -582,6 +583,25 @@ done:
     if (result)
         dataset_close(d);
     return result;
+}
+
+long dataset_insert_rows(dataset *d, int table, int k, long count) {
+    dataset_table *t = &d->tables[table];
+    if (!t->record || k < 0 || k >= t->span_count || count <= 0)
+        return -1;
+    size_t size = (size_t)t->record->size;
+    long at = t->spans[k].first_row + t->spans[k].rows;
+    unsigned char *grown = realloc(t->data, (size_t)(t->rows + count) * size + 1);
+    if (!grown)
+        return -1;
+    memmove(grown + (size_t)(at + count) * size, grown + (size_t)at * size, (size_t)(t->rows - at) * size);
+    memset(grown + (size_t)at * size, 0, (size_t)count * size);
+    t->data = grown;
+    t->rows += count;
+    t->spans[k].rows += count;
+    for (int j = k + 1; j < t->span_count; j++)
+        t->spans[j].first_row += count;
+    return at;
 }
 
 void dataset_close(dataset *d) {
