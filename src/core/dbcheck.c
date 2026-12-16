@@ -30,6 +30,7 @@
 #include "dbcheck.h"
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -759,29 +760,80 @@ void dbcheck_report_free(dbcheck_report *r) {
 
 static const char *const KIND_NAMES[DBF_KINDS] = {"index", "index_count", "index_header", "link", "id", "name_nation"};
 
-void dbcheck_print(FILE *out, const dbcheck_report *r, int tsv) {
+/* A text that grows. ok is 0 once memory ran out. */
+typedef struct {
+    char *s;
+    size_t len, cap;
+    int ok;
+} text_buf;
+
+static void tb_add(text_buf *b, const char *fmt, ...) {
+    if (!b->ok)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    va_list again;
+    va_copy(again, ap);
+    int n = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    if (n < 0 || b->len + (size_t)n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 1024;
+        while (n >= 0 && b->len + (size_t)n + 1 > cap)
+            cap *= 2;
+        char *grown = n < 0 ? NULL : realloc(b->s, cap);
+        if (!grown) {
+            b->ok = 0;
+            va_end(again);
+            return;
+        }
+        b->s = grown;
+        b->cap = cap;
+    }
+    vsnprintf(b->s + b->len, b->cap - b->len, fmt, again);
+    va_end(again);
+    b->len += (size_t)n;
+}
+
+char *dbcheck_text(const dbcheck_report *r, int tsv) {
+    text_buf b = {NULL, 0, 0, 1};
     for (int i = 0; i < r->note_count; i++)
-        fprintf(out, tsv ? "note\t%s\n" : "Note: %s\n", r->notes[i]);
+        tb_add(&b, tsv ? "note\t%s\n" : "Note: %s\n", r->notes[i]);
     for (int i = 0; i < r->count; i++) {
         const dbcheck_fault *f = &r->faults[i];
         if (tsv) {
-            fprintf(out, "%s\t%s\t%ld\t%s\t%lld\t", KIND_NAMES[f->kind], f->table, f->row, f->field, f->value);
+            tb_add(&b, "%s\t%s\t%ld\t%s\t%lld\t", KIND_NAMES[f->kind], f->table, f->row, f->field, f->value);
             if (f->fixable)
-                fprintf(out, "%lld", f->fix);
+                tb_add(&b, "%lld", f->fix);
             else
-                fputc('-', out);
-            fprintf(out, "\t%s\n", f->text);
+                tb_add(&b, "-");
+            tb_add(&b, "\t%s\n", f->text);
         } else if (f->fixable) {
-            fprintf(out, "%s: %s The fix sets %lld.\n", KIND_NAMES[f->kind], f->text, f->fix);
+            tb_add(&b, "%s: %s The fix sets %lld.\n", KIND_NAMES[f->kind], f->text, f->fix);
         } else {
-            fprintf(out, "%s: %s Fix it by hand.\n", KIND_NAMES[f->kind], f->text);
+            tb_add(&b, "%s: %s Fix it by hand.\n", KIND_NAMES[f->kind], f->text);
         }
     }
     if (!r->count)
-        fprintf(out, "%sNo fault found.\n", tsv ? "# " : "");
+        tb_add(&b, "%sNo fault found.\n", tsv ? "# " : "");
     else
-        fprintf(out, "%s%d fault%s: %d that --fix-database mends, %d to fix by hand.\n", tsv ? "# " : "", r->count,
-                r->count == 1 ? "" : "s", r->fixable, r->count - r->fixable);
+        tb_add(&b, "%s%d fault%s: %d that --fix-database mends, %d to fix by hand.\n", tsv ? "# " : "", r->count,
+               r->count == 1 ? "" : "s", r->fixable, r->count - r->fixable);
+    if (!b.ok) {
+        free(b.s);
+        return NULL;
+    }
+    return b.s;
+}
+
+int dbcheck_print(FILE *out, const dbcheck_report *r, int tsv) {
+    char *t = dbcheck_text(r, tsv);
+    if (!t) {
+        fprintf(stderr, "Out of memory.\n");
+        return 1;
+    }
+    fputs(t, out);
+    free(t);
+    return 0;
 }
 
 /* ---- The fix ---- */

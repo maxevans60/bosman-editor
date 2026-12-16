@@ -937,8 +937,7 @@ static int cli_run(int argc, char **argv) {
                 fprintf(stderr, "%s\n", why);
                 code = 1;
             } else {
-                dbcheck_print(stdout, &r, format == DUMP_TSV);
-                code = r.count ? 3 : 0;
+                code = dbcheck_print(stdout, &r, format == DUMP_TSV) ? 1 : r.count ? 3 : 0;
                 dbcheck_report_free(&r);
             }
         } else {
@@ -960,9 +959,9 @@ static int cli_run(int argc, char **argv) {
                     printf("%sFixed database written to %s\n", hash, written);
                 if (r.count) {
                     printf("%s%s", hash, fixed == 2 ? "Faults to fix by hand:\n" : "Faults of the new folder, to fix by hand:\n");
-                    dbcheck_print(stdout, &r, format == DUMP_TSV);
+                    code = dbcheck_print(stdout, &r, format == DUMP_TSV);
                 }
-                code = r.count ? 3 : 0;
+                code = code ? 1 : r.count ? 3 : 0;
                 dbcheck_report_free(&r);
             }
         }
@@ -1089,7 +1088,7 @@ static int cli_run(int argc, char **argv) {
                 code = 1;
                 break;
             }
-            static const char *const KINDS[] = {"number", "rating", "date"};
+            static const char *const KINDS[] = {"number", "rating", "date", "text", "row"};
             printf("table\trow\tfield\tkind\tmin\tmax\tnone\tvalue\tlocked\trule\n");
             for (int k = 0; k < n; k++)
                 printf("%s\t%ld\t%s\t%s\t%lld\t%lld\t%d\t%s\t%s\t%s\n", fields[k].table, fields[k].row,

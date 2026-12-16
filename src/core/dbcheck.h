@@ -60,9 +60,13 @@ int dbcheck_files(const schema *s, edit_db_file *files, int file_count, const ch
  * mends none. */
 int dbcheck_added_fault(const dbcheck_report *before, const dbcheck_report *after, char *text, size_t text_size);
 
-/* Prints the report: one line for each fault and note, then a summary. tsv: kind, table, row, field, value, fix ("-"
- * for a fault to fix by hand) and the words, with tabs between them. */
-void dbcheck_print(FILE *out, const dbcheck_report *r, int tsv);
+/* The report as text: one line for each note and fault, then a summary. tsv: kind, table, row, field, value, fix ("-"
+ * for a fault to fix by hand) and the words, with tabs between them. Returns the text (the caller frees), or NULL when
+ * out of memory. The window shows these bytes, so its report is the command line's. */
+char *dbcheck_text(const dbcheck_report *r, int tsv);
+
+/* Prints the text of dbcheck_text. Returns 0, or 1 when out of memory (with a message on stderr). */
+int dbcheck_print(FILE *out, const dbcheck_report *r, int tsv);
 
 /* The fix: writes the database in_folder with each fault that the fix mends mended to a new folder (out_folder, or
  * "<name> (fixed)" where edit_database puts "<name> (edited)"), with a note of the fixes, bosman_fixed.txt. The

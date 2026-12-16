@@ -127,7 +127,7 @@ if(BOSMAN_UI)
         VERBATIM
         DEPENDS ${FONT_FILES} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
         COMMENT "Building the fonts into the program")
-    add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/scout_draw.cpp src/ui/edit_draw.cpp src/ui/file_dialog.cpp
+    add_executable(bosman-editor WIN32 src/ui/main.cpp src/ui/scout.cpp src/ui/scout_draw.cpp src/ui/edit_draw.cpp src/ui/db_screens.cpp src/ui/file_dialog.cpp
                    src/ui/tour.cpp src/ui/theme.cpp src/ui/labels.cpp src/ui/platform.cpp ${FONTS_C})
     target_link_libraries(bosman-editor PRIVATE bosman_core imgui)
     if(APPLE)
@@ -245,5 +245,10 @@ if(BOSMAN_UI AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME ui_edit COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/ui_edit_test.py
                  $<TARGET_FILE:bosman-editor> $<TARGET_FILE:bosman-editor-cli>
                  ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+        # The screens of the full editor's slice 7: the database check, create, delete and person names give the
+        # report, the notes and the folders of --check-database, --fix-database, --create, --delete and --set.
+        add_test(NAME ui_screens COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/ui_screens_test.py
+                 $<TARGET_FILE:bosman-editor> $<TARGET_FILE:bosman-editor-cli>
+                 ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json ${CMAKE_SOURCE_DIR}/tests/data/schema-v1-g8.json)
     endif()
 endif()

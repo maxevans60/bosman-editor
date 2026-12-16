@@ -94,24 +94,28 @@ size_t rle_encode(const unsigned char *data, size_t size, unsigned char *out);
 
 /* ---- For the window (src/ui/edit_draw.cpp): the same rules and checks as --set and --move ---- */
 
-enum { EDIT_NUMBER, EDIT_RATING, EDIT_DATE };
+enum { EDIT_NUMBER, EDIT_RATING, EDIT_DATE, EDIT_TEXT, EDIT_ROW };
 
 /* A field that Edit mode changes, of one row, with its rule and its value now. */
 typedef struct {
     char table[48]; /* as edit_change takes it */
     long row;
     char field[48];
-    int kind;           /* EDIT_NUMBER, EDIT_RATING (the rating the game shows) or EDIT_DATE (YYYY-MM-DD) */
-    long long min, max; /* a number or a rating: the values; a date: the most years after the start */
+    /* EDIT_NUMBER, EDIT_RATING (the rating the game shows), EDIT_DATE (YYYY-MM-DD), EDIT_TEXT (a person's name in a
+     * database, UTF-8, names.h) or EDIT_ROW (a row of the table target, a club's division in a database) */
+    int kind;
+    long long min, max; /* a number or a rating: the values; a date: the most years after the start; a row: 0 to the
+                           last row of target */
     int none;           /* "none" is a value too */
-    char value[64];     /* the value now, as --set takes it; "" for no date */
+    char target[48];    /* EDIT_ROW: the table of the row */
+    char value[160];    /* the value now, as --set takes it; "" for no date and no name */
     char rule[200];     /* the values the game accepts, in words */
     char locked[200];   /* not "": the field cannot change here, and why */
 } edit_field;
 
 /* The fields that Edit mode changes for a row of a search of kind (search.h): a player or a staff member (a row of
- * staff, with his player or non-player record and, in a save, his contract) or a team (a row of club, with its
- * finance in a save). Returns 0 with the fields in out (the caller frees), or 1 with a message in err. */
+ * staff, with his player or non-player record and, in a save, his contract; in a database, his three names) or a team
+ * (a row of club, with its finance in a save, its division in a database). Returns 0 with the fields in out (the caller frees), or 1 with a message in err. */
 int edit_fields(dataset *d, int kind, long row, edit_field **out, int *count, char *err, size_t err_size);
 
 /* Runs every check of edit_save (database 0, in_path a save) or edit_database (database 1, in_path a folder) on the
@@ -123,5 +127,9 @@ int edit_check(const schema *s, const char *in_path, int database, const edit_ch
 /* The new file (database 0) or folder (database 1) that edit_save or edit_database writes when given no out path, or
  * NULL with a message in err. The caller frees. */
 char *edit_default_out(const char *in_path, int database, char *err, size_t err_size);
+
+/* The new database folder "<name> (<word>)" (or "(<word> 2)" and on) that a write of the database in_path makes with no
+ * out path: "edited" for an edit, "fixed" for --fix-database. NULL with a message in err. The caller frees. */
+char *edit_default_folder(const char *in_path, const char *word, char *err, size_t err_size);
 
 #endif

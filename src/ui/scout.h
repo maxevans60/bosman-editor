@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Bosman Editor authors. GPL v3 or later (LICENSE).
 #pragma once
 
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -12,6 +13,8 @@
 
 extern "C" {
 #include "dataset.h"
+#include "dbcheck.h"
+#include "delete.h"
 #include "edit.h"
 #include "saved.h"
 #include "schema.h"
@@ -98,6 +101,55 @@ class ScoutApp {
         long staff = -1, club = -1;
         std::string who, to;
     };
+    // The screens of the database (db_screens.cpp, full editor slice 7): the whole database check and its fix, create,
+    // delete and person names. Each runs the core's own code (dbcheck, edit_database_create, delete_database, names
+    // through edit_database), so the window writes what --check-database, --fix-database, --create, --delete and
+    // --set write.
+    struct PendingCreate {
+        int kind = 0;   // EDIT_CREATE_PLAYER, EDIT_CREATE_STAFF or EDIT_CREATE_CLUB
+        long from = -1; // the row it copies, or -1 for the blank form
+        std::vector<std::pair<std::string, std::string>> fields; // "table.field" and value, in the order given
+        int club_create = 0; // staff.club "new": the created club it names (from 1)
+        std::string who, what;
+    };
+    struct PendingDelete {
+        int kind = 0; // DELETE_STAFF or DELETE_CLUB
+        long row = -1;
+        std::string who, what;
+    };
+    bool database_edit() const { return editing() && !opened_->d.is_save; }
+    // The create box: kind and the row it copies; edit: the place in creates_ of the create it changes, or -1.
+    void open_create(int kind, long from, int edit = -1);
+    // Sets a value of the create box (an empty value takes it out). Returns false with why when it does not fit.
+    bool create_set(const std::string &key, const std::string &value);
+    // The Create button of the box: the create into creates_. Returns false with the reason in create_error_.
+    bool create_done();
+    void draw_create_modal();
+    void draw_create_field(const char *label, const char *key, float w, const char *hint = nullptr);
+    // A box that shows a row of table and opens a list of its rows to choose from, with "none" (none_label) and the
+    // extra choices first. Returns true with the chosen value ("none", a row, or an extra's value) in chosen.
+    bool row_picker(const char *id, const char *table, const std::string &value, float w, std::string &chosen,
+                    const char *none_label = nullptr,
+                    const std::vector<std::pair<std::string, std::string>> &extra = {});
+    // The delete box for the row the drawer shows: runs every check of the delete, writes nothing.
+    void open_delete();
+    void delete_done();
+    void draw_delete_modal();
+    // The names box.
+    void open_names();
+    void draw_names_modal();
+    // The whole database check: runs it on the open database. The fix writes a new folder (target "" for the
+    // default name). Each returns true when it ran.
+    bool run_db_check();
+    bool fix_database(const std::string &target);
+    void draw_dbcheck_modal();
+    // A short name of each row of a table (dataset_label), kept while the file is open.
+    const std::vector<std::string> &row_labels(const char *table);
+    std::string row_name(const char *table, long row);
+    void drop_create(int k);
+    void draw_db_toolbar(float x, float y);
+    float db_toolbar_width() const;
+
     bool editing() const { return mode_ == 1 && opened_; }
     void load_form();
     void draw_edit_drawer();
@@ -113,7 +165,10 @@ class ScoutApp {
     void form_set(int i, const std::string &text);
     void add_move(long club);
     void drop_edits();
-    std::vector<edit_change> change_list() const;
+    // The changes as the core takes them: the fields of each create first (created from 1, in order), then the edits,
+    // as --create and --set give them on the command line. keep holds the texts the changes point to.
+    std::vector<edit_change> change_list(std::deque<std::string> &keep) const;
+    std::vector<edit_create> create_list() const;
     std::vector<edit_move> move_list() const;
     // Runs every check of the write: true when the changes pass, with the lines of the write in check_notes_.
     bool check_edits();
@@ -255,7 +310,12 @@ class ScoutApp {
     bool leave_open_ = false, quit_now_ = false;
     void draw_leave_modal();
     void close_file();
-    bool pending() const { return !edits_.empty() || !moves_.empty() || !typed_.empty(); }
+    bool pending() const {
+        return !edits_.empty() || !moves_.empty() || !typed_.empty() || !creates_.empty() || !deletes_.empty();
+    }
+    size_t change_count() const {
+        return edits_.size() + moves_.size() + typed_.size() + creates_.size() + deletes_.size();
+    }
     int edit_tab_ = 0;
     bool move_open_ = false;
     char move_find_[128] = "";
@@ -265,4 +325,36 @@ class ScoutApp {
     bool checked_ok_ = false;
     int edit_generation_ = 0; // rises with each change of edits_ or moves_; a check is for one generation
     int checked_generation_ = -1;
+
+    // The screens of the database
+    std::vector<PendingCreate> creates_;
+    std::vector<PendingDelete> deletes_;
+    std::map<std::string, std::vector<std::string>> row_labels_;
+    bool create_open_ = false;
+    int create_kind_ = 1, create_edit_ = -1;
+    long create_from_ = -1;
+    std::vector<std::pair<std::string, std::string>> create_vals_;
+    std::string create_error_;
+    int create_club_ = 0;          // staff.club "new" in the box: the created club (from 1)
+    std::string picker_key_;       // the field whose row picker is open
+    char picker_find_[128] = "";
+    bool delete_open_ = false;
+    PendingDelete delete_req_;
+    std::string delete_notes_, delete_error_;
+    bool names_open_ = false;
+    char names_buf_[3][160] = {};
+    bool dbcheck_open_ = false, dbcheck_ran_ = false;
+    std::string dbcheck_text_, dbcheck_error_;
+    struct Fault {
+        bool fixable;
+        std::string text;
+    };
+    std::vector<Fault> dbcheck_faults_;
+    std::vector<std::string> dbcheck_notes_;
+    int dbcheck_fixable_ = 0;
+    char fix_target_[2048] = "";
+    std::string fixed_, fix_error_, fix_lines_;
+    int fix_left_ = 0;
+    bool fix_nothing_ = false;
+    double dbcheck_at_ = 0.0; // when the check ran: the counts count up from it once
 };
