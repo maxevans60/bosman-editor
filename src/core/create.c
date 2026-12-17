@@ -332,12 +332,13 @@ int create_begin(dataset *d, const edit_create *creates, int count, create_run *
                          player ? "player" : "non-player (a staff row with a non_player row and no player row)");
                 return 1;
             }
-            src_role = player ? pl : np;
-            if (src_role >= d->tables[player ? players : others].rows) {
-                snprintf(err, err_size, "--create %s --from %ld: his %s row %ld is past the table.",
-                         KIND_NAME[c->kind], c->from, player ? "player" : "non_player", (long)src_role);
+            int64_t role_row = player ? pl : np;
+            if (role_row >= d->tables[player ? players : others].rows) {
+                snprintf(err, err_size, "--create %s --from %ld: his %s row %lld is past the table.",
+                         KIND_NAME[c->kind], c->from, player ? "player" : "non_player", (long long)role_row);
                 return 1;
             }
+            src_role = (long)role_row; /* 0 <= role_row < the table's rows, a long */
         }
         if (d->tables[staff].span_count < 1 || d->tables[player ? players : others].span_count < 1) {
             snprintf(err, err_size, "--create %s: the database's index.dat gives the %s table no place in a file "
@@ -1188,7 +1189,7 @@ int create_leagues_check(dataset *d, const create_leagues *l, char *err, size_t 
                 continue;
             char name[160] = "";
             if (nf && x < l->comps)
-                text_to_utf8(row_at(d, comps, x) + nf->offset, (size_t)nf->size, name, sizeof name, 0);
+                text_to_utf8(row_at(d, comps, (long)x) + nf->offset, (size_t)nf->size, name, sizeof name, 0);
             snprintf(err, err_size, "club %ld %s: no club of the database plays in club_comp %lld (%s), so it is no "
                      "league (a cup or a league the database does not use).", q, k ? "last_division" : "division",
                      (long long)x, name);

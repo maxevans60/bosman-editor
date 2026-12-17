@@ -441,6 +441,8 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
             a.delete_done();
         a.close_popups_ = true;
         o << "deletes " << a.deletes_.size() << "\n";
+        if (!a.deletes_.empty())
+            o << "dchange " << a.deletes_.back().who << ": " << a.deletes_.back().what << "\n";
     } else if (cmd == "namesbox") {
         a.open_names();
     } else if (cmd == "nset") {

@@ -494,16 +494,17 @@ static void build_tables(check *c) {
     }
 }
 
+/* The record of a row, for 0 <= row < v->rows of a readable table that has rows. The spans follow each other from
+ * row 0 and together hold v->rows rows, so the row is in the first span that ends past it, and the last span holds
+ * every row the earlier spans do not. */
 static const unsigned char *row_at(const check *c, const table_view *v, long row, int *file_no, size_t *at) {
-    for (int k = 0; k < v->span_count; k++) {
-        const struct span *sp = &v->spans[k];
-        if (row >= sp->first && row < sp->first + sp->rows) {
-            *file_no = sp->file_no;
-            *at = sp->offset + (size_t)(row - sp->first) * (size_t)v->record->size;
-            return c->files[sp->file_no].data + *at;
-        }
-    }
-    return NULL;
+    int k = 0;
+    while (k < v->span_count - 1 && row >= v->spans[k].first + v->spans[k].rows)
+        k++;
+    const struct span *sp = &v->spans[k];
+    *file_no = sp->file_no;
+    *at = sp->offset + (size_t)(row - sp->first) * (size_t)v->record->size;
+    return c->files[sp->file_no].data + *at;
 }
 
 /* Every link of every readable table, the own ids, and a note on the name counts. */

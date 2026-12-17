@@ -267,6 +267,11 @@ def delete_tests(app, cli, sc, work):
     check("the Delete box lists what the delete takes, as --delete --check does",
           rc2 == 0 and first == cli_lines(out), (first, out, err))
     check("each Delete puts the row in the changes", "deletes 2" in lines, lines)
+    changes = lines_of(lines, "dchange")
+    check("the Changes list says what a delete takes in words, with no row numbers or table names",
+          len(changes) == 2 and changes[0].endswith(": Deleted, with his player details")
+          and changes[1].split(": ", 1)[1].startswith("Deleted: ")
+          and not any(w in c for c in changes for w in (" row ", "staff_history", "non_player")), changes)
     rc2, out, err = run(cli, "--schema", schema_path, "--database", db, "--delete", "staff", "0", "--delete", "club",
                         "3", "--check")
     check("the window's check before the write equals --check line for line",
