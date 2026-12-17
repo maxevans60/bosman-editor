@@ -56,7 +56,7 @@ if [ -n "${TEST_WINDOWS:-}" ]; then
         /src/tests/data/schema-0.8.4.json
     timeout 900 python3 -I /src/tests/database_check_test.py /work/win-cli /src/tests/data/schema-0.8.4.json
     timeout 900 python3 -I /src/tests/names_test.py /work/win-cli /src/tests/data/schema-0.8.4.json
-    timeout 900 python3 -I /src/tests/create_test.py /work/win-cli /src/tests/data/schema-0.8.4.json
+    timeout 900 python3 -I /src/tests/create_test.py /work/win-cli /src/tests/data/schema-v1-g8.json
     timeout 900 python3 -I /src/tests/delete_test.py /work/win-cli /src/tests/data/schema-v1-g8.json \
         /src/tests/data/schema-0.8.4.json
     BOSMAN_TEST_SYSTEM=windows timeout 900 python3 -I /src/tests/saved_test.py /work/win-cli /src/tests/data/schema-v1.json
