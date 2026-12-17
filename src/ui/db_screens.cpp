@@ -1051,7 +1051,9 @@ void ScoutApp::draw_create_modal() {
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine(0, 8);
-    if (button(ICON_PLUS, go.c_str(), true, true)) {
+    char old_game[8]; // the refusal itself is create_error_ (create_rows_ok)
+    bool game_ok = !opened_ || schema_rows_ok(&opened_->s, "Create", old_game, sizeof old_game);
+    if (button(ICON_PLUS, go.c_str(), game_ok, true)) {
         if (create_done()) {
             sound(OK);
             ImGui::CloseCurrentPopup();

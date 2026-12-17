@@ -81,6 +81,8 @@ def main(argv):
     shutil.copytree(data, planted)
     import json
     sc = json.load(open(schema))
+    old_schema = os.path.join(tour, "schema-before-0.8.10.json")
+    json.dump({k: v for k, v in sc.items() if k != "needed_names"}, open(old_schema, "w"))
     d = dct.Db(sc, planted)
     d.set("club", 0, "manager", 999999)
     d.set("staff", 5, "club", 99999)
@@ -192,6 +194,18 @@ def main(argv):
         "check",
         "writebox",
         shot("52-names-write-box"),
+        "close",
+        # A game before 0.8.10 (its schema has no needed_names): create and delete are refused.
+        f"open {w(old_schema)} database {w(db)}",
+        "mode edit",
+        "create player",
+        shot("53-create-old-game"),
+        "close",
+        "kind team",
+        "find Grimsby Town",
+        "select first",
+        "delete",
+        shot("54-delete-old-game"),
     ]
     script = os.path.join(tour, "script.txt")
     with open(script, "w", encoding="utf-8") as f:
@@ -214,7 +228,7 @@ def main(argv):
             print(png)
     # The two database copies are about 800 MB: keep the pictures and the script output only.
     shutil.rmtree(os.path.join(tour, "Databases"), ignore_errors=True)
-    return 0 if r.returncode == 0 and len(bmps) == 13 and not bad and lines[-1:] == ["end"] else 1
+    return 0 if r.returncode == 0 and len(bmps) == 15 and not bad and lines[-1:] == ["end"] else 1
 
 
 if __name__ == "__main__":
