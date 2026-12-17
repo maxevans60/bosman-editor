@@ -19,7 +19,7 @@
 #   --publish     tag v<version>, push the tag and upload the release, as a pre-release below 1.0.0. It needs
 #                 Max's yes, a checkout at origin/main, and the game release that first ships schema.json
 #                 (BOSMAN_FIRST_GAME_RELEASE in src/core/version.h) published: before it, no player has a game
-#                 this app reads.
+#                 this app reads. Also the game release that delete and create need (BOSMAN_ROWS_GAME_RELEASE).
 #   --publish-built  upload the downloads that a dry run built and checked, with no second build or notarisation
 #                 (Max, 10 December). The dry run writes the commit it built from to BUILT_FROM in its folder. The
 #                 option refuses unless: the checkout is main and equals origin/main; BUILT_FROM and HEAD differ
@@ -72,6 +72,7 @@ TAG="v$VERSION"
 grep -q "#define BOSMAN_VERSION \"$VERSION\"" "$REPO/src/core/version.h" ||
     { echo "make_release.sh: src/core/version.h does not hold version $VERSION of CMakeLists.txt." >&2; exit 2; }
 FIRST_GAME="$(sed -n 's/^#define BOSMAN_FIRST_GAME_RELEASE "\(.*\)"/\1/p' "$REPO/src/core/version.h")"
+ROWS_GAME="$(sed -n 's/^#define BOSMAN_ROWS_GAME_RELEASE "\(.*\)"/\1/p' "$REPO/src/core/version.h")"
 NOTES="$(awk -v v="## $VERSION" 'index($0, v) == 1 { on = 1; next } /^## / && on { exit } on' "$REPO/CHANGELOG.md")"
 [ -n "$NOTES" ] || { echo "make_release.sh: CHANGELOG.md has no section for $VERSION." >&2; exit 2; }
 if [ -n "$(git -C "$REPO" status --porcelain)" ]; then
@@ -99,6 +100,12 @@ github_checks() {
     # Before the game release that first ships schema.json is out, no player has a game this app reads.
     [ "$(gh release view "v$FIRST_GAME" --repo "$GAME_REPO" --json isDraft -q .isDraft 2>/dev/null)" = false ] ||
         { echo "make_release.sh: game release $FIRST_GAME is not published on $GAME_REPO yet. Publish it first." >&2; exit 2; }
+    # Delete and create need the game release that lists needed_names (BOSMAN_ROWS_GAME_RELEASE): the app ships with it
+    # or after it, so that players can update the game when the app refuses them.
+    if [ -n "$ROWS_GAME" ]; then
+        [ "$(gh release view "v$ROWS_GAME" --repo "$GAME_REPO" --json isDraft -q .isDraft 2>/dev/null)" = false ] ||
+            { echo "make_release.sh: game release $ROWS_GAME, which delete and create need, is not published on $GAME_REPO yet. Publish it first." >&2; exit 2; }
+    fi
     if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
         echo "make_release.sh: $TAG exists already on $GH_REPO." >&2; exit 2
     fi
