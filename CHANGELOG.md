@@ -1,10 +1,25 @@
 # Changes
 
-## Unreleased
+## 0.3.0
 
-- `--check-database <folder>` checks a whole database and lists every fault: `index.dat` counts past the end of their file, the index header, links that point past the end of their table, row ids that are not their row in tables that records link to, and name nations past the end of the nation table. It changes nothing.
-- `--fix-database <folder>` writes a copy of the database to a new folder with the `index.dat` counts and the links that point to nothing mended, and lists the faults left to fix by hand. The database you give stays as it is.
+This release adds the whole database check, delete, create and person names, and a new look for the window. Delete and create need Bosman Edition 0.8.10 or later, and this release comes out with that game release or after it. With an older game the app refuses them and names the game release they need. The other features work with Bosman Edition 0.8.4 or later.
+
+- Check database, in the window and as `--check-database <folder>`, reads every file of a database and lists every fault it finds: `index.dat` counts past the end of their file, the index header, links that point past the end of their table, row ids that are not their row in tables that records link to, and name nations past the end of the nation table. It changes nothing.
+- The fix, in the same box and as `--fix-database <folder>`, writes a copy of the database to a new folder with the `index.dat` counts and the links that point to nothing mended, and lists the faults left to fix by hand. The database you give stays as it is.
 - The check reads the Update Team databases, which keep `staff.dat` in the form the game keeps in memory.
+- Delete, with the bin on the details panel and as `--delete staff|club <row>`, takes a person or a club out of a database. A person goes with his player or non-player row and his career history. Every link to a deleted row becomes no record, so the people of a deleted club have no club. The app checks the whole database before the write and writes nothing if the result has a fault the database did not have.
+- The app refuses to delete a club, nation or competition that the game finds by its name when it loads a database, for example Southampton. It also refuses national teams.
+- Create, with the Create button and as `--create player|staff|club`, adds a player, a staff member or a club, from a blank form or as a copy of a row. A new person gets a contract at a club, or is a free agent. A new club goes into a division, and each division keeps its count of clubs, so move a club of the division out first. The American Major League takes no new club.
+- Names, with the pencil on the details panel and as `--set staff <row> first_name=...` (also `second_name` and `common_name`), changes the names of a person in a database. Names live in shared name rows: the person takes the row of his nation that holds the name, or the app adds a row. Others with the old name keep it. The app refuses a name of more than 50 bytes or with a character the game cannot hold.
+- The window has a new look, Club colour: the details panel takes the colour of the club, with new fonts, rounded corners, motion and click sounds. The Sound switch in the top bar turns the sounds off. Motion and sound stop when the system asks for reduced motion.
+
+Downloads:
+
+- Mac: `Bosman-Editor-0.3.0-mac.dmg`, for macOS 11 and later, Apple silicon and Intel. Signed and notarised by Apple.
+- Windows: `Bosman-Editor-0.3.0-windows-x64.zip`, for 64-bit Windows 10 and later. Unzip it and start `bosman-editor.exe`. It is not signed yet, so Windows SmartScreen may ask: click More info, then Run anyway.
+- Linux: `Bosman-Editor-0.3.0-x86_64.AppImage`, for x86-64 systems with glibc 2.35 or later. Make it executable and start it.
+
+`SHA256SUMS` holds the checksum of each file.
 
 ## 0.2.0
 

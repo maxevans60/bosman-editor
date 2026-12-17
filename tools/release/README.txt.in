@@ -1,4 +1,4 @@
-Bosman Editor @VERSION@ (Edit beta)
+Bosman Editor @VERSION@
 
 Bosman Editor searches the players, staff and clubs of a CM 01/02 Bosman Edition save or database, and edits
 them. Edit mode writes a new save or a new database folder. It never changes the save or database you open.
@@ -14,6 +14,11 @@ To open a save:
 3. Choose a saved game (.sav) and click Open.
 
 To edit, open a save of Bosman Edition 0.8.4 or later and click Edit in the top bar.
+
+With a database open in Edit mode, Check database lists the faults of the database and can write a fixed copy.
+Create adds a player, a staff member or a club, and the bin on the details panel deletes a person or a club. The
+pencil changes a person's names. Delete and create need Bosman Edition 0.8.10 or later. With an older game the app
+refuses them and says which game release they need.
 
 bosman-editor-cli runs the same searches and edits from a command prompt. Give it --help for its options.
 

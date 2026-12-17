@@ -7,7 +7,7 @@ It has two modes:
 - Scout mode searches the players, staff and clubs of a save or a database. It only reads.
 - Edit mode changes a save or a database and writes the result to a new file or folder. Your original save stays as it is.
 
-Version 0.2.0 is the Edit beta: it has both modes, in a window and on the command line. Edit mode needs Bosman Edition 0.8.4 or later.
+Version 0.3.0 adds the whole database check, delete, create and person names to Edit mode. Edit mode needs Bosman Edition 0.8.4 or later. Delete and create need Bosman Edition 0.8.10 or later: with an older game the app refuses them and says which game release they need.
 
 ## Which game releases it supports
 
@@ -17,7 +17,7 @@ Each game release from 0.8.3 puts a file called `schema.json` in its game folder
 
 Releases before 0.8.3 have no `schema.json`. If you point the app at such a game, it tells you to update the game. A save does not record which game release wrote it, so open each save with the `schema.json` of the game you play it with.
 
-The app also holds the `schema.json` of release 0.8.4, byte for byte. It uses that file only when you choose no game, for example when it finds no game on this computer, and it says so in the window. A game's own `schema.json` always comes first.
+The app also holds the `schema.json` of release 0.8.4, byte for byte. It uses that file only when you choose no game, for example when it finds no game on this computer, and it says so in the window. A game's own `schema.json` always comes first. Delete and create need the `schema.json` of game 0.8.10 or later, so they need the game itself.
 
 A later game release can change the schema version. If the app does not know that version, it refuses the file and sends you to the [releases page](https://github.com/maxevans60/bosman-editor/releases) for a later Bosman Editor. When the schema file names the first app version that reads it, the message names that version too.
 
@@ -133,6 +133,10 @@ From game release 0.8.4, each save holds the schema version of the game that wro
 5. To move a player, click Move to another club on his Contract tab, find the club by name and click it. Keep him here takes the move back.
 6. Click Check to run every check. The status bar says whether the changes pass, or which change is refused and why. Check writes nothing.
 7. Click Write new save (Write new database for a database). The box shows the name of the new file, which you can change, and the checks. Click Write. The box then shows where the new file is, and Open the new save opens it.
+
+With a database open, the toolbar also has Check database and Create, and the coloured band of the details panel has Copy, Names (a person) and Delete. The sections below say what each does.
+
+The details panel takes the colour of the club. The Sound switch in the top bar turns the click sounds off, and the app keeps that choice. Motion and sound stop when the system asks for reduced motion.
 
 The window uses the same code as the command line below, with the same ranges and checks. It refuses what the command line refuses, with the same words, and writes the same bytes for the same changes. A refused change writes nothing. The Changes list takes back one change with its x, or all of them with the bin. Opening another file drops the changes that are not written.
 
@@ -262,6 +266,75 @@ The original 3.9.68 data has 329 faults of its own: non-player records whose fir
 The Update Team databases keep `staff.dat` in the form that the game keeps in memory (format 2, with the preferences as table id 22), which the schema of game 0.8.4 does not describe. The check reads them in that form and says so in a note. The other commands of the app do not read these databases yet.
 
 The fixed folder holds a copy of each `.dat` file of the database, with the fixes, and `bosman_fixed.txt`, which lists them. The app checks the new folder before it gives it its name: it must have no fault left that the fix mends.
+
+## Delete people and clubs
+
+Delete takes a person or a club out of a database. In the window, open the database in Edit mode, click the row and click the bin on the details panel. The box lists what the delete takes, or says why the app refuses it. Click Delete: the delete goes into the Changes list, and Write new database writes it with the other changes.
+
+```
+bosman-editor --schema <game> --database "<Databases>/May 2026" --delete staff 1234 --delete club 4608
+bosman-editor --schema <game> --database "<Databases>/May 2026" --delete club 4608 --check
+```
+
+| Option | What it does |
+|---|---|
+| `--delete staff <row>` | Deletes a person: his staff row, his player or non-player row and his career history rows |
+| `--delete club <row>` | Deletes a club. Its people stay in the database with no club |
+| `--out <folder>` | The new folder. It must not exist yet. Without it, the folder is named as for `--set` |
+| `--check` | Runs every check and lists what the delete takes. It writes nothing |
+
+Give `--delete` again for each row. The rows are those of the database you give. A delete and a `--create` do not go in one run: write one, then the other on the new folder.
+
+What it does:
+
+- Every row after a deleted row moves up one, and every link to it in every file moves with it. A link to a deleted row becomes -1, no record, so the people of a deleted club have no club.
+- Each name of the deleted person loses one from the count of its name row. The name rows stay.
+- The app runs the whole database check before the write, and writes nothing if the new folder would have a fault that the database did not have.
+- It refuses national teams and the manager rows of the index header.
+- The game finds some clubs, nations and competitions by their name when it loads a database. If no other row has that name, the load stops with an error box. The app reads the list of these names from the game's `schema.json` and refuses such a delete, for example of Southampton. Grimsby Town deletes.
+
+Delete needs Bosman Edition 0.8.10 or later, because older games do not list these names in `schema.json`. With an older game the app refuses every delete and says which game release it needs.
+
+## Create people and clubs
+
+Create adds a player, a staff member or a club to a database, from a blank form or as a copy of a row. In the window, click Create in the toolbar and choose what to create, or click the plus on the details panel of a person or club. Fill in the box and click Create. The new row goes into the Changes list, and Write new database writes it.
+
+```
+bosman-editor --schema <game> --database "<Databases>/May 2026" --create player --set staff new first_name=Cesc --set staff new second_name=Fàbregas --set staff new born=1987-05-04 --set staff new nation=<nation row> --set staff new club=<club row> --set player new current_ability=112 --set player new potential_ability=178
+bosman-editor --schema <game> --database "<Databases>/May 2026" --create club --from 4608 --set club new name="Bosman Town" --set club new short_name="Bosman Town"
+```
+
+| Option | What it does |
+|---|---|
+| `--create player`, `--create staff`, `--create club` | A new player, staff member (a non-player) or club |
+| `--from <row>` | A copy of a staff row (a person) or a club row. Fields you do not give keep the values of the copy |
+| `--set staff new <field>=<value>` | A value of the new row. For a person: `staff`, `player` or `non_player`. For a club: `club` |
+| `--out <folder>`, `--check` | As for `--set` |
+
+A new person takes `first_name`, `second_name`, `common_name`, `born`, `nation`, `club`, `club_job` and `date_joined`, and every field of `--list-edits`. `club` is a club row, `none` for a free agent, or `new` for the club of the last `--create club`. The blank form of a player needs `born`, `nation`, `club`, `current_ability` and `potential_ability`. A new club takes `name`, `short_name`, `nation`, `division`, `last_division` and `stadium`, and its blank form needs `name`, `nation`, `division`, `stadium` and `reputation`. Give `--create` again for each new row.
+
+What it does:
+
+- A new person joins the first free place of his club's list. Without `date_joined` and `contract_end`, he joins on 1 July of the first season and his contract ends on 30 June two years after the database's year. A staff member at a club needs a `club_job`. His names go into the name tables as for Person names below.
+- A new club goes after the last club, and the national teams move up one row. Each division keeps its count of clubs, so first move a club of the division to another league with `--set club <row> division=<club_comp row>` (in the window, the Division field on the club's Club tab). The American Major League takes no new club.
+- The app runs the whole database check before the write, as for delete.
+
+Create needs Bosman Edition 0.8.10 or later. An older game can keep old club names in its language files when a database has clubs both added and deleted. With an older game the app refuses every create and says which game release it needs.
+
+## Person names
+
+`--set staff <row> first_name=<name>`, `second_name=<name>` and `common_name=<name>` change the names of a person in a database. In the window, click the pencil on the details panel of a person, type the names and click Save names.
+
+```
+bosman-editor --schema <game> --database "<Databases>/May 2026" --set staff 32699 second_name=Solskjær --set staff 32699 common_name="Ole Gunnar"
+```
+
+The names of a database live in shared name rows, one table each for first, second and common names. Each row has a nation and a count. What the app does:
+
+- If the person's nation has a row with the new name, he takes that row. Otherwise the app adds a row with his nation, after the last row of that nation, and every later row moves up with each link to it.
+- Others with the old name keep it. The count of the old row goes down by one and the count of the new row goes up by one. The game uses the count only as the weight of its random picks of names for new people.
+- An empty first or common name clears it. With no common name, the game shows the first and second name.
+- A name takes at most 50 bytes, in characters the game can hold (windows-1252), with no space at either end. The app refuses another name. Names change in a database only, not in a save.
 
 ## Search
 
