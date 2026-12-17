@@ -1099,27 +1099,8 @@ void ScoutApp::delete_done() {
     if (delete_req_.row < 0 || !delete_error_.empty())
         return;
     PendingDelete d = delete_req_;
-    // The first note line is that of the command line: "delete staff <row> (<name>), with player row <n> and <h>
-    // staff_history rows" or "delete club <row> (<name>): <text>". The Changes list says it in words, with no rows.
     std::string first = delete_notes_.substr(0, delete_notes_.find('\n'));
-    size_t colon = first.find("): ");
-    if (d.kind == DELETE_CLUB) {
-        d.what = colon != std::string::npos ? "Deleted: " + first.substr(colon + 3) : std::string("Deleted");
-    } else {
-        std::string with = first.find(", with player row ") != std::string::npos       ? "his player details"
-                           : first.find(", with non_player row ") != std::string::npos ? "his staff details"
-                                                                                       : "";
-        long histories = 0;
-        size_t and_at = first.rfind(" and ");
-        if (and_at != std::string::npos)
-            histories = std::strtol(first.c_str() + and_at + 5, nullptr, 10);
-        std::string hist = histories == 0   ? ""
-                           : histories == 1 ? "1 career history row"
-                                            : std::to_string(histories) + " career history rows";
-        d.what = "Deleted";
-        if (!with.empty() || !hist.empty())
-            d.what += ", with " + with + (!with.empty() && !hist.empty() ? " and " : "") + hist;
-    }
+    d.what = delete_change_text(d.kind == DELETE_CLUB, first);
     deletes_.push_back(d);
     edit_generation_++;
 }

@@ -144,6 +144,23 @@ int main() {
        "record wage tip points to the contract");
     is(column_tip("contract.release_clause") != nullptr && column_tip("loan.club") != nullptr, true, "path tips");
 
+    // The Changes list text of a delete (slice 8): words only, for each form of the --delete note line.
+    same(delete_change_text(false, "delete staff 32699 (Thierry Henry), with player row 27665 and 9 staff_history rows"),
+         "Deleted, with his player details and 9 career history rows", "delete player, 9 histories");
+    same(delete_change_text(false, "delete staff 5 (Arsène Wenger), with non_player row 12 and 1 staff_history row"),
+         "Deleted, with his staff details and 1 career history row", "delete non-player, 1 history");
+    same(delete_change_text(false, "delete staff 0 (A), with player row 0 and 0 staff_history rows"),
+         "Deleted, with his player details", "delete player, no history");
+    same(delete_change_text(false, "delete staff 7 (no name), and 2 staff_history rows"),
+         "Deleted, with 2 career history rows", "delete with no role row");
+    same(delete_change_text(false, "delete staff 7 (no name), and 0 staff_history rows"), "Deleted", "delete bare");
+    same(delete_change_text(false, "delete staff 8 (Smith and Jones), with player row 3 and 2 staff_history rows"),
+         "Deleted, with his player details and 2 career history rows", "a name holding \" and \"");
+    same(delete_change_text(false, "delete staff 9 (X, with player row 4), and 0 staff_history rows"), "Deleted",
+         "a name holding \", with player row\" and no role row");
+    same(delete_change_text(true, "delete club 10 (Grimsby Town): 53 people at the club now have no club"),
+         "Deleted: 53 people at the club now have no club", "delete club");
+
     std::printf("%d of %d checks pass\n", checks - failed, checks);
     return failed ? 1 : 0;
 }

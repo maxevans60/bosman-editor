@@ -38,3 +38,8 @@ std::string money_text(double pounds);
 std::string date_text(const std::string &iso);
 // Value and wage: money columns.
 bool is_money(const char *name);
+// The Changes list text of a delete, from the first note line of --delete --check (delete.c): for a person
+// "delete staff <row> (<name>), with player row <n> and <h> staff_history rows" (or "with non_player row <n>", or
+// "(<name>), and <h> ...") gives "Deleted, with his player details and 2 career history rows"; for a club
+// "delete club <row> (<name>): <text>" gives "Deleted: <text>". Words only, no rows and no table names.
+std::string delete_change_text(bool club, const std::string &line);

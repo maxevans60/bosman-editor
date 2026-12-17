@@ -385,3 +385,40 @@ std::string date_text(const std::string &iso) {
     std::snprintf(out, sizeof out, "%d %s %d", d, MONTHS[m - 1], y);
     return out;
 }
+
+// True when text is "<word> row <digits>" with nothing after the digits.
+static bool role_row(const std::string &text, const char *word) {
+    std::string head = std::string(word) + " row ";
+    if (text.compare(0, head.size(), head) != 0 || text.size() == head.size())
+        return false;
+    for (size_t i = head.size(); i < text.size(); i++)
+        if (text[i] < '0' || text[i] > '9')
+            return false;
+    return true;
+}
+
+std::string delete_change_text(bool club, const std::string &line) {
+    if (club) {
+        size_t colon = line.find("): ");
+        return colon != std::string::npos ? "Deleted: " + line.substr(colon + 3) : std::string("Deleted");
+    }
+    // The line ends with " and <h> staff_history row(s)", after the name, so the last " and " is that one. Before it
+    // comes ", with player row <n>", ", with non_player row <n>" or "," alone.
+    size_t and_at = line.rfind(" and ");
+    if (and_at == std::string::npos)
+        return "Deleted";
+    long histories = std::strtol(line.c_str() + and_at + 5, nullptr, 10);
+    std::string before = line.substr(0, and_at), with;
+    size_t with_at = before.rfind(", with ");
+    if (with_at != std::string::npos) {
+        std::string role = before.substr(with_at + 7);
+        with = role_row(role, "player") ? "his player details" : role_row(role, "non_player") ? "his staff details" : "";
+    }
+    std::string hist = histories <= 0   ? ""
+                       : histories == 1 ? "1 career history row"
+                                        : std::to_string(histories) + " career history rows";
+    std::string text = "Deleted";
+    if (!with.empty() || !hist.empty())
+        text += ", with " + with + (!with.empty() && !hist.empty() ? " and " : "") + hist;
+    return text;
+}

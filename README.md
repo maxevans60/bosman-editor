@@ -134,7 +134,7 @@ From game release 0.8.4, each save holds the schema version of the game that wro
 6. Click Check to run every check. The status bar says whether the changes pass, or which change is refused and why. Check writes nothing.
 7. Click Write new save (Write new database for a database). The box shows the name of the new file, which you can change, and the checks. Click Write. The box then shows where the new file is, and Open the new save opens it.
 
-With a database open, the toolbar also has Check database and Create, and the coloured band of the details panel has Copy, Names (a person) and Delete. The sections below say what each does.
+With a database open, the toolbar also has Check database and Create, and the coloured band of the details panel has a plus (create a copy), a pencil (names, for a person) and a bin (delete). The sections below say what each does.
 
 The details panel takes the colour of the club. The Sound switch in the top bar turns the click sounds off, and the app keeps that choice. Motion and sound stop when the system asks for reduced motion.
 
@@ -283,7 +283,7 @@ bosman-editor --schema <game> --database "<Databases>/May 2026" --delete club 46
 | `--out <folder>` | The new folder. It must not exist yet. Without it, the folder is named as for `--set` |
 | `--check` | Runs every check and lists what the delete takes. It writes nothing |
 
-Give `--delete` again for each row. The rows are those of the database you give. A delete and a `--create` do not go in one run: write one, then the other on the new folder.
+Give `--delete` again for each row. The rows are those of the database you give. A delete does not go in one run with `--set`, `--move` or `--create`: write one, then the other on the new folder.
 
 What it does:
 
@@ -291,7 +291,7 @@ What it does:
 - Each name of the deleted person loses one from the count of its name row. The name rows stay.
 - The app runs the whole database check before the write, and writes nothing if the new folder would have a fault that the database did not have.
 - It refuses national teams and the manager rows of the index header.
-- The game finds some clubs, nations and competitions by their name when it loads a database. If no other row has that name, the load stops with an error box. The app reads the list of these names from the game's `schema.json` and refuses such a delete, for example of Southampton. Grimsby Town deletes.
+- The game finds some clubs by their name when it loads a database. If no other club has that name, the load stops with an error box. The app reads the list of these names from the game's `schema.json` and refuses such a delete, for example of Southampton. Grimsby Town deletes.
 
 Delete needs Bosman Edition 0.8.10 or later, because older games do not list these names in `schema.json`. With an older game the app refuses every delete and says which game release it needs.
 
@@ -300,23 +300,23 @@ Delete needs Bosman Edition 0.8.10 or later, because older games do not list the
 Create adds a player, a staff member or a club to a database, from a blank form or as a copy of a row. In the window, click Create in the toolbar and choose what to create, or click the plus on the details panel of a person or club. Fill in the box and click Create. The new row goes into the Changes list, and Write new database writes it.
 
 ```
-bosman-editor --schema <game> --database "<Databases>/May 2026" --create player --set staff new first_name=Cesc --set staff new second_name=Fàbregas --set staff new born=1987-05-04 --set staff new nation=<nation row> --set staff new club=<club row> --set player new current_ability=112 --set player new potential_ability=178
-bosman-editor --schema <game> --database "<Databases>/May 2026" --create club --from 4608 --set club new name="Bosman Town" --set club new short_name="Bosman Town"
+bosman-editor --schema <game> --database "<Databases>/May 2026" --create player --set staff new first_name=Cesc --set staff new second_name=Fàbregas --set staff new born=1987-05-04 --set staff new nation=<nation row> --set staff new club=<club row> --set player new midfielder=20 --set player new current_ability=112 --set player new potential_ability=178
+bosman-editor --schema <game> --database "<Databases>/May 2026" --create club --from 4608 --set club new name="Bosman Town" --set club new short_name="Bosman Town" --set club <row> division=none
 ```
 
 | Option | What it does |
 |---|---|
 | `--create player`, `--create staff`, `--create club` | A new player, staff member (a non-player) or club |
 | `--from <row>` | A copy of a staff row (a person) or a club row. Fields you do not give keep the values of the copy |
-| `--set staff new <field>=<value>` | A value of the new row. For a person: `staff`, `player` or `non_player`. For a club: `club` |
+| `--set <table> new <field>=<value>` | A value of the new row. The table of a person is `staff`, `player` or `non_player`, and of a club `club` |
 | `--out <folder>`, `--check` | As for `--set` |
 
-A new person takes `first_name`, `second_name`, `common_name`, `born`, `nation`, `club`, `club_job` and `date_joined`, and every field of `--list-edits`. `club` is a club row, `none` for a free agent, or `new` for the club of the last `--create club`. The blank form of a player needs `born`, `nation`, `club`, `current_ability` and `potential_ability`. A new club takes `name`, `short_name`, `nation`, `division`, `last_division` and `stadium`, and its blank form needs `name`, `nation`, `division`, `stadium` and `reputation`. Give `--create` again for each new row.
+A new person takes `first_name`, `second_name`, `common_name`, `born`, `nation`, `club`, `club_job` and `date_joined`, and every field of `--list-edits`. `club` is a club row, `none` for a free agent, or `new` for the club of the last `--create club`. The blank form of a player needs `born`, `nation`, `club`, `current_ability`, `potential_ability` and a position at 15 or more, such as `midfielder=20`. A new club takes `name`, `short_name`, `nation`, `division`, `last_division` and `stadium`, and its blank form needs `name`, `nation`, `division`, `stadium` and `reputation`. Give `--create` again for each new row.
 
 What it does:
 
 - A new person joins the first free place of his club's list. Without `date_joined` and `contract_end`, he joins on 1 July of the first season and his contract ends on 30 June two years after the database's year. A staff member at a club needs a `club_job`. His names go into the name tables as for Person names below.
-- A new club goes after the last club, and the national teams move up one row. Each division keeps its count of clubs, so first move a club of the division to another league with `--set club <row> division=<club_comp row>` (in the window, the Division field on the club's Club tab). The American Major League takes no new club.
+- A new club goes after the last club, and the national teams move up one row. Each division keeps its count of clubs, so first move a club of the division to another league with `--set club <row> division=<club_comp row>`, or out of the leagues with `division=none` (in the window, the Division field on the club's Club tab). A copy of a club keeps the division of the club it copies, so the same rule applies. The American Major League takes no new club.
 - The app runs the whole database check before the write, as for delete.
 
 Create needs Bosman Edition 0.8.10 or later. An older game can keep old club names in its language files when a database has clubs both added and deleted. With an older game the app refuses every create and says which game release it needs.
@@ -332,9 +332,9 @@ bosman-editor --schema <game> --database "<Databases>/May 2026" --set staff 3269
 The names of a database live in shared name rows, one table each for first, second and common names. Each row has a nation and a count. What the app does:
 
 - If the person's nation has a row with the new name, he takes that row. Otherwise the app adds a row with his nation, after the last row of that nation, and every later row moves up with each link to it.
-- Others with the old name keep it. The count of the old row goes down by one and the count of the new row goes up by one. The game uses the count only as the weight of its random picks of names for new people.
+- Others with the old name keep it. The count of the old row goes down by one, but stays at 1 or more while others still use the name, and the count of the new row goes up by one. The game uses the count only as the weight of its random picks of names for new people.
 - An empty first or common name clears it. With no common name, the game shows the first and second name.
-- A name takes at most 50 bytes, in characters the game can hold (windows-1252), with no space at either end. The app refuses another name. Names change in a database only, not in a save.
+- A name takes at most 50 bytes, in characters the game can hold (windows-1252), with no space at either end, no " and no control character. The app refuses another name. Names change in a database only, not in a save.
 
 ## Search
 
