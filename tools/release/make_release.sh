@@ -10,7 +10,8 @@
 #
 #   --sdl2-mac    a folder with mac-arm64 and mac-x86_64, the SDL2 2.32.10 builds of the game's tools/mac/build_sdl2.sh
 #   --sdl2-mingw  the SDL2 2.32.10 mingw development release (SDL2-devel-2.32.10-mingw, unpacked)
-#   --save        the test save: cp-2008.sav, the 2008 checkpoint save of the game's tests (md5 2d7b84fe...). The
+#   --save        the test save: cp-2008.sav, the 2008 checkpoint save of the game's tests (md5 2d7b84fe..., kept on
+#                 the release Mac as test-fixtures/schema-cp-2008.sav beside the game's checkout). The
 #                 tests compare the app's results on it with the game's own values (tests/expected), and the package
 #                 checks open it in each download.
 #   --data        the game's Data folder (3.9.68 data) for the test sample_database. Without it that test skips.
