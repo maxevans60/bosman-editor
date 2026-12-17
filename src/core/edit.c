@@ -2334,6 +2334,8 @@ static int db_run(const schema *s, const char *in_folder, const char *out_folder
         snprintf(err, err_size, "Give at least one change with --set.");
         return 1;
     }
+    if (ncreate > 0 && !schema_rows_ok(s, "Create", err, err_size))
+        return 1;
     edit_change *resolved = NULL;
     create_leagues *leagues = NULL;
     work w = {0};

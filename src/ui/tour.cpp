@@ -407,6 +407,8 @@ void Script::step(ScoutApp &a, Script &sc, const std::string &line, std::string 
         }
         a.open_create(k, from);
         o << "create box " << kind << " " << from << "\n";
+        if (!a.create_error_.empty())
+            o << "create box says " << a.create_error_ << "\n";
     } else if (cmd == "cset") {
         // A value typed or chosen in the create box.
         std::string key = rest.substr(0, rest.find(' ')), value;

@@ -442,17 +442,10 @@ static void needed_refusal(const char *table, const char *name, const schema_nee
 
 /* needed_names (game slice G8): the game finds some records by name, and the load stops with an error box, or
  * its code fails, when no row has one of the names of an entry. A delete that leaves an entry with no row of its
- * names is refused, for the whole batch. A schema with no needed_names (a game before G8) cannot tell: a note says so
- * when a table of the list loses a row. Returns 1, or 0 with the refusal in err. */
+ * names is refused, for the whole batch. A schema with no needed_names (a game before G8) never gets here:
+ * delete_database refuses it first (schema_rows_ok). Returns 1, or 0 with the refusal in err. */
 static int needed_names(work *w, char *err, size_t err_size) {
     const schema *s = w->s;
-    int club = table_no(s, schema_find_table(s, "club"));
-    if (!s->has_needed) {
-        if (club >= 0 && w->tables[club].gone_count)
-            say(w, "Note: the schema has no needed_names (a game before the one that lists them), so the app cannot "
-                "tell whether the game needs a deleted club's name to load\n");
-        return 1;
-    }
     int any = 0;
     for (int t = 0; t < s->table_count; t++)
         any |= w->tables[t].gone_count > 0;
@@ -745,6 +738,8 @@ int delete_database(const schema *s, const char *in_folder, const char *out_fold
         snprintf(err, err_size, "Give at least one --delete.");
         return 1;
     }
+    if (!schema_rows_ok(s, "Delete", err, err_size))
+        return 1;
     if (path_kind(in_folder) != PATH_FOLDER) {
         snprintf(err, err_size, "%s is not a folder. Give the database folder, the folder that holds %s.", in_folder,
                  s->index_file);
@@ -835,8 +830,9 @@ int delete_database(const schema *s, const char *in_folder, const char *out_fold
         long rows = 0;
         for (int t = 0; t < s->table_count; t++)
             rows += w.tables[t].gone_count;
-        say(&w, "%ld rows taken out, %ld links to them now -1 (no record), %ld links and ids moved to the new rows, "
-            "%ld name counts down by one\n", rows, w.dropped, w.moved, w.names_down);
+        say(&w, "%ld row%s taken out, %ld link%s to them now -1 (no record), %ld link%s and ids moved to the new rows, "
+            "%ld name count%s down by one\n", rows, rows == 1 ? "" : "s", w.dropped, w.dropped == 1 ? "" : "s",
+            w.moved, w.moved == 1 ? "" : "s", w.names_down, w.names_down == 1 ? "" : "s");
     }
     if (w.failed) {
         snprintf(err, err_size, "Out of memory.");

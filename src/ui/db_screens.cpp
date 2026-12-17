@@ -599,7 +599,18 @@ void ScoutApp::open_create(int kind, long from, int edit) {
         create_vals_ = creates_[edit].fields;
         create_club_ = creates_[edit].club_create;
     }
+    create_rows_ok();
     create_open_ = true;
+}
+
+// Create needs a game that lists needed_names (schema_rows_ok): the box says so when it opens, and refuses its button.
+bool ScoutApp::create_rows_ok() {
+    char err[600];
+    if (opened_ && !schema_rows_ok(&opened_->s, "Create", err, sizeof err)) {
+        create_error_ = err;
+        return false;
+    }
+    return true;
 }
 
 bool ScoutApp::create_set(const std::string &key, const std::string &value) {
@@ -639,6 +650,8 @@ bool ScoutApp::create_set(const std::string &key, const std::string &value) {
 
 bool ScoutApp::create_done() {
     create_error_.clear();
+    if (!create_rows_ok())
+        return false;
     bool person = create_kind_ != EDIT_CREATE_CLUB, blank = create_from_ < 0;
     auto given = [&](const char *key) { return !value_in(create_vals_, key).empty(); };
     // What the blank form needs, before the core's own checks at Check and Write.
@@ -819,6 +832,7 @@ void ScoutApp::draw_create_modal() {
             int was = create_kind_;
             create_kind_ = k + 1;
             create_error_.clear();
+            create_rows_ok();
             create_vals_.erase(std::remove_if(create_vals_.begin(), create_vals_.end(),
                                               [&](const std::pair<std::string, std::string> &p) {
                                                   bool keep = p.first.rfind("staff.", 0) == 0 &&

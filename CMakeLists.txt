@@ -222,8 +222,9 @@ if(Python3_FOUND AND NOT CMAKE_CROSSCOMPILING)
     # nation, the name rows reused or added in the nation's run, and every link and id that moves with them.
     add_test(NAME names COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/names_test.py
              $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+    # Create needs a game schema with needed_names (game 0.8.10): the G8 schema.
     add_test(NAME create COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/create_test.py
-             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-0.8.4.json)
+             $<TARGET_FILE:bosman-editor-cli> ${CMAKE_SOURCE_DIR}/tests/data/schema-v1-g8.json)
     # Every text a user sees has no game address and no source file line (Max, slice 7).
     add_test(NAME refusal_text COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tests/refusal_text_test.py
              ${CMAKE_SOURCE_DIR}/src/core ${CMAKE_SOURCE_DIR}/src/ui)

@@ -8,5 +8,8 @@
 #define BOSMAN_FIRST_GAME_RELEASE "0.8.3"
 /* The game release whose schema.json is built into the app (src/core/builtin), for a player whose game it cannot find. */
 #define BOSMAN_BUILTIN_GAME_RELEASE "0.8.4"
+/* The first game release whose schema.json lists needed_names (game slice G8) and whose new game writes its language
+ * files again when rows move at equal counts. Delete and create need it. */
+#define BOSMAN_ROWS_GAME_RELEASE "0.8.10"
 
 #endif

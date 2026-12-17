@@ -121,6 +121,8 @@ class ScoutApp {
     bool database_edit() const { return editing() && !opened_->d.is_save; }
     // The create box: kind and the row it copies; edit: the place in creates_ of the create it changes, or -1.
     void open_create(int kind, long from, int edit = -1);
+    // Whether the game allows a create (schema_rows_ok); if not, create_error_ gets the refusal.
+    bool create_rows_ok();
     // Sets a value of the create box (an empty value takes it out). Returns false with why when it does not fit.
     bool create_set(const std::string &key, const std::string &value);
     // The Create button of the box: the create into creates_. Returns false with the reason in create_error_.

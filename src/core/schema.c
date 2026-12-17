@@ -11,6 +11,7 @@
 #include "files.h"
 #include "json.h"
 #include "sha256.h"
+#include "version.h"
 #include "squash.h"
 #include "version.h"
 
@@ -393,6 +394,15 @@ void schema_needed_hash(const unsigned char *name, size_t size, char out[17]) {
     sha256(folded, n, digest);
     for (int i = 0; i < 8; i++)
         snprintf(out + 2 * i, 3, "%02x", digest[i]);
+}
+
+int schema_rows_ok(const schema *s, const char *action, char *err, size_t err_size) {
+    if (s->has_needed)
+        return 1;
+    snprintf(err, err_size, "%s needs Bosman Edition %s or later, and the game the app reads is older. An older game "
+             "can show an error box, or old club names, on a database with people or clubs added or deleted. Update "
+             "the game, then try again.", action, BOSMAN_ROWS_GAME_RELEASE);
+    return 0;
 }
 
 const char *schema_needed_reason(const schema *s, const char *code) {

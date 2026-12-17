@@ -460,6 +460,22 @@ def tests(app, schema_path, schema, work):
         rc, o, e, out = create(*args)
         check("refused: " + name, rc in (1, 2) and words in e and not os.path.exists(out) and
               dt.digest(src) == before, f"rc {rc} {o} {e}")
+    # A schema with no needed_names is of a game before 0.8.10: create is refused, with --check too, in a sentence
+    # that names the game release it needs. (--set alone on the 0.8.4 schema: tests/database_edit_test.py.)
+    if "needed_names" in schema:
+        old = dict(schema)
+        del old["needed_names"]
+        old_path = os.path.join(work, "schema-no-needed.json")
+        json.dump(old, open(old_path, "w"))
+        for args in (["--create", "player"], ["--create", "club", "--from", "0"], ["--create", "staff", "--check"]):
+            o2 = os.path.join(work, "old-game-out")
+            out_arg = [] if "--check" in args else ["--out", o2]
+            rc, o, e = dt.run(app, "--schema", old_path, "--database", src, *out_arg, *args)
+            check(f"no needed_names: {' '.join(args)} refused, names game 0.8.10, writes nothing",
+                  rc == 1 and "Create needs Bosman Edition 0.8.10 or later" in e and not os.path.exists(o2) and
+                  dt.digest(src) == before, f"rc {rc} {o} {e}")
+    else:
+        check("the test schema has needed_names (game 0.8.10), which create needs", False)
     # A full squad.
     full = os.path.join(work, "Full")
     shutil.copytree(src, full)

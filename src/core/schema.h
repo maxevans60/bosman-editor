@@ -174,6 +174,13 @@ typedef struct {
     char **reason_codes, **reason_texts;
 } schema;
 
+/* Whether delete and create may run with this schema. They need the game release BOSMAN_ROWS_GAME_RELEASE or later:
+ * an older game can stop its load with an error box on a database with a deleted club it needs by name, and can keep
+ * old club names in its language files when rows are both added and deleted. That game is the first whose schema
+ * has needed_names, so a schema without them is of an older game. Returns 1, or 0 with a plain refusal in err that
+ * starts with action ("Delete", "Create"). */
+int schema_rows_ok(const schema *s, const char *action, char *err, size_t err_size);
+
 /* The text of a reason code of needed_names, or NULL. */
 const char *schema_needed_reason(const schema *s, const char *code);
 

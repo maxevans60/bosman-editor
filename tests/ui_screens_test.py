@@ -371,6 +371,49 @@ def names_tests(app, cli, schema_path, schema, work):
     check("the database the window read is unchanged", dct.digest(db) == before)
 
 
+def old_game_tests(app, cli, needed_path, work):
+    """A game before 0.8.10 (a schema with no needed_names): the create box says at once that create needs game
+    0.8.10 and refuses its button, and the delete box refuses, each with the words of the command line."""
+    schema = json.load(open(needed_path))
+    old = dict(schema)
+    del old["needed_names"]
+    old_path = os.path.join(work, "schema-no-needed.json")
+    json.dump(old, open(old_path, "w"))
+    db = os.path.join(work, "OldGame")
+    crt.make(schema, db)
+    before = dct.digest(db)
+    rc, lines = window(app, work, "old-game", [
+        f"open {old_path} database {db}",
+        "mode edit",
+        "create player",
+        "cset staff.second_name Newman",
+        "cset staff.born 1984-02-01",
+        "cset staff.nation 0",
+        "cdone",
+        "create club",
+        "kind player",
+        "select 0",
+        "delete",
+        "dconfirm",
+    ])
+    check("the window runs the old game script", rc == 0 and lines and lines[-1] == "end", lines[:4])
+    rc1, o1, e1 = run(cli, "--schema", old_path, "--database", db, "--create", "player", "--check")
+    rc2, o2, e2 = run(cli, "--schema", old_path, "--database", db, "--delete", "staff", "0", "--check")
+    create_words, delete_words = e1.strip().splitlines()[0] if e1.strip() else "", \
+        e2.strip().splitlines()[0] if e2.strip() else ""
+    check("the command line refuses create and delete on a game before 0.8.10",
+          rc1 == 1 and create_words.startswith("Create needs Bosman Edition 0.8.10 or later") and
+          rc2 == 1 and delete_words.startswith("Delete needs Bosman Edition 0.8.10 or later"), (e1, e2))
+    says = lines_of(lines, "create box says")
+    check("the create box says so when it opens, in the words of the command line",
+          len(says) == 2 and all(s == create_words for s in says), (says, create_words))
+    check("the create box refuses its button with those words", f"create refused {create_words}" in lines, lines)
+    check("the delete box refuses with the words of the command line", f"delete box refused {delete_words}" in lines,
+          lines)
+    check("nothing goes into the changes", "creates 1" not in lines and "deletes 0" in lines, lines)
+    check("the database the window read is unchanged", dct.digest(db) == before)
+
+
 def main(argv):
     if len(argv) != 5:
         print(__doc__)
@@ -380,9 +423,10 @@ def main(argv):
     work = tempfile.mkdtemp(prefix="bosman-ui-screens-test-")
     try:
         for name, fn, args in (("check", check_tests, (schema_path, schema)),
-                               ("create", create_tests, (schema_path, schema)),
+                               ("create", create_tests, (needed_path, json.load(open(needed_path)))),
                                ("delete", delete_tests, (delt.Schema(needed_path),)),
-                               ("names", names_tests, (schema_path, schema))):
+                               ("names", names_tests, (schema_path, schema)),
+                               ("old-game", old_game_tests, (needed_path,))):
             # Under a folder named Databases, as the game keeps them: a check with no --out then names a new folder
             # beside the database, and needs no game folder on the system (the Linux container has none).
             folder = os.path.join(work, "Databases", name)

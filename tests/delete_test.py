@@ -471,10 +471,15 @@ def tests(app, schema_path, sc, work, old_schema):
     check("refused: a table id the schema does not describe", rc != 0 and "23" in e and
           not os.path.exists(os.path.join(work, "odd-out")), o + e)
 
-    # The schema of game 0.8.4 has no named records: the award links are bytes it does not know, so they stay.
+    # A schema with no named records (as that of game 0.8.4): the award links are bytes it does not know, so they
+    # stay. Delete needs needed_names (game 0.8.10), so the test schema is the old one with those of this schema.
     if old_schema:
+        old = json.load(open(old_schema, encoding="utf-8"))
+        old["needed_names"] = json.load(open(schema_path, encoding="utf-8"))["needed_names"]
+        old_path = os.path.join(work, "schema-0.8.4-needed.json")
+        json.dump(old, open(old_path, "w"))
         out = os.path.join(work, "old")
-        rc, o, e = run(app, "--schema", old_schema, "--database", src, "--delete", "staff", "3", "--out", out)
+        rc, o, e = run(app, "--schema", old_path, "--database", src, "--delete", "staff", "3", "--out", out)
         check("schema 0.8.4: exit 0", rc == 0, o + e)
         if os.path.isdir(out):
             got = Db(sc, out)
@@ -549,18 +554,20 @@ def needed(app, schema_path, sc, work):
             check(f"needed names cannot be read ({why}): {kind} {row} refused, nothing written",
                   rc != 0 and "needed_names cannot be read" in e and not os.path.exists(out), f"exit {rc} {o} {e}")
     j["needed_names"] = good
-    # A schema with no needed_names (a game before G8): the delete goes on, with a note that it cannot know.
+    # A schema with no needed_names is of a game before 0.8.10 (G8 and the .lng refit at equal counts): every delete
+    # is refused, a person and a club, with --check too, in a sentence that names the game release it needs.
     del j["needed_names"]
     path2 = os.path.join(work, "schema-no-needed.json")
     json.dump(j, open(path2, "w"))
-    out = os.path.join(work, "no-needed-out")
-    rc, o, e = run(app, "--schema", path2, "--database", src, "--delete", "club", "1", "--out", out)
-    check("no needed_names in the schema: club 1 deletes, with a note", rc == 0 and os.path.isdir(out) and
-          "needed_names" in o + e, o + e)
-    # A people-only delete needs no note.
-    out = os.path.join(work, "no-needed-staff")
-    rc, o, e = run(app, "--schema", path2, "--database", src, "--delete", "staff", "1", "--out", out)
-    check("no needed_names, a person only: no note", rc == 0 and "needed_names" not in o + e, o + e)
+    for kind, row in (("club", "1"), ("staff", "1")):
+        for extra in ((), ("--check",)):
+            out = os.path.join(work, "no-needed-out")
+            given = extra or ("--out", out)
+            rc, o, e = run(app, "--schema", path2, "--database", src, "--delete", kind, row, *given)
+            check(f"no needed_names: --delete {kind} {row} {' '.join(given)}: refused, names game 0.8.10, writes nothing",
+                  rc != 0 and "Delete needs Bosman Edition 0.8.10 or later" in e and "needed_names" not in e and
+                  not os.path.exists(out), f"exit {rc} {o} {e}")
+    check("no needed_names: the database is unchanged byte for byte", folder_md5(src) == before)
 
 
 def other_seed(app, schema_path, sc, work):
